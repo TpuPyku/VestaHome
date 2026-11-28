@@ -704,7 +704,7 @@ static int   s_btWant = -1;   // the play state a key asked for, shown till the 
 static DWORD s_btWantTick;    // 2026-11-03 - play / pause turned 2-3 s late)
 static bool HomeMediaRect(RECT* rc);   // (vh_userwidgets.inc)
 static void RedrawFrom(const char* file, int line);
-static void RedrawArea(int l, int t, int r, int b);
+static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line);
 
 static bool BtPlayingNow(const BtState& bt)   // playing, as the screen shows it: a key's wish till the phone agrees
 {

@@ -166,20 +166,15 @@ static void RedrawFrom(const char* file, int line)
 
 // Only what changed: the frame drawn again clipped to [l, t, r, b) (the layout and the buttons stay those of the
 // last full frame, so it is for values that change in place: the speed, the track's position, a song title),
-// and only if its pixels are not the same as before does the area go to the screen.
-static void RedrawArea(int l, int t, int r, int b)
+// and only if its pixels are not the same as before does the area go to the screen (told by their signature: no copy,
+// no malloc each call). A whole frame it turns into is counted to its caller (file, line: the macro RedrawArea).
+static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line)
 {
     if (!s_back || l >= r || t >= b || s_drag)
         return;
     DWORD t0 = GetTickCount();
     int w = r - l, h = b - t;
-    Pix* was = (Pix*)malloc(w * h * sizeof(Pix));
-    if (!was) {
-        Redraw();
-        return;
-    }
-    for (int y = t; y < b; y++)
-        memcpy(was + (y - t) * w, s_backBits + (479 - y) * 800 + l, w * sizeof(Pix));
+    unsigned was = AreaSig(s_backBits, 800, 480, l, t, r, b);
     s_partial = true;
     s_zoneIdx = 0;
     s_zoneMoved = false;
@@ -195,15 +190,12 @@ static void RedrawArea(int l, int t, int r, int b)
 #ifndef UNDER_CE
     GdiFlush();
 #endif
-    bool changed = false;
-    for (int y = t; y < b && !changed; y++)
-        changed = memcmp(was + (y - t) * w, s_backBits + (479 - y) * 800 + l, w * sizeof(Pix)) != 0;
+    bool changed = AreaSig(s_backBits, 800, 480, l, t, r, b) != was;
     if (changed)
         BitBlt(hdc, l, t, w, h, dc, l, t, SRCCOPY);
     SelectObject(dc, ob);
     DeleteDC(dc);
     ReleaseDC(s_wnd, hdc);
-    free(was);
     s_partial = false;
     s_clip.left = s_clip.top = 0;
     s_clip.right = 800;
@@ -214,7 +206,7 @@ static void RedrawArea(int l, int t, int r, int b)
     if (changed)
         s_areaShown++;
     if (s_zoneMoved || s_zoneIdx != kBtnCount)
-        Redraw();   // the layout changed under the area (the media widget: the music became the radio): its buttons
+        RedrawFrom(file, line);   // the layout changed under the area (the media widget: the music became the radio): its buttons
 }
 
 // One button's look (pressed or let go) drawn again alone: the touches made most of the full frames, three a tap

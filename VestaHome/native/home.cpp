@@ -28,6 +28,8 @@
 #include "vhap.h"      // VestaCore: the add-ons' protocol
 #include "drawwhy.h"   // who asks for the full frames (the load line)
 #define Redraw() RedrawFrom(__FILE__, __LINE__)
+#define RedrawArea(l, t, r, b) RedrawAreaFrom(l, t, r, b, __FILE__, __LINE__)   // (its whole frame: by the caller)
+#include "areasig.h"   // a rectangle as one number: whether a partial frame changed it
 #include "vnav.h"      // VestaCore: the route's next manoeuvre from OSMapsCE, its sign
 #include "vfont.h"     // VestaCore: the fonts
 #include "netcat.h"    // the internet radio's lines and catalogue
