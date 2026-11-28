@@ -185,12 +185,17 @@ static void DmRds(const DmStation& st)   // the station's RDS: its name (0x090B)
     }
 }
 
+static void DmRdsOf(int f10)   // the RDS of the station on f10 (none: empty)
+{
+    int i = DmFind(s_dmFmF, kDmFmN, f10);
+    DmRds(i < 0 ? kDmNone : kDmFm[i]);
+}
+
 static void DmTune(int f10)   // the frequency (FM), its RDS, the preset's place on its page (0xFF none)
 {
     s_dmF10 = f10;
     DmPost4(0x0901, 4, 0, 0, f10 >> 8, f10 & 0xFF);
-    int i = DmFind(s_dmFmF, kDmFmN, f10);
-    DmRds(i < 0 ? kDmNone : kDmFm[i]);
+    DmRdsOf(f10);
     int p = DmFind(s_dmPreset, 24, f10);
     DmPost4(0x0907, 3, 0, 1, p < 0 ? 0xFF : p % 8);
 }
@@ -579,6 +584,11 @@ static DWORD WINAPI DmThread(LPVOID)   // the proxy's thread: the commands as Ve
         WaitForSingleObject(ev, 250);
         DmBtCmdTake();
         DmBtTick();
+        static DWORD s_rds;   // the MCU tells the station's RDS again and again (the HU's logs: ~30 tuner messages a
+        if (s_dmF10 && GetTickCount() - s_rds >= 2000) {   // minute) - the radio screen's load seen on the PC too
+            s_rds = GetTickCount();
+            DmRdsOf(s_dmF10);
+        }
     }
 }
 

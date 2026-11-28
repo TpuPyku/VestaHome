@@ -114,6 +114,7 @@ static bool  s_listOpened;   // the list was open: back on the radio page the MC
 static bool McuSend2(const char* name, int a, int b);
 static bool McuSend3(const char* name, int a, int b, int c);
 static bool VolGet(int* vol, int* mute, int* src);
+static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line);
 
 static void FreqText(int f10, wchar_t* s, int n)   // 9840 -> "98.4", 10625 -> "106.25"; СВ: kHz, 1053 -> "1053"
 {
@@ -235,6 +236,25 @@ static void RadioPresetStep(int dir)
     int n = PresetNext(t.cur, dir, 8);
     VLog(L"радио: пресет %d -> %d (кнопка руля)", t.cur + 1, n + 1);
     RadioPreset(n);
+}
+
+// The tuner as the radio screen draws it, its RDS texts left out (the name, RadioText): the same - only their lines
+// are drawn again (the MCU tells the RDS again and again: ~30 whole frames a minute on the HU, 1.0)
+static unsigned RadioSig(const Tuner& t)
+{
+    bool logo;
+    RadioNow(t, &logo);
+    unsigned sig = t.f10 * 7 + t.band * 131 + t.cur * 1031 + t.presets * 9973 + t.listCount * 7919 + (logo ? 1 : 0);
+    for (int i = 0; i < 24; i++)
+        sig = sig * 31 + t.preset[i];
+    for (int i = 0; i < 8; i++)
+        sig = sig * 31 + t.flags[i];
+    return sig;
+}
+
+static void RadioRdsRedraw()   // the name and RadioText lines (ScrRadio: y 140..204)
+{
+    RedrawArea(0, 136, 800, 204);
 }
 
 static void ScrRadio(HDC dc)
@@ -704,7 +724,6 @@ static int   s_btWant = -1;   // the play state a key asked for, shown till the 
 static DWORD s_btWantTick;    // 2026-11-03 - play / pause turned 2-3 s late)
 static bool HomeMediaRect(RECT* rc);   // (vh_userwidgets.inc)
 static void RedrawFrom(const char* file, int line);
-static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line);
 
 static bool BtPlayingNow(const BtState& bt)   // playing, as the screen shows it: a key's wish till the phone agrees
 {

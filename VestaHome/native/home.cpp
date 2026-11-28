@@ -1255,7 +1255,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT wr;
             if (!IsWindowVisible(hwnd))
                 return 0;
-            if (s_screen == S_RADIO || s_screen == S_SET_RADIO || s_screen == S_RADIO_LIST) {
+            static unsigned s_radioSig;
+            unsigned sig = RadioSig(t);
+            bool same = sig == s_radioSig;
+            s_radioSig = sig;
+            if (s_screen == S_RADIO && same) {
+                RadioRdsRedraw();   // (only the RDS texts changed)
+            } else if (s_screen == S_RADIO || s_screen == S_SET_RADIO || s_screen == S_RADIO_LIST) {
                 Redraw();
             } else if (s_screen == S_HOME) {   // only its widgets that show the tuner (sheet 26: the whole frame
                 if (HomeMediaRect(&wr))         // each tuner message - a third of the full frames)
