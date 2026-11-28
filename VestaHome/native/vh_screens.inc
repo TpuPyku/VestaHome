@@ -723,11 +723,33 @@ static void BtMusicSoon(int want)   // a key sent: its answer asked for at once 
     }
 }
 
-static void BtMusicShown(int src)   // playing: the screen showing it drawn again (its time)
+static unsigned SigText(unsigned sig, const char* q)   // a text into a change's signature
 {
+    for (; *q; q++)
+        sig = sig * 31 + (unsigned char)*q;
+    return sig;
+}
+
+// What the BT music screen draws, its bar's position left out: the same - only the bar is drawn again (the HU's
+// "нагрузка:", 25.11: a whole frame each second while the phone played, ~57 a minute)
+static unsigned BtMusicSig(const BtState& bt)
+{
+    unsigned sig = bt.av * 7 + (BtPlayingNow(bt) ? 131 : 0) + (bt.lengthMs > 0 || bt.durationMs > 0 ? 1031 : 0);
+    return SigText(SigText(SigText(SigText(sig, bt.devName), bt.title), bt.artist), bt.album);
+}
+
+static void BtBarRedraw()   // the bar and its times (ScrAudioBt)
+{
+    RedrawArea(256, 240, 800, 302);
+}
+
+static void BtMusicShown(int src, bool changed)   // playing: the screen showing it drawn again (its time; changed:
+{                                                 // the play state - the whole screen)
     RECT wr;
-    if (s_screen == S_AUDIO_BT)
+    if (s_screen == S_AUDIO_BT && changed)
         Redraw();
+    else if (s_screen == S_AUDIO_BT)
+        BtBarRedraw();
     else if (s_screen == S_HOME && src == 9 && HomeMediaRect(&wr))
         RedrawArea(wr.left, wr.top, wr.right, wr.bottom);
 }
@@ -749,7 +771,7 @@ static void BtMusicTick(HWND hwnd)
     static int s_shown = -1;   // the state drawn last: a change drawn at once (pause too - nothing moves then)
     int now = BtPlayingNow(bt) ? 1 : 0;
     if ((bt.playing == 1 || now != s_shown) && IsWindowVisible(hwnd))
-        BtMusicShown(src);
+        BtMusicShown(src, now != s_shown);
     s_shown = now;
 }
 
