@@ -1721,12 +1721,19 @@ static void RSel(HDC dc, int x, int y, int w, int h, int rx, bool sel, bool down
 
 // ---- widgets of the mockups (make_v01_screens.py helpers of the same names)
 
+static bool s_zoneInView;   // between ScrollBegin and ScrollEnd: the buttons kept to the list's view (ZoneClip)
+static RECT s_zoneView;
+
 // Registers a button of the current screen; true while it is pressed.
 static bool Zone(int x, int y, int w, int h, Action a, int arg = 0)
 {
     if (s_partial) {   // the buttons of the full frame stay, taking the actions drawn now (the presets' arrows: the
         int i = s_zoneIdx++;   // next preset, HU sheet 28 p. 35); another layout - the whole frame (RedrawArea)
-        if (ZoneSame(i < kBtnCount ? &s_btns[i].rc : NULL, x, y, w, h)) {
+        RECT now = { x, y, x + w, y + h };
+        if (s_zoneInView)
+            ZoneClip(&now, &s_zoneView);   // (as ScrollEnd cut the full frame's)
+        if (ZoneSame(i < kBtnCount ? &s_btns[i].rc : NULL, now.left, now.top, now.right - now.left,
+                     now.bottom - now.top)) {
             s_btns[i].action = a;
             s_btns[i].arg = arg;
         } else {
@@ -2080,6 +2087,8 @@ static void ScrollBegin(HDC dc, Scroll& s, int l, int t, int r, int b)
     IntersectClipRect(dc, l, t, r, b);
     s_scrollClip = s_clip;
     IntersectRect(&s_clip, &s_clip, &s.view);
+    s_zoneView = s.view;
+    s_zoneInView = true;
 }
 
 // The arrows at x, y (w wide, ah high each) and the bar between them, over h; only when it does not fit.
@@ -2087,13 +2096,10 @@ static void ScrollEnd(HDC dc, Scroll& s, int x, int y, int w, int h, int ah)
 {
     RestoreDC(dc, s_scrollSaved);
     s_clip = s_scrollClip;
-    for (int k = s_scrollBtn0; k < kBtnCount; k++) {
-        RECT& rc = s_btns[k].rc;
-        rc.top = rc.top < s.view.top ? s.view.top : rc.top;
-        rc.bottom = rc.bottom > s.view.bottom ? s.view.bottom : rc.bottom;
-        if (rc.bottom < rc.top)
-            rc.bottom = rc.top;
-    }
+    s_zoneInView = false;
+    if (!s_partial)   // (a partial frame's are cut in Zone, the full frame's kept)
+        for (int k = s_scrollBtn0; k < kBtnCount; k++)
+            ZoneClip(&s_btns[k].rc, &s.view);
     RECT a = { x, y, x + w, y + h };
     UnionRect(&s.area, &s.view, &a);
     InflateRect(&s.area, 4, 4);
