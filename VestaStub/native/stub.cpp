@@ -1298,6 +1298,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
     wchar_t vh[MAX_PATH], self[MAX_PATH];
     if (!FindVesta(vh))
         return RunOriginal(args, L"нет VestaHome.exe");
+    // Given up already (the counter from earlier boots): the shell before our MCU host and watchdog are up - after our
+    // host the stock shell hung on its logo (sheet 34; vhcan10 2026-11-28: the counter 3 from a loop, every boot)
+    if (ReadCount() >= kMaxFails)
+        return RunOriginal(args, L"VestaHome не прожил минуту 3 раза подряд; заново - удалить VestaStub.cnt или установить VestaHome");
     GetModuleFileName(NULL, self, MAX_PATH);
     WatchdogStart();   // (only when VestaHome goes in place of the shell: the shell starts its own)
     HostStart(self);
