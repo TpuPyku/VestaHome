@@ -1078,6 +1078,35 @@ static void WNavi(HDC dc, int x, int y)
           d ? kInk : kDim, 400, 216, 1, 0);
 }
 
+// "Перезагрузить ГУ" in Diagnostics (the user 2026-11-28: a unit whose knob is broken). Our only restart (kOffOn
+// elsewhere: after a warm one the next boot could hang on the logo) - asked first, saying so. The MCU's reset first
+// (SPApi_SendResetEvent(1), as Main.exe on its failure: the whole unit, as the knob's hold), the HAL's after 10 s.
+static void UnitRestartAsk()
+{
+    if (MessageBox(NULL, L"Перезагрузить ГУ?\r\n\r\nЕсли после неё ГУ зависнет на логотипе - подождите 2 минуты "
+                   L"или снимите питание (клемма или предохранитель).", L"VestaHome",
+                   MB_YESNO | MB_TOPMOST | MB_SETFOREGROUND) != IDYES)
+        return;
+    SaveCfg();
+#ifdef UNDER_CE
+    typedef void (*ResetFn)(int);
+    ResetFn reset = (ResetFn)SpmProc("SPApi_SendResetEvent");
+    if (reset) {
+        VLog(L"перезагрузка ГУ (диагностика): сброс через MCU");
+        reset(1);
+        Sleep(10000);
+    }
+    typedef BOOL (*KernelIoFn)(DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD);
+    HMODULE core = GetModuleHandle(L"coredll.dll");
+    KernelIoFn kio = core ? (KernelIoFn)GetProcAddress(core, L"KernelIoControl") : NULL;
+    VLog(L"перезагрузка ГУ (диагностика): IOCTL_HAL_REBOOT");
+    if (kio)
+        kio(0x0101003C, NULL, 0, NULL, 0, NULL);   // IOCTL_HAL_REBOOT
+    VLog(L"перезагрузка ГУ: не вышло (%u)", (unsigned)GetLastError());
+#endif
+    wcscpy(s_status, L"перезагрузка не вышла");
+}
+
 static const wchar_t* kStockFlag = L"\\SDMMC\\VestaStub.stock";
 
 // VestaHome started by hand while the stock shell is on (its flag there): asked (the user 2026-11-13) - yes: back to

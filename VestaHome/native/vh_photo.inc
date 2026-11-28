@@ -732,6 +732,9 @@ static void DoActionOn(const Btn& b)
     case A_TEXTFILES:
         OpenFiles(F_TEXT);
         break;
+    case A_REBOOTUNIT:
+        UnitRestartAsk();
+        break;
     case A_UWEDIT:   // a user widget's .ini (Home -> widgets)
         if (b.arg >= 0 && b.arg < s_uwCount) {
             wchar_t path[MAX_PATH];
