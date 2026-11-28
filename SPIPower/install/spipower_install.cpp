@@ -150,7 +150,7 @@ static const wchar_t* kBootSub   = L"SPIPower_boot";   // on the SD: proxy + job
 // Shown once a boot job is armed (the tester 2026-11-23: updated, took the card out before the reboot, changed its
 // files - every boot then went to the factory "Update Navi ... No Memory Device Detected!").
 static const wchar_t* kBootWarn  =
-    L"Перезагрузите ГУ СЕЙЧАС, не вынимая SD-карту.\n\n"
+    L"Выключите и включите ГУ кнопкой громкости СЕЙЧАС, не вынимая SD-карту.\n\n"
     L"До перезагрузки карту не вынимать, файлы SwDnl.exe и папку SPIPower_boot на ней не трогать.\n\n"
     L"Если всё же появился экран «Update Navi … No Memory Device Detected!»: положите этот установщик "
     L"в корень карты под именем SwDnl.exe, вставьте карту в выключенное ГУ и включите его.";
@@ -2354,8 +2354,8 @@ static int DoBootArm(const char* verb, int force)
         _snwprintf(g_status, 4096,
             L"Заряжено на следующую загрузку: %s.\nSD: %s (наш SwDnl.exe), %s\\ (задание%s%s)\n"
             L"флаг: \\ResidentFlash\\SwUpdate.flag = 0x02\n\n"
-            L"Перезагрузите ГУ, НЕ вынимая SD. Вместо оболочки запустится наш SwDnl.exe: снимет флаг, "
-            L"%s, затем ГУ перезагрузится ещё раз (или поднимет оболочку сама).\n"
+            L"Выключите и включите ГУ кнопкой громкости, НЕ вынимая SD. Вместо оболочки запустится наш SwDnl.exe: "
+            L"снимет флаг, %s, затем поднимет оболочку.\n"
             L"После загрузки — кнопка СТАТУС; журнал: VestaHomeInstall.log (VestaLogs на SD-карте) и %s\\%s.\n"
             L"Передумали до перезагрузки — кнопка ОТМЕНИТЬ ЗАДАНИЕ.",
             wjob, dstExe, dir, stubOn ? L" + загрузчик" : L"", isInstall ? L" + proxy" : L"", what, dir, kBootLog);
@@ -2753,7 +2753,7 @@ static void RunAction(int id)
                                  L"рядом и вернётся сама, если VestaHome 3 раза подряд не проработает 1 мин).\n" : L"",
                        proxyJob ? L"• Прежние proxy MCU и Bluetooth убираются, заводские DLL возвращаются — при "
                                   L"следующей загрузке (их работу теперь делает загрузчик).\n" : L"",
-                       stubJob || proxyJob ? L"Потом перезагрузите ГУ, НЕ вынимая SD-карту." : L"");
+                       stubJob || proxyJob ? L"Потом выключите и включите ГУ кнопкой громкости, НЕ вынимая SD-карту." : L"");
         else
             _snwprintf(msg, 1024, L"Удалить VestaHome?\n%s%s%s%s",
                        L"• VestaHome полностью (\\ResidentFlash\\VestaHome: и настройки, пароли Wi-Fi, ярлыки, "
@@ -2761,7 +2761,7 @@ static void RunAction(int id)
                        stubJob ? L"• Загрузчик VestaHome: штатная оболочка вернётся на место при следующей загрузке.\n" : L"",
                        proxyJob ? L"• Proxy MCU и Bluetooth: заводские DLL вернутся при следующей загрузке "
                                   L"(после неё нажмите «Удалить» ещё раз — уберёт SwDnl.exe с SD-карты).\n" : L"",
-                       stubJob || proxyJob ? L"Потом перезагрузите ГУ, НЕ вынимая SD-карту." : L"");
+                       stubJob || proxyJob ? L"Потом выключите и включите ГУ кнопкой громкости, НЕ вынимая SD-карту." : L"");
         msg[1023] = 0;
         if ((id == B_REMOVE || problems) && !Confirm(msg))   // (setup at once - the user 2026-11-23; the result and
             return;                                           // "reboot the unit" come in the window)

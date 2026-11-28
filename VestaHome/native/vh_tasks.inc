@@ -1078,65 +1078,36 @@ static void WNavi(HDC dc, int x, int y)
           d ? kInk : kDim, 400, 216, 1, 0);
 }
 
-// The unit restarted by software: the HAL's reboot, else the power manager's reset; false - neither took. viaMcu: the
-// MCU asked first (SPApi_SendResetEvent(1), as the installer and Main.exe on its failure) - the stock shell after our
-// warm reboot hung on its logo (sheets 33-35, 2026-11-19 again: the MCU stays silent to it, the knob off / on cures
-// it); the MCU's reset restarts the whole unit as the knob does. No restart within 10 s - the warm one as before.
-static bool Reboot(bool viaMcu = false)
-{
-#ifdef UNDER_CE
-    typedef void (*ResetFn)(int);
-    ResetFn reset = viaMcu ? (ResetFn)SpmProc("SPApi_SendResetEvent") : NULL;
-    if (reset) {
-        VLog(L"перезагрузка: сброс через MCU (SPApi_SendResetEvent)");
-        reset(1);
-        Sleep(10000);
-        VLog(L"перезагрузка: MCU не перезагрузил ГУ за 10 с");
-    }
-    typedef BOOL (*KernelIoFn)(DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD);
-    typedef DWORD (*PowerFn)(LPCWSTR, DWORD, DWORD);
-    HMODULE core = GetModuleHandle(L"coredll.dll");
-    KernelIoFn kio = core ? (KernelIoFn)GetProcAddress(core, L"KernelIoControl") : NULL;
-    PowerFn power = core ? (PowerFn)GetProcAddress(core, L"SetSystemPowerState") : NULL;
-    VLog(L"перезагрузка: IOCTL_HAL_REBOOT");
-    if (kio)
-        kio(0x0101003C, NULL, 0, NULL, 0, NULL);   // CTL_CODE(FILE_DEVICE_HAL, 15, METHOD_BUFFERED, FILE_ANY_ACCESS)
-    VLog(L"перезагрузка: не вышло (%u) - SetSystemPowerState(RESET)", (unsigned)GetLastError());
-    if (power)
-        power(NULL, 0x00800000, 0x1000);   // POWER_STATE_RESET, POWER_FORCE
-    VLog(L"перезагрузка: не вышло и так (%u)", (unsigned)GetLastError());
-#endif
-    return false;
-}
-
 static const wchar_t* kStockFlag = L"\\SDMMC\\VestaStub.stock";
 
 // VestaHome started by hand while the stock shell is on (its flag there): asked (the user 2026-11-13) - yes: back to
-// VestaHome through a restart (the flag gone; the two shells' Bluetooth and MCU never both up); no: VestaHome goes on
+// VestaHome from the next boot, the unit turned off and on by the user (the flag gone; the two shells' Bluetooth and MCU never both up); no: VestaHome goes on
 // beside the shell as it is (the flag stays: the next boot is the shell's again).
 static void StockBack()
 {
 #ifdef UNDER_CE
     if (GetFileAttributes(kStockFlag) == 0xFFFFFFFF)
         return;
-    if (MessageBox(NULL, L"Перезагрузить в VestaHome?\r\n\r\nНет - продолжить (возможен конфликт со штатной оболочкой).",
-                   L"VestaHome", MB_YESNO | MB_TOPMOST | MB_SETFOREGROUND) != IDYES) {
+    if (MessageBox(NULL, L"Вернуться к VestaHome со следующей загрузки?\r\n\r\nНет - продолжить (возможен конфликт со "
+                   L"штатной оболочкой).", L"VestaHome", MB_YESNO | MB_TOPMOST | MB_SETFOREGROUND) != IDYES) {
         VLog(L"штатная оболочка: VestaHome запущен вручную поверх неё, без перезагрузки");
         return;
     }
     DeleteFile(kStockFlag);
-    VLog(L"штатная оболочка: флаг снят, возврат к VestaHome - перезагрузка");
-    if (!Reboot())
-        MessageBox(NULL, L"Перезагрузите ГУ: удерживайте крутилку 10 с.", L"VestaHome", MB_OK | MB_TOPMOST);
+    VLog(L"штатная оболочка: флаг снят, возврат к VestaHome - просьба выключить и включить ГУ");
+    wchar_t m[96];
+    _snwprintf(m, 96, L"%s - загрузится VestaHome.", kOffOn);
+    m[95] = 0;
+    MessageBox(NULL, m, L"VestaHome", MB_OK | MB_TOPMOST);
     ExitProcess(0);
 #endif
 }
 
 // "ШТАТНАЯ" (the user 2026-10-22): the stock shell instead of VestaHome. Under VestaStub (G3NavHMI_orig.exe beside
-// it) - through a restart (the user 2026-11-13: started on the fly the shell hung the unit - its Bluetooth does not
+// it) - through the next boot (the user 2026-11-13: started on the fly the shell hung the unit - its Bluetooth does not
 // come up after ours is stopped): the flag \SDMMC\VestaStub.stock (the stub starts the shell at each boot while it is
-// there), then the unit restarted; back - VestaHome started by hand (StockBack). Otherwise the shell is started when it
-// does not run (it normally runs beside VestaHome). false: VestaHome stays (the restart did not take).
+// there), then the user turns the unit off and on (kOffOn); back - VestaHome started by hand (StockBack). Otherwise the shell is started when it
+// does not run (it normally runs beside VestaHome). false: VestaHome stays till the unit is off.
 static bool ShellStart();
 
 // Our Bluetooth off before the restart into the stock shell (HU 2026-11-14, sheet 33 p. 30: after the restart the
@@ -1194,20 +1165,17 @@ static bool ShellStart()
         HANDLE f = CreateFile(kStockFlag, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
         if (f != INVALID_HANDLE_VALUE)
             CloseHandle(f);
-        VLog(L"штатная оболочка: флаг %s %s, перезагрузка", kStockFlag, f != INVALID_HANDLE_VALUE ? L"есть" : L"НЕ ЗАПИСАН");
+        VLog(L"штатная оболочка: флаг %s %s, просьба выключить и включить ГУ", kStockFlag,
+             f != INVALID_HANDLE_VALUE ? L"есть" : L"НЕ ЗАПИСАН");
         s_shellGoing = true;   // (the exit window says what goes on, each step - ScrExit)
         s_status[0] = 0;
         InvalidateRect(s_wnd, NULL, FALSE);
         UpdateWindow(s_wnd);
         RadioForShell();
         BtOffForShell();
-        wcscpy(s_status, L"перезагрузка…");
+        wcscpy(s_status, L"готово: службы VestaHome выключены");   // (the sheet says what next: kOffOn)
         InvalidateRect(s_wnd, NULL, FALSE);
         UpdateWindow(s_wnd);
-        if (!Reboot(true)) {
-            s_shellGoing = false;
-            wcscpy(s_status, L"перезагрузите ГУ: удерживайте крутилку 10 с");
-        }
         return false;
     }
     TaskInfo* t = (TaskInfo*)calloc(1, sizeof(TaskInfo));
