@@ -273,6 +273,23 @@ static void CanCsMake()
     }
 }
 
+// Our GPS from COM3 while a thread of ours reads it - the bridge or the recording (the panel is off then, COM4 silent:
+// vhcan11 28.11, 7 min of the recording with no GPS), else the port
+static void CanGpsFollow()
+{
+    bool want = s_canThread != 0;
+    if (want == s_canGpsOn)
+        return;
+    s_canGpsOn = want;
+    if (want) {   // (the lines left from the thread before: not taken as new)
+        EnterCriticalSection(&s_canLiveCs);
+        s_canGpsQ.n = 0;
+        LeaveCriticalSection(&s_canLiveCs);
+    }
+    GpsSetSource(want ? CanGpsSource : NULL);
+    VLog(want ? L"CAN без панели: GPS VestaHome - из COM3" : L"CAN без панели: GPS VestaHome - снова с порта");
+}
+
 // Each second (the main tick), every 10 s in fact: the bridge started when the panel is off, stopped when it is back
 // (COM3 is its then - it may have missed it already: a reboot gives it back for sure)
 static void CanBridgeTick(DWORD now)
@@ -281,6 +298,7 @@ static void CanBridgeTick(DWORD now)
     static int s_exe = -1;
     if (!s_up)
         s_up = now;
+    CanGpsFollow();
     if (now - s_last < 10000 || s_canRecOn)
         return;
     s_last = now;
@@ -293,25 +311,17 @@ static void CanBridgeTick(DWORD now)
         VLog(L"CAN без панели: панель запущена - COM3 отдаю ей");
         CanThreadStop();
     }
-    if (s_canGpsOn && !s_canThread) {   // (the panel back, or the bridge ended by itself): the port again
-        s_canGpsOn = false;
-        GpsSetSource(NULL);
-        VLog(L"CAN без панели: GPS VestaHome - снова с порта");
-    }
     if (!CanBridgeWanted(true, runs, now - s_up, s_canThread != 0))
         return;
     CanCsMake();
     s_canRecStop = 0;
     s_canThread = 1;
     HANDLE h = CreateThread(NULL, 0, CanRecThread, NULL, 0, NULL);
-    if (h) {
+    if (h)
         CloseHandle(h);
-        s_canGpsOn = true;   // our GPS from the bridge's lines (4123: VSP4/VSP5 not there - no port gives them)
-        GpsSetSource(CanGpsSource);
-        VLog(L"CAN без панели: GPS VestaHome - из COM3");
-    } else {
+    else
         s_canThread = 0;
-    }
+    CanGpsFollow();   // (4123: VSP4/VSP5 not there - no port gives them)
 }
 
 // boot: this boot is the canrec job's (the panel off, nothing to end, started after)
