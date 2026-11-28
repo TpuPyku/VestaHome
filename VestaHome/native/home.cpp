@@ -28,6 +28,8 @@
 #include "vhap.h"      // VestaCore: the add-ons' protocol
 #include "drawwhy.h"   // who asks for the full frames (the load line)
 #define Redraw() RedrawFrom(__FILE__, __LINE__)
+#define RedrawArea(l, t, r, b) RedrawAreaFrom(l, t, r, b, __FILE__, __LINE__)   // (its whole frame: by the caller)
+#include "areasig.h"   // a rectangle as one number: whether a partial frame changed it
 #include "vnav.h"      // VestaCore: the route's next manoeuvre from OSMapsCE, its sign
 #include "vfont.h"     // VestaCore: the fonts
 #include "netcat.h"    // the internet radio's lines and catalogue
@@ -1035,12 +1037,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT wr;
             if (BtGet(&bt, NULL) && HomeRect(WG_PHONE, &wr)) {
                 unsigned sig = bt.hf * 7 + bt.battery * 131 + bt.signal * 1031 + bt.call[0] * 9973 + bt.call[1] * 7919;
-                for (const char* q = bt.operatorName; *q; q++)
-                    sig = sig * 31 + (unsigned char)*q;
-                for (const char* q = bt.callNumber; *q; q++)
-                    sig = sig * 31 + (unsigned char)*q;
-                for (const char* q = bt.devName; *q; q++)
-                    sig = sig * 31 + (unsigned char)*q;
+                sig = SigText(SigText(SigText(sig, bt.operatorName), bt.callNumber), bt.devName);
                 if (sig != s_sig) {
                     s_sig = sig;
                     RedrawArea(wr.left, wr.top, wr.right, wr.bottom);
@@ -1054,9 +1051,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             BtState bt;   // the Bluetooth screens follow the proxy's state
             LONG seq = 0;
             static LONG s_btSeen;
+            static unsigned s_musicSig;
             if (BtGet(&bt, &seq) && seq != s_btSeen) {
                 s_btSeen = seq;
-                Redraw();
+                unsigned sig = BtMusicSig(bt);
+                if (s_screen == S_AUDIO_BT && sig == s_musicSig)
+                    BtBarRedraw();   // (only the position: each answer of the stack, ~every 2 s)
+                else
+                    Redraw();
+                s_musicSig = sig;
             }
         }
         if (wp == TIMER_WAIT) {
@@ -1268,7 +1271,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT wr;
             if (!IsWindowVisible(hwnd))
                 return 0;
-            if (s_screen == S_RADIO || s_screen == S_SET_RADIO || s_screen == S_RADIO_LIST) {
+            static unsigned s_radioSig;
+            unsigned sig = RadioSig(t);
+            bool same = sig == s_radioSig;
+            s_radioSig = sig;
+            if (s_screen == S_RADIO && same) {
+                RadioRdsRedraw();   // (only the RDS texts changed)
+            } else if (s_screen == S_RADIO || s_screen == S_SET_RADIO || s_screen == S_RADIO_LIST) {
                 Redraw();
             } else if (s_screen == S_HOME) {   // only its widgets that show the tuner (sheet 26: the whole frame
                 if (HomeMediaRect(&wr))         // each tuner message - a third of the full frames)

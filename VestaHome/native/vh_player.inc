@@ -52,7 +52,7 @@ static struct {
 static void NetStop();
 static void VidPauseForAudio();
 static void RedrawFrom(const char* file, int line);
-static void RedrawArea(int l, int t, int r, int b);
+static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line);
 
 static DWORD    s_chan;                    // the stream playing (0 = none)
 static wchar_t  s_plDir[MAX_PATH];         // the playlist's folder
