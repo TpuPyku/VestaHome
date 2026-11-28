@@ -1674,6 +1674,24 @@ static void VhStart()
 #define IDR_STUB 105
 static const wchar_t* kTmpDir = L"\\Temp\\VestaHomeInstall";
 
+// A tester's logs on before anything else (the user 2026-11-28, vhcan9: a boot loop with the logs off left no trace):
+// VestaLogs.on beside this exe -> \SDMMC\VestaLogs.on, the flag VestaHome's "Журналы" writes (off by default as before)
+static void LogsOnFromCard()
+{
+    wchar_t src[MAX_PATH];
+    DWORD n = GetModuleFileName(NULL, src, MAX_PATH);
+    if (!n || n >= MAX_PATH)
+        return;
+    wchar_t* slash = wcsrchr(src, L'\\');
+    if (!slash || (slash - src) + 13 >= MAX_PATH)
+        return;
+    wcscpy(slash + 1, L"VestaLogs.on");
+    if (!FileExists(src) || FileExists(L"\\SDMMC\\VestaLogs.on"))
+        return;
+    LogMsg(CopyFile(src, L"\\SDMMC\\VestaLogs.on", FALSE) ? L"logs: VestaLogs.on beside the installer - the logs on"
+                                                         : L"logs: VestaLogs.on beside the installer - NOT copied");
+}
+
 static void ExtractProxy()
 {
     HRSRC r = FindResource(NULL, MAKEINTRESOURCE(IDR_PROXY), RT_RCDATA);
@@ -2941,6 +2959,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmd, int nShow)
             if (_wcsicmp(name, kBootExe) == 0) { BootRun(); return 0; }
         }
     }
+    LogsOnFromCard();
     ExtractProxy();   // the embedded proxy becomes the source: no files needed next to this exe
 
     if (lpCmd) {
