@@ -300,11 +300,12 @@ bool VideoTimes(double* pos, double* len)
         return false;
     int fmt = GST_FORMAT_TIME;
     __int64 v = 0;
-    if (G.queryPosition(s_pipe, &fmt, &v) && v > 0)
+    // (the format is in and out in 0.10: an answer in bytes or frames is not seconds - the bar's length then wrong)
+    if (G.queryPosition(s_pipe, &fmt, &v) && fmt == GST_FORMAT_TIME && v > 0)
         *pos = v / 1e9;
     fmt = GST_FORMAT_TIME;
     v = 0;
-    if (G.queryDuration(s_pipe, &fmt, &v) && v > 0)
+    if (G.queryDuration(s_pipe, &fmt, &v) && fmt == GST_FORMAT_TIME && v > 0)
         *len = v / 1e9;
     return true;
 }
