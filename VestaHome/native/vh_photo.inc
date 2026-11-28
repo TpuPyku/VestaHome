@@ -1241,8 +1241,8 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
         NetStep(dir);
     else if (PlayerPlaying())
         dir > 0 ? PlayerStep(1, false) : PlayerPrev();
-    else if (s_vidState == VID_PLAYING)
-        VidStep(dir);
+    else if (s_vidState == VID_PLAYING || s_vidState == VID_PAUSED)
+        VidJump(dir);   // (the user 2026-11-28: 10 s; the next / previous file - held up / down)
     else if (src == 9)
         BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV);
     else if (src == 0)
@@ -1287,6 +1287,8 @@ static void HwKey(int key, int st, int kind)
         }
     } else if ((key == 8 || key == 9) && st == 1 && kind == 1) {   // up 9 / down 8 (HU 2026-10-31: they were swapped)
         MediaStep(key == 9 ? 1 : -1);
+    } else if ((key == 8 || key == 9) && st == 0 && kind == 2 && (s_vidState == VID_PLAYING || s_vidState == VID_PAUSED)) {
+        VidStep(key == 9 ? 1 : -1);   // held, a video open: the next / previous file (short: 10 s, MediaStep)
     } else {
         return;
     }

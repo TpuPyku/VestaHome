@@ -222,11 +222,33 @@ static void VidStep(int dir)
         VidPlay((s_vpCur + dir + s_vpCount) % s_vpCount);
 }
 
+// A seek, logged with where the video is a second later (VidTick): a tap in the bar's middle now and then took it to
+// the very end (the user 2026-11-28) - the log tells whether the length was wrong or the stream went there itself
+static DWORD s_vidSeekTick;
+static double s_vidSeekAim;
+
+static void VidSeekGo(double to, double pos, double len)
+{
+    if (to < 0)
+        return;
+    VLog(L"видео: перемотка %d -> %d с из %d", (int)pos, (int)to, (int)len);
+    VideoSeek(to);
+    s_vidSeekAim = to;
+    s_vidSeekTick = GetTickCount() | 1;
+}
+
 static void VidSeek(int k)   // k of 20 along the bar
 {
     double pos, len;
-    if (VideoTimes(&pos, &len) && len > 0)
-        VideoSeek(len * k / 20);
+    if (VideoTimes(&pos, &len))
+        VidSeekGo(VidSeekBar(len, k, 20), pos, len);
+}
+
+static void VidJump(int dir)   // the wheel's keys: 10 s on / back
+{
+    double pos, len;
+    if (VideoTimes(&pos, &len))
+        VidSeekGo(VidSeekJump(pos, len, dir * 10.0), pos, len);
 }
 
 static int CarKmh()
@@ -255,6 +277,13 @@ static void VidTick()
             VideoSeek(s_vidSeekTo);
             s_vidSeekTo = 0;
         }
+    }
+    if (s_vidSeekTick && GetTickCount() - s_vidSeekTick >= 1500) {
+        s_vidSeekTick = 0;
+        double pos, len;
+        VideoTimes(&pos, &len);
+        VLog(L"видео: после перемотки на %d с - %d с из %d%s", (int)s_vidSeekAim, (int)pos, (int)len,
+             s_vidState == VID_ENDED ? L", конец файла" : L"");
     }
     if (s_vidState == VID_ENDED && was != VID_ENDED && s_vpCur + 1 < s_vpCount) {
         VidPlay(s_vpCur + 1);
