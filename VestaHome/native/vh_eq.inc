@@ -81,10 +81,22 @@ static void EqFineAt(int band, int y, bool done)
     int v = (kFineY + kFineH / 2 - y) * 2 * EQ_MAX / kFineH;   // tenths of a dB
     v = (v >= 0 ? v + 2 : v - 2) / 5 * 5;                       // 0.5 dB steps
     v = v < -EQ_MAX ? -EQ_MAX : v > EQ_MAX ? EQ_MAX : v;
+    // dragged (sheet 45 p. 11: the sound stuttered): the filters and the add-ons at most every 100 ms - each time ten
+    // filters' sums in the unit's soft float, the add-ons' too - and at the lift; only the slider's column drawn again
+    // and the presets' row (the one matching may change)
+    static DWORD s_applied;
+    static bool s_owed;
     if (band >= 0 && band < EQ_BANDS && s_cfg.eqFine[band] != v) {
         s_cfg.eqFine[band] = v;
+        s_owed = true;
+        int x = kFineX + band * kFineDX;
+        RedrawArea(x - kFineDX / 2, kFineY - 34, x + kFineDX / 2, kFineY + kFineH + 16);
+        RedrawArea(256, 108, 784, 152);
+    }
+    if (s_owed && (done || GetTickCount() - s_applied >= 100)) {
+        s_owed = false;
+        s_applied = GetTickCount();
         EqFineApply();
-        RedrawArea(256, 120, 784, 400);
     }
     if (done)
         SaveCfg();
