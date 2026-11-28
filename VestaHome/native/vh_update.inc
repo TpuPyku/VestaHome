@@ -99,7 +99,8 @@ static void UpdByHand()
     wcscpy(s_status, run ? L"загрузчик старый: открыт установщик, обновите в нём" : L"установщик не запустился");
 }
 
-// "Обновить и перезагрузить": the boot job, the restart (the loader installs before VestaHome starts).
+// "Обновить": the boot job; the user turns the unit off and on (kOffOn: no restart of ours), the loader installs
+// before VestaHome starts.
 static void UpdGo()
 {
     if (!UpdReady())
@@ -110,8 +111,8 @@ static void UpdGo()
     }
     char t[700];
     int n = UpdateJobText(s_upd.exe, s_upd.ver, s_upd.sha, t, sizeof(t));
-    // On the disk before the restart (the testers 2026-11-28: "Обновить" restarted, nothing installed - the MCU's reset
-    // is a power cut: the job left in the file system's cache never reached \SDMMC; a hand-run installer has no restart)
+    // On the disk at once (the testers 2026-11-28: "Обновить" restarted, nothing installed - the MCU's reset is a power
+    // cut: the job left in the file system's cache never reached \SDMMC; the power button's off is one too)
     HANDLE f = n > 0 ? CreateFile(kUpdJob, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_WRITE_THROUGH, NULL)
                      : INVALID_HANDLE_VALUE;
     DWORD w = 0;
@@ -123,8 +124,9 @@ static void UpdGo()
         return;
     }
     DeleteFile(kUpdRes);
-    VLog(L"обновление: задание до %S (%s), перезагрузка", s_upd.ver, s_upd.exe);
-    Reboot(true);
+    VLog(L"обновление: задание до %S (%s), просьба выключить и включить ГУ", s_upd.ver, s_upd.exe);
+    _snwprintf(s_status, 96, L"%s - обновление пройдёт при загрузке", kOffOn);
+    s_status[95] = 0;
 }
 
 // The last update's outcome (the installer run by the loader): logged at the start, shown on the screen.
@@ -187,8 +189,8 @@ static void ScrUpdate(HDC dc)
     TWrap(dc, 40, 196, line, 16, c, 400, 720, 3, 24);
     if (s_updLast[0])
         TWrap(dc, 40, 266, s_updLast, 14, kMuted, 400, 720, 2, 20);
-    TWrap(dc, 40, 318, L"После «Обновить» ГУ перезагрузится; установка пройдёт до запуска VestaHome, затем она откроется сама.",
+    TWrap(dc, 40, 318, L"После «Обновить» выключите и включите ГУ кнопкой громкости: установка пройдёт до запуска VestaHome.",
           13, kDim, 400, 720, 2, 18);
     Button(dc, 40, 338, 260, 56, L"Проверить снова", s_upd.state == 1 ? B_DIS : B_N, IC_REFRESH, 15, 26, A_UPDCHECK);
-    Button(dc, 316, 338, 444, 56, L"Обновить и перезагрузить", UpdReady() ? B_SEL : B_DIS, IC_DOWN, 15, 26, A_UPDGO);
+    Button(dc, 316, 338, 444, 56, L"Обновить", UpdReady() ? B_SEL : B_DIS, IC_DOWN, 15, 26, A_UPDGO);
 }

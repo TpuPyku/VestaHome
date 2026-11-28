@@ -34,7 +34,6 @@
 #define STBI_ASSERT(x) ((void)0)
 #define STB_IMAGE_IMPLEMENTATION
 #include "callroute.h"
-#include "stockwatch.h"
 #include "clockfix.h"   // (VestaHome's native\: the MCU's clock without its date)
 #include "../../SPIPower/native/mcushm.h"   // VestaHome's ring of MCU messages (ShmPut)
 #include "../../SPIPower/native/mcucmd.h"   // VestaHome's MCU calls (CmdThread)
@@ -1221,45 +1220,6 @@ static int RunOriginal(const wchar_t* args, const wchar_t* why)
     return 0;
 }
 
-// The stock shell after "Штатная" watched (stockwatch.h): its window "RadioCommWindow" must be there by the deadline,
-// else the unit is restarted once (the flag VestaStub.retry on the built-in card marks the boot after it).
-static int StockWatch()
-{
-    wchar_t retry[MAX_PATH];
-    HuPath(retry, L"\\SDMMC\\VestaStub.retry");
-    bool restarted = There(retry);
-    for (;;) {
-        // its window there (not WM_NULL: a busy moment would cost a needless restart - HU 2026-11-14, OSMapsCE)
-        HWND w = FindWindow(NULL, L"RadioCommWindow");
-        switch (StockVerdict(w != NULL, GetTickCount(), restarted)) {
-        case STOCK_ALIVE:
-            DeleteFile(retry);
-            Log(L"штатная оболочка ожила за %u с%s", GetTickCount() / 1000, restarted ? L" (после нашей перезагрузки)" : L"");
-            return 0;
-        case STOCK_GIVEUP:
-            DeleteFile(retry);
-            Log(L"штатная оболочка не ожила за %u с и после перезагрузки - оставляю", kStockDeadlineMs / 1000);
-            return 0;
-        case STOCK_RESTART: {
-            HANDLE f = CreateFile(retry, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-            if (f != INVALID_HANDLE_VALUE)
-                CloseHandle(f);
-            Log(L"штатная оболочка не ожила за %u с (её окна нет) - перезагрузка ГУ", kStockDeadlineMs / 1000);
-#ifdef UNDER_CE
-            typedef BOOL (*KernelIoFn)(DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD);
-            HMODULE core = GetModuleHandle(L"coredll.dll");
-            KernelIoFn kio = core ? (KernelIoFn)GetProcAddress(core, L"KernelIoControl") : NULL;
-            if (kio)
-                kio(0x0101003C, NULL, 0, NULL, 0, NULL);   // IOCTL_HAL_REBOOT, as VestaHome's Reboot()
-#endif
-            Log(L"перезагрузка не вышла (%u)", (unsigned)GetLastError());
-            return 0;
-        }
-        }
-        Sleep(500);
-    }
-}
-
 static bool FindVesta(wchar_t* exe)
 {
     static const wchar_t* kCand[] = { L"\\ResidentFlash\\VestaHome\\VestaHome.exe", L"\\SDMMC\\VestaHome\\VestaHome.exe",
@@ -1323,7 +1283,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
         return RunOriginal(args, L"флаг VestaStub.off на USB");
     {   // "Штатная" in VestaHome (the user 2026-11-13: through a restart - started on the fly the shell hung the unit):
         // its flag on the built-in card - the shell at each boot, our Bluetooth and MCU host never up; back - VestaHome
-        // started by hand removes the flag and restarts the unit
+        // started by hand removes the flag, the user turns the unit off and on (no restart of ours: the user
+        // 2026-11-28 - after a warm one the next boot hung, the volume button's off / on brings it up)
         wchar_t card[MAX_PATH];
         HuPath(card, L"\\SDMMC");
         DWORD t0 = GetTickCount();
@@ -1331,8 +1292,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
             Sleep(250);
         HuPath(p, L"\\SDMMC\\VestaStub.stock");
         if (There(p)) {
-            RunOriginal(args, L"флаг VestaStub.stock - штатная по кнопке; назад - запустить VestaHome вручную");
-            return StockWatch();
+            return RunOriginal(args, L"флаг VestaStub.stock - штатная по кнопке; назад - запустить VestaHome вручную");
         }
     }
     wchar_t vh[MAX_PATH], self[MAX_PATH];

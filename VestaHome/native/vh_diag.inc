@@ -395,6 +395,10 @@ static int Sheet(HDC dc, int h)
 // and started programs keep running.
 static bool s_shellGoing;   // "Штатная" pressed: the services going off before the restart (vh_tasks.inc ShellStart)
 
+// No restart of ours (the user 2026-11-28, vhcan9: after a warm one - the MCU's reset or the HAL's - the next boot hung
+// on the logo again and again, the volume button's off / on brought it up; sheets 33-35 the same): the user is asked
+static const wchar_t kOffOn[] = L"Выключите и включите ГУ кнопкой громкости";
+
 static void ScrExit(HDC dc)
 {
     Under(dc, 184);
@@ -404,8 +408,10 @@ static void ScrExit(HDC dc)
         T(dc, kSheetInX + 60, top + 48, L"Переход в штатную оболочку", 24, kText, 700, AL_START, 600);
         T(dc, kSheetInX, top + 92, s_status[0] ? s_status : L"выключаю службы VestaHome…", 20, kText, 400, AL_START,
           kSheetInW);
-        T(dc, kSheetInX, top + 136, L"До 20 секунд, затем ГУ перезагрузится само. Не выключайте зажигание.", 15,
-          kMuted, 400, AL_START, kSheetInW);
+        wchar_t then[96];
+        _snwprintf(then, 96, L"Затем: %s — загрузится штатная.", kOffOn);
+        then[95] = 0;
+        T(dc, kSheetInX, top + 136, then, 15, kMuted, 400, AL_START, kSheetInW);
         return;
     }
     Ico(dc, IC_POWER, kSheetInX, top + 14, 48, kText);
