@@ -1594,6 +1594,11 @@ static int DoVhInstall()
         return 0;
     }
 
+    // the loader's failed-start counter: the new VestaHome gets its own three tries (vhcan10 2026-11-28: the counter 3
+    // left by a loop - the loader ran the stock shell at every boot, the new VestaHome never started)
+    if (FileExists(kStubCnt) && DeleteFile(kStubCnt))
+        LogMsg(L"vh: the loader's failed-start counter (VestaStub.cnt) reset");
+
     // 3. the old copies go
     for (i = 0; i < n; i++)
         if (VhEntry(pl, i, name, MAX_PATH, &data, &len) && _strnicmp(name, kVhcPrefix, kVhcLen)) {
