@@ -270,3 +270,36 @@ inline int CanBridgeDue(const VCan3* c, CanOut* o, DWORD now)
     }
     return due;
 }
+
+// The bridge's lines for VestaHome's own GPS (vgps GpsConfig.source; the tester 2026-11-28 on 4123: the panel off -
+// no GPS on any port, VSP4/VSP5 not there): the bridge's thread puts, the GPS thread takes (the caller locks).
+// Full - the oldest lines go; a line longer than all of it is dropped.
+struct CanGpsQ { char buf[1024]; int n; };
+
+inline void CanGpsPut(CanGpsQ* q, const char* s)
+{
+    int len = (int)strlen(s);
+    if (len > (int)sizeof(q->buf))
+        return;
+    while (q->n + len > (int)sizeof(q->buf)) {
+        const char* nl = (const char*)memchr(q->buf, '\n', q->n);
+        int cut = nl ? (int)(nl - q->buf) + 1 : q->n;
+        memmove(q->buf, q->buf + cut, q->n - cut);
+        q->n -= cut;
+    }
+    memcpy(q->buf + q->n, s, len);
+    q->n += len;
+}
+
+// Whole lines, up to cap; their length (0: none)
+inline int CanGpsTake(CanGpsQ* q, char* out, int cap)
+{
+    int take = 0;
+    for (int i = 0; i < q->n && i < cap; i++)
+        if (q->buf[i] == '\n')
+            take = i + 1;
+    memcpy(out, q->buf, take);
+    memmove(q->buf, q->buf + take, q->n - take);
+    q->n -= take;
+    return take;
+}

@@ -19,6 +19,8 @@ static DWORD         s_canRecErr;        // writes them before WM_APP_CANREC, th
 // the decoded values (VestaCore vcan3) while it records: the thread writes, the screen reads a copy (the user
 // 2026-11-27: seen live); the marks pressed meanwhile into <recording>_marks.txt
 static CRITICAL_SECTION s_canLiveCs;
+static CanGpsQ          s_canGpsQ;      // the bridge's lines for our own GPS (CanGpsSource; s_canLiveCs)
+static bool             s_canGpsOn;     // our GPS takes them (the bridge runs): GpsSetSource
 static VCan3            s_canLive;
 static wchar_t          s_canMarkPath[MAX_PATH];
 static wchar_t          s_canMarkLast[48];   // the last mark, for the screen
@@ -113,23 +115,45 @@ static void CanPut(HANDLE h, const char* s)
         WriteFile(h, s, (DWORD)strlen(s), &put, NULL);
 }
 
+static void CanGpsLine(const char* s)   // (the bridge's thread)
+{
+    EnterCriticalSection(&s_canLiveCs);
+    CanGpsPut(&s_canGpsQ, s);
+    LeaveCriticalSection(&s_canLiveCs);
+}
+
+static int CanGpsSource(char* buf, int cap)   // vgps GpsSourceFn (its thread)
+{
+    EnterCriticalSection(&s_canLiveCs);
+    int n = CanGpsTake(&s_canGpsQ, buf, cap);
+    LeaveCriticalSection(&s_canLiveCs);
+    return n;
+}
+
 static void CanBridgeWrite(const HANDLE* h, const VCan3* c, CanOut* o)
 {
     char s[128];
     int due = CanBridgeDue(c, o, GetTickCount());
     if (due & CBO_POS) {
-        if (VCan3Rmc(c, s, 128))
+        if (VCan3Rmc(c, s, 128)) {
             for (int i = 0; i < 3; i++)
                 CanPut(h[i], s);
+            CanGpsLine(s);
+        }
         if (VCan3Gga(c, s, 128)) {
             CanPut(h[1], s);
             CanPut(h[2], s);
+            CanGpsLine(s);
         }
-        if (VCan3Car(c, s, 128))
+        if (VCan3Car(c, s, 128)) {
             CanPut(h[0], s);
+            CanGpsLine(s);
+        }
     }
-    if ((due & CBO_ANG) && VCan3Ang(c, s, 128))
+    if ((due & CBO_ANG) && VCan3Ang(c, s, 128)) {
         CanPut(h[0], s);
+        CanGpsLine(s);
+    }
 }
 
 // arg non-NULL: the recording (the panel ended first, the file, the panel back after), NULL: the bridge alone
@@ -268,7 +292,11 @@ static void CanBridgeTick(DWORD now)
     if (runs && s_canThread) {
         VLog(L"CAN без панели: панель запущена - COM3 отдаю ей");
         CanThreadStop();
-        return;
+    }
+    if (s_canGpsOn && !s_canThread) {   // (the panel back, or the bridge ended by itself): the port again
+        s_canGpsOn = false;
+        GpsSetSource(NULL);
+        VLog(L"CAN без панели: GPS VestaHome - снова с порта");
     }
     if (!CanBridgeWanted(true, runs, now - s_up, s_canThread != 0))
         return;
@@ -276,10 +304,14 @@ static void CanBridgeTick(DWORD now)
     s_canRecStop = 0;
     s_canThread = 1;
     HANDLE h = CreateThread(NULL, 0, CanRecThread, NULL, 0, NULL);
-    if (h)
+    if (h) {
         CloseHandle(h);
-    else
+        s_canGpsOn = true;   // our GPS from the bridge's lines (4123: VSP4/VSP5 not there - no port gives them)
+        GpsSetSource(CanGpsSource);
+        VLog(L"CAN без панели: GPS VestaHome - из COM3");
+    } else {
         s_canThread = 0;
+    }
 }
 
 // boot: this boot is the canrec job's (the panel off, nothing to end, started after)

@@ -202,6 +202,59 @@ int main()
     wchar_t res4[4];
     CanRecResult(res4, 4, false, 0, CRF_FILE, 112);
     Check(res4[3] == 0, "result: a short buffer ended");
+
+    // the bridge's lines for VestaHome's own GPS (the panel off: no port gives them - 4123 has no VSP4/VSP5)
+    static CanGpsQ q;
+    char got[64];
+    Check(CanGpsTake(&q, got, 64) == 0, "queue: empty - nothing");
+    CanGpsPut(&q, "$GPRMC,1*00\r\n");
+    CanGpsPut(&q, "@ANG,2.0,*00\r\n");
+    int g = CanGpsTake(&q, got, 64);
+    Check(g == 27 && !memcmp(got, "$GPRMC,1*00\r\n@ANG,2.0,*00\r\n", 27), "queue: the lines in order, as they came");
+    Check(CanGpsTake(&q, got, 64) == 0, "queue: taken - empty again");
+    CanGpsPut(&q, "$GPRMC,1*00\r\n");
+    CanGpsPut(&q, "$GPGGA,2*00\r\n");
+    Check(CanGpsTake(&q, got, 20) == 13 && !memcmp(got, "$GPRMC,1*00\r\n", 13), "queue: whole lines up to cap");
+    Check(CanGpsTake(&q, got, 64) == 13 && !memcmp(got, "$GPGGA,2*00\r\n", 13), "queue: the rest next time");
+    for (int i = 0; i < 1000; i++)
+        CanGpsPut(&q, "$GPRMC,1*00\r\n");   // nobody takes them (GPS stopped): the old ones go
+    CanGpsPut(&q, "$GPGGA,9*00\r\n");
+    Check(q.n > 0 && q.n <= (int)sizeof(q.buf), "queue: full - bounded");
+    char last[14];
+    while ((g = CanGpsTake(&q, got, 64)) > 0)
+        memcpy(last, got + g - 13, 13);
+    last[13] = 0;
+    Check(!strcmp(last, "$GPGGA,9*00\r\n"), "queue: full - the newest line kept");
+    char huge[1100];
+    memset(huge, 'x', 1099);
+    huge[1099] = 0;
+    CanGpsPut(&q, huge);
+    Check(q.n == 0, "queue: a line longer than the queue is dropped");
+    huge[1025] = 0;
+    CanGpsPut(&q, huge);
+    Check(q.n == 0, "queue: one byte too long - dropped");
+    huge[1023] = '\n';
+    huge[1024] = 0;
+    CanGpsPut(&q, huge);
+    Check(q.n == 1024, "queue: a line as long as the queue - kept");
+    q.n = 0;
+    huge[1010] = '\n';
+    huge[1011] = 0;
+    CanGpsPut(&q, huge);
+    CanGpsPut(&q, "$GPRMC,1*00\r\n");
+    Check(q.n == 1024 && q.buf[0] == 'x', "queue: filled to the byte - nothing dropped");
+    for (int i = 0; i < 100; i++)
+        CanGpsPut(&q, "$GPRMC,1*00\r\n");
+    Check(q.buf[0] == '$', "queue: the oldest dropped by whole lines");
+    q.n = 0;
+    CanGpsPut(&q, "ab\n");
+    CanGpsPut(&q, "c\n");
+    Check(CanGpsTake(&q, got, 3) == 3 && CanGpsTake(&q, got, 64) == 2, "queue: nothing read past its end");
+    CanGpsPut(&q, "abc\n");
+    Check(CanGpsTake(&q, got, 3) == 0 && q.n == 4, "queue: a line past cap waits");
+    q.n = 0;
+    CanGpsPut(&q, "\n");
+    Check(CanGpsTake(&q, got, 64) == 1, "queue: a line of its newline alone");
     printf("canrec: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }
