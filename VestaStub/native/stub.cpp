@@ -40,6 +40,7 @@
 #include "../../SPIPower/bt/g_btproxy.h"   // the SDK's functions (g_real[], bt_proxy.cpp built in with BT_HOST)
 #include "stb_image.h"
 #include "vupdate.h"   // VestaCore: the update asked from VestaHome (its boot job)
+#include "vtheme.h"    // VestaCore: the accents' table (kVAccents)
 
 static const int kMaxFails = 3;
 static wchar_t s_dir[MAX_PATH];   // our folder, with the trailing '\'
@@ -156,12 +157,9 @@ static bool SplashLoad(const wchar_t* path, bool glow)   // the picture into an 
     return s_splashBmp != NULL;
 }
 
-// The accent of VestaHome's settings (a Lada Vesta paint code, VestaHome's kAccents); Марс when not found.
+// The accent of VestaHome's settings (a Lada Vesta paint code, VestaCore vtheme's table); Марс when not found.
 static COLORREF SplashAccent()
 {
-    static const struct { int code; COLORREF c; } kAcc[] = { { 130, RGB(0xff, 0x6b, 0x1a) }, { 195, RGB(0xdc, 0x3c, 0x3c) },
-        { 247, RGB(0xc3, 0xb8, 0x9c) }, { 372, RGB(0x72, 0xc0, 0x59) }, { 476, RGB(0x4f, 0x7a, 0xca) },
-        { 619, RGB(0xab, 0xba, 0xd8) }, { 691, RGB(0xee, 0xee, 0xee) } };
     wchar_t path[MAX_PATH];
     HuPath(path, L"\\ResidentFlash\\VestaHome\\VestaHome.ini");
     if (!There(path))
@@ -174,14 +172,9 @@ static COLORREF SplashAccent()
         ReadFile(f, buf, sizeof(buf) - 1, &got, NULL);
         CloseHandle(f);
         buf[got] = 0;
-        const char* k = strstr(buf, "\nscreen.accent=");
-        if (k)
-            code = atoi(k + 15);
+        code = VThemeAccentCode(buf);
     }
-    for (int i = 0; i < (int)(sizeof(kAcc) / sizeof(kAcc[0])); i++)
-        if (kAcc[i].code == code)
-            return kAcc[i].c;
-    return kAcc[0].c;
+    return VThemeAccentColor(code);
 }
 
 // The saver's spot (VestaHome: SaverSpot) over the picture: exp(-2.2 r^2) around (400, 192), 16 % of the accent.
