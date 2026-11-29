@@ -13,6 +13,7 @@
 #include "wifiie.h"
 #include "radiowait.h"
 #include "wifiboot.h"
+#include "wifilink.h"
 
 #ifdef UNDER_CE
 #define PROC(m, n) GetProcAddress(m, L##n)
@@ -191,8 +192,7 @@ enum { DK_OFF = 0, DK_AP = 1, DK_STA = 2,
        kApWaitMs = 180000,     // no phone joins it: back to a client
        kHandoverMs = 20000,    // a phone joined: time for it to raise its hotspot (on 2.4 GHz now)
        kStaWaitMs = 40000,     // back as a client: the phone's hotspot not joined that long - again
-       kAttempts = 3, kRetryMs = 600000,
-       kQuietMs = 30000 };   // the periodic scan held off while a connection is made (RefreshQuiet)
+       kAttempts = 3, kRetryMs = 600000 };
 
 static void Log(const wchar_t* fmt, ...)
 {
@@ -912,7 +912,7 @@ static void RefreshQuiet(bool quiet)
     else
         wcscpy(api, L"нет");
     HKEY key;
-    DWORD disp = 0, scan = quiet ? 0 : 1, fast = quiet ? kQuietMs : 6000, wasScan = 0, wasFast = 0, size = 4;
+    DWORD disp = 0, scan = quiet ? 0 : 1, fast = quiet ? kLinkQuietMs : 6000, wasScan = 0, wasFast = 0, size = 4;
     LONG rr = RegCreateKeyEx(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Qualnetics\\WdkHealthSvc\\WzcRefresh", 0, NULL, 0, 0, NULL,
                              &key, &disp);
     if (rr != ERROR_SUCCESS) {
@@ -1094,15 +1094,14 @@ static DWORD WINAPI WifiThread(LPVOID)
     Step(L"SDK: сохранённые сети");
     if (s_wantOn)   // (the radio not switched on: nothing to ask)
         DkClearPrefs(L"старт");
-    DWORD linkTick = 0;    // the link up without an address yet: since when (the log of a slow phone's hotspot)
-    bool hadIp = false;
+    LinkTrack link;   // the link's steps (the log of a slow phone's hotspot) and the scan's quiet window (RefreshQuiet)
+    memset(&link, 0, sizeof(link));
     DWORD encLogged = (DWORD)-1;   // LogEncryption's last
     DWORD lastAuto = 0, connectTick = 0;
     bool haveAdapter = false;
     // the access point: ap = it is up; autoAp = raised by the hand-over (s_apAuto), not by hand (s_wantAp)
     bool ap = false, autoAp = false, handover = false;
     DWORD apTick = 0, assocTick = 0, staTick = GetTickCount(), giveUp = 0;
-    DWORD quietTick = 0;   // the periodic scan held off since then (RefreshQuiet), 0: scanning as usual
     int attempts = 0;
     LONG gen = s_radioGen;   // the switch's radio this round is for
     while (!s_stop) {
@@ -1227,7 +1226,7 @@ static DWORD WINAPI WifiThread(LPVOID)
             char ip[20];
             Step(L"адрес (iphlpapi)");
             ReadIp(ip);
-            if (ip[0] && strcmp(ip, "0.0.0.0") && strncmp(ip, "169.254.", 8)) {
+            if (IpUsable(ip)) {
                 connected = true;
                 wcscpy(w.ssid, s_joined);
             }
@@ -1306,7 +1305,7 @@ static DWORD WINAPI WifiThread(LPVOID)
                     wcscpy(s_joined, cs);
                     _snwprintf(w.msg, 96, L"подключение к %s…", cs);
                     connectTick = GetTickCount();
-                    quietTick = QuietStart(quietTick);
+                    link.quietTick = QuietStart(link.quietTick);
                     wcscpy(w.ssid, cs);
                 }
             } else if (i == seen) {
@@ -1315,7 +1314,7 @@ static DWORD WINAPI WifiThread(LPVOID)
                 _snwprintf(w.msg, 96, L"подключение к %s…", cs);
                 Log(L"wifi: подключение к %s", cs);
                 connectTick = GetTickCount();
-                quietTick = QuietStart(quietTick);
+                link.quietTick = QuietStart(link.quietTick);
                 wcscpy(w.ssid, cs);
             }
         }
@@ -1328,7 +1327,7 @@ static DWORD WINAPI WifiThread(LPVOID)
                     if (DkJoin(w.nets[k].ssid, pass, why, 96)) {
                         wcscpy(s_joined, w.nets[k].ssid);
                         connectTick = lastAuto;
-                        quietTick = QuietStart(quietTick);
+                        link.quietTick = QuietStart(link.quietTick);
                     }
                     break;
                 }
@@ -1351,7 +1350,7 @@ static DWORD WINAPI WifiThread(LPVOID)
                 lastAuto = GetTickCount();
                 if (SetPrefs(e, add, na, NULL)) {
                     connectTick = lastAuto;
-                    quietTick = QuietStart(quietTick);
+                    link.quietTick = QuietStart(link.quietTick);
                     Log(L"wifi: известные сети отданы WZC: %d (auth %u, шифр %u / %u, 802.1X %d, флаги %X)", na,
                         add[0].authMode, add[0].privacy, add[0].wpaMCastCipher, add[0].enable8021x, add[0].ctlFlags);
                 }
@@ -1364,22 +1363,21 @@ static DWORD WINAPI WifiThread(LPVOID)
 
         Step(L"NDISUIO / SDK: связь");
         {   // the connection's steps into the log: up, the address, lost
-            DWORD now = GetTickCount();
-            if (connected && !linkTick) {
-                linkTick = now;
-                hadIp = false;
+            DWORD now = GetTickCount(), since;
+            int ev = LinkStep(&link, connected, w.ip, now, &since);
+            if (ev & LINK_UP) {
                 Log(L"wifi: связь с %s есть, жду адрес", w.ssid);
                 LogBeacons(w, w.ssid);   // (its beacon now)
                 LogAssoc();
                 encLogged = (DWORD)-1;
             }
-            if (connected && !hadIp && now - linkTick <= 15000)
-                LogEncryption(&encLogged, now - linkTick);
-            if (connected && !hadIp && w.ip[0]) {
-                hadIp = true;
-                Log(L"wifi: адрес %S получен за %u с", w.ip, (unsigned)((now - linkTick) / 1000));
-            }
-            if (!connected && linkTick) {
+            if (connected && !link.hadIp && since <= 15000)
+                LogEncryption(&encLogged, since);
+            if (ev & LINK_IP)
+                Log(L"wifi: адрес %S получен за %u с", w.ip, (unsigned)(since / 1000));
+            if (ev & LINK_NODHCP)
+                Log(L"wifi: DHCP не ответил за %u с (%S), жду адрес", (unsigned)(since / 1000), w.ip);
+            if (ev & LINK_LOST) {
                 // The driver's own verdict at the drop (WDK_DMW_GetStaConnFailReason: the client's mode, one byte
                 // - Ghidra 2026-11-06) and the key's state at the same moment: a failed 4-way handshake has no
                 // key, a scan that took the radio away has it
@@ -1390,15 +1388,12 @@ static DWORD WINAPI WifiThread(LPVOID)
                     _snwprintf(why, 48, L", причина %u (0x%08X)", (unsigned)code, (unsigned)hr);
                 } else
                     why[0] = 0;
-                Log(L"wifi: связь потеряна через %u с%s (уровень %d дБм%s)", (unsigned)((now - linkTick) / 1000),
-                    hadIp ? L"" : L", адреса не было", w.rssi, why);
-                LogEncryption(&encLogged, now - linkTick);
-                linkTick = 0;
+                Log(L"wifi: связь потеряна через %u с%s (уровень %d дБм%s)", (unsigned)(since / 1000),
+                    link.hadIp ? L"" : L", адреса не было", w.rssi, why);
+                LogEncryption(&encLogged, since);
             }
-            if (quietTick && (hadIp || now - quietTick > kQuietMs)) {
-                RefreshQuiet(false);   // the address is there (or the attempt is over): the periodic scan back
-                quietTick = 0;
-            }
+            if (ev & LINK_UNQUIET)
+                RefreshQuiet(false);   // the address is there (or the attempt or the link is over): the periodic scan back
         }
         w.state = connected ? WIFI_CONNECTED : connectTick && GetTickCount() - connectTick < 30000 ?
                   WIFI_CONNECTING : WIFI_DISCONNECTED;
@@ -1443,7 +1438,7 @@ static DWORD WINAPI WifiThread(LPVOID)
             w.msg[0] = 0;   // done
         w.scanning = scan;
         PublishAt(w, gen);
-        bool watch = linkTick && !hadIp && GetTickCount() - linkTick < 15000;   // the handshake: each second
+        bool watch = link.linkTick && !link.hadIp && GetTickCount() - link.linkTick < 15000;   // the handshake: each second
         PollWait(scan ? 3000 : watch ? 1000 : connectTick && GetTickCount() - connectTick < 30000 ? 2000 : 5000);
     }
 #else

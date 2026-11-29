@@ -1308,13 +1308,13 @@ static void PanHealth(const BtState& bt)   // online: the check every minute; tw
         CloseHandle(h);
 }
 
-static bool NetOther()   // another internet: Wi-Fi or the USB modem
+static bool NetOther()   // another internet: Wi-Fi with its address (not a 169.254: HU 2026-11-29) or the USB modem
 {
     WifiInfo w;
     WifiGet(&w);
     ModemInfo m;
     ModemGet(&m);
-    return w.state == WIFI_CONNECTED || m.online;
+    return (w.state == WIFI_CONNECTED && IpUsable(w.ip)) || m.online;
 }
 
 static void PanAuto(const BtState& bt)   // every second while a phone is connected
@@ -1360,6 +1360,10 @@ static void NetPanWatch()
         s_last = bt.pan;
         s_lastTick = bt.panTick;
         s_panIp[0] = 0;
+        if (bt.pan == BT_PAN_ONLINE) {   // the route comes up after "в сети": the first check a minute later (HU
+            s_panCheck = GetTickCount(); //  2026-11-29: 1 s after - a false "нет связи (1)"), the old misses gone
+            s_panFails = 0;
+        }
     }
     if (bt.pan == BT_PAN_ONLINE && !s_panIp[0]) {
         AdapterIp("BTCENDIS1", s_panIp);
