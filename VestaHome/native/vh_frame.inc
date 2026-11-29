@@ -124,7 +124,7 @@ static int   s_drawMaxScreen = -1;               // the slowest one's screen and
 static DWORD s_drawMaxText;
 static DWORD s_areaCount, s_areaMs, s_areaShown;  // the partial ones: drawn, their time, how many went out
 
-static void RedrawFrom(const char* file, int line)
+void RedrawFrom(const char* file, int line)
 {
     if (s_drag)
         return;

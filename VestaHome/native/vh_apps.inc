@@ -782,7 +782,7 @@ static void OnGuardTimer()
         return;
     }
     LogNewWindows();
-    if (GetForegroundWindow() == s_wnd || s_rvcWnd)   // (the rear camera's: nothing over it - HU 2026-10-31, OSMapsCE
+    if (GetForegroundWindow() == s_wnd || RvcShown())   // (the rear camera's: nothing over it - HU 2026-10-31, OSMapsCE
         return;                                       // raised here covered the camera, not taking the focus)
     if (GuardStuck())
         return;

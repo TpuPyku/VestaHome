@@ -1,11 +1,17 @@
-﻿// vh_camera.inc - part of home.cpp (included there, in order): the rear view camera.
+﻿// camwin.cpp - VestaHome: the rear view camera's window (camwin.h).
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "vgps.h"   // VestaCore: the CAN module's steering angle
+#include "vrvc.h"   // VestaCore: the reverse, the video input, the guide lines
+#include "vh.h"
+#include "camwin.h"
 
 // ---- the rear view camera (rvc.cpp), always VestaHome's; by hand from Diagnostics: the reverse polled every 250 ms;
 // in reverse a topmost window over everything paints the colour key (the camera's video shows there) and the
 // guide lines with the CAN module's steering angle, drawn again when the angle moves by half a degree.
 // The window is painted by GDI straight in the screen's format: the key must stay exactly RGB(1, 1, 0).
 #define RVC_CLASS L"VestaHome_Rvc"
-enum { TIMER_RVC = 8, kRvcMs = 250 };
 static HWND s_rvcWnd;
 static int  s_rvcAngle;   // the angle drawn, tenths of a degree
 static bool s_rvcValid;
@@ -16,13 +22,15 @@ enum { kRvcManualMs = 20000 };
 #ifndef UNDER_CE
 static bool s_rvcFake;    // PC test build: R toggles a "reverse"
 #endif
+static bool s_invert;     // the settings RvcTick was given last: the trajectory the other way
+static int  s_lines;      // and the lines' look
 
 static void RvcAngleNow(int* a10, bool* valid)
 {
-    Gps g;
+    GpsState g;
     GpsGet(&g);
     *valid = g.angTick && GetTickCount() - g.angTick < 2000;
-    *a10 = s_cfg.rvcInvert ? -g.angle10 : g.angle10;
+    *a10 = s_invert ? -g.angle10 : g.angle10;
 }
 
 static LRESULT CALLBACK RvcProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -44,7 +52,7 @@ static LRESULT CALLBACK RvcProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HBRUSH key = CreateSolidBrush(RvcKey());
         FillRect(dc, &rc, key);
         DeleteObject(key);
-        RvcDrawLines(dc, s_rvcAngle, s_rvcValid, s_cfg.rvcLines);
+        RvcDrawLines(dc, s_rvcAngle, s_rvcValid, s_lines);
         if (s_rvcManual && s_rvcSignal == 0) {   // shown by hand out of reverse: the camera has no power then
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, RGB(240, 240, 240));
@@ -91,9 +99,9 @@ static void RvcShow()
                               NULL, NULL, GetModuleHandle(NULL), NULL);
 #else
     RECT r;
-    GetWindowRect(s_wnd, &r);
+    GetWindowRect(VhWnd(), &r);
     s_rvcWnd = CreateWindowEx(WS_EX_TOPMOST, RVC_CLASS, L"VestaHome camera", WS_POPUP | WS_VISIBLE, r.left, r.top,
-                              800, 480, s_wnd, NULL, GetModuleHandle(NULL), NULL);
+                              800, 480, VhWnd(), NULL, GetModuleHandle(NULL), NULL);
 #endif
     s_rvcSignal = RvcVideo(true);
     if (s_rvcWnd)
@@ -101,19 +109,23 @@ static void RvcShow()
     VLog(L"камера: задний ход, своё окно %s", s_rvcWnd ? L"открыто" : L"не создано");
 }
 
-static void RvcHide()
+void RvcHide()
 {
+    if (!s_rvcWnd)
+        return;
     RvcVideo(false);
     if (s_rvcWnd)
         DestroyWindow(s_rvcWnd);
     s_rvcWnd = NULL;
     VLog(L"камера: задний ход выключен");
-    if (IsWindowVisible(s_wnd))
+    if (IsWindowVisible(VhWnd()))
         Redraw();
 }
 
-static void RvcTick()
+void RvcTick(bool invert, int lines)
 {
+    s_invert = invert;
+    s_lines = lines;
     int rev = RvcReverse();
 #ifndef UNDER_CE
     rev = s_rvcFake ? 1 : 0;
@@ -154,3 +166,23 @@ static void RvcTick()
         InvalidateRect(s_rvcWnd, NULL, FALSE);
     }
 }
+
+void RvcByHand(bool invert, int lines)
+{
+    s_rvcManual = true;
+    s_rvcManualTick = GetTickCount();
+    VLog(L"камера: показать вручную");
+    RvcTick(invert, lines);
+}
+
+bool RvcShown()
+{
+    return s_rvcWnd != NULL;
+}
+
+#ifndef UNDER_CE
+void RvcFakeReverse()
+{
+    s_rvcFake = !s_rvcFake;
+}
+#endif

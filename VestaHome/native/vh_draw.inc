@@ -1362,7 +1362,7 @@ static int     s_fontCount;
 // boxes). (A font given out is selected and put back before the next call: none in use is ever deleted.)
 static int s_fontNext;   // the slot the next new font takes once the table is full
 
-static HFONT Font(int size, int weight)
+HFONT Font(int size, int weight)
 {
     for (int i = 0; i < s_fontCount; i++)
         if (s_fonts[i].size == size && s_fonts[i].weight == weight)
