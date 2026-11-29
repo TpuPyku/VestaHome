@@ -1360,6 +1360,10 @@ static void NetPanWatch()
         s_last = bt.pan;
         s_lastTick = bt.panTick;
         s_panIp[0] = 0;
+        if (bt.pan == BT_PAN_ONLINE) {   // the route comes up after "в сети": the first check a minute later (HU
+            s_panCheck = GetTickCount(); //  2026-11-29: 1 s after - a false "нет связи (1)"), the old misses gone
+            s_panFails = 0;
+        }
     }
     if (bt.pan == BT_PAN_ONLINE && !s_panIp[0]) {
         AdapterIp("BTCENDIS1", s_panIp);
