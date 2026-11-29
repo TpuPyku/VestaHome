@@ -213,6 +213,31 @@ class Tools(unittest.TestCase):
         lines = ['    Log(L"try %d", i + 1);', '    printf("%d", i + 1);', '    x = i + 1;']
         self.assertEqual(sorted({i for i, _, _ in mutator.mutants(lines, None)}), [2])
 
+    def test_mutator_names_the_changed_file_to_the_build(self):
+        """A build may compile the one file changed (MUTATOR_FILE; 2026-11-29: a full rebuild per mutant was 90 % of
+        an 11-hour run): named for each mutant and for its original put back (else the next file's mutants would be
+        built with this one's last mutant); the first and the last build - every file (none named)."""
+        a_py = self.write('a.py', 'def f(x):\n    return x + 1\n')
+        b_py = self.write('b.py', 'def g(x):\n    return x - 1\n')
+        log = os.path.join(self.dir, 'builds.txt')
+        build_py = self.write('build.py', 'import os\nf = os.environ.get("MUTATOR_FILE", "")\n'
+                              'body = open(f).read().split("\\n")[1].strip() if f else ""\n'
+                              'open(%r, "a").write("%%s|%%s\\n" %% (os.path.basename(f), body))\n' % log)
+        test_py = self.write('check.py', 'import sys\nsys.path.insert(0, %r)\nimport a, b\n'
+                             'sys.exit(0 if a.f(1) == 2 and b.g(1) == 0 else 1)\n' % self.dir)
+        exe = '"%s"' % sys.executable
+        run(mutator.main, ['--build', '%s "%s"' % (exe, build_py), '--test', '%s "%s"' % (exe, test_py), a_py, b_py])
+        builds = open(log).read().split('\n')[:-1]
+        self.assertEqual(builds[0], '|')                       # the originals: all of it
+        self.assertEqual(builds[-1], '|')                      # and back at the end
+        named = [b.split('|')[0] for b in builds[1:-1]]
+        self.assertEqual(named, sorted(named))                 # a's mutants and its original, then b's
+        self.assertEqual(set(named), {'a.py', 'b.py'})
+        last_a = [b for b in builds if b.startswith('a.py|')][-1]
+        self.assertEqual(last_a, 'a.py|return x + 1')          # a's original built before b's mutants
+        self.assertIn('a.py|return x - 1', builds)             # a mutant built with its name
+        self.assertNotIn('MUTATOR_FILE', os.environ)
+
     def test_mutator_builds_without_incremental_links(self):
         """VS2005's /DEBUG links incrementally and takes an .obj of the same second for unchanged (2026-11-06: 4 of 12
         quick rebuilds ran the mutant before): every command gets the linker's option, whatever LINK held."""
