@@ -6,7 +6,8 @@
 One mutation at a time (== / !=, < / <=, > / >=, && / ||, + / -, true / false, n / n+1, !x / x) on the lines the
 tests cover (--cobertura; without it every line) - of --lines only, when given (a change's lines), then the build
 and the tests: the tests failing (or hanging past --timeout) kill it, a passing run - a survivor, a failed build -
-not counted. Crash-safe and repeatable: the file's
+not counted. The build gets the file changed in MUTATOR_FILE (a mutant, then its original put back; the first and the
+last build - none): it may compile that file only. Crash-safe and repeatable: the file's
 original waits beside it as <file>.mutator-orig until restored, and a later run restores a left one first.
 Prints the survivors; exit code: how many.
 """
@@ -68,12 +69,15 @@ def mutants(lines, wanted):
                 yield i, line[:m.start()] + new + line[m.end():], '%s -> %s' % (m.group(), new)
 
 
-def run(cmd, timeout):
+def run(cmd, timeout, changed=None):
     """The command's exit code, or 'timeout': then its whole tree stopped (the shell's children too - killing only
     the shell left a looping test running, its pipes open, for hours; 2026-10-28). Its output is not wanted.
     No incremental links: VS2005's takes an .obj of the same second for unchanged, the program stays the last mutant's
-    (2026-11-06: 4 of 12 quick rebuilds)."""
+    (2026-11-06: 4 of 12 quick rebuilds). changed: the one file changed since the last build (MUTATOR_FILE)."""
     env = dict(os.environ, LINK=(os.environ.get('LINK', '') + ' /INCREMENTAL:NO').strip())
+    env.pop('MUTATOR_FILE', None)
+    if changed:
+        env['MUTATOR_FILE'] = changed
     p = subprocess.Popen(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=os.name != 'nt', env=env)
     try:
@@ -120,9 +124,9 @@ def write_mutant(path, lines, bom, k, i, new):
     os.utime(path, (stamp, stamp))
 
 
-def judge(a):
+def judge(a, changed=None):
     """'invalid' (no build), 'survived' (the tests pass), 'killed'."""
-    if run(a.build, a.timeout * 4) != 0:
+    if run(a.build, a.timeout * 4, changed) != 0:
         return 'invalid'
     return 'survived' if run(a.test, a.timeout) == 0 else 'killed'
 
@@ -141,13 +145,14 @@ def mutate_file(path, wanted, a, budget):
     try:
         for k, (i, new, what) in enumerate(chosen):
             write_mutant(path, lines, bom, k, i, new)
-            verdict = judge(a)
+            verdict = judge(a, path)
             stats[verdict] += 1
             if verdict == 'survived':
                 survivors.append('%s:%d  %s   | %s' % (show(path), i + 1, what, lines[i].strip()))
                 print('SURVIVED ' + survivors[-1], flush=True)
     finally:
         restore(path)
+        run(a.build, a.timeout * 4, path)   # the original built again: the next file's mutants are built with it
     return stats, survivors, len(all_m)
 
 
