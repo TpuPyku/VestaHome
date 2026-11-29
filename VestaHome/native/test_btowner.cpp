@@ -21,6 +21,9 @@ static BtOwnerIn Obd()
     in.owner = BTO_OBD;
     in.phone = false;
     in.obdBusy = false;
+    in.obdGone = true;
+    in.sinceObd = 600000;
+    in.letGo = false;
     in.obdAddr = true;
     in.hold = false;
     in.lastAct = BTA_NONE;
@@ -38,6 +41,78 @@ static void PhoneOwner()
     Check(BtOwnerStep(in) == BTA_OBD_STOP, "phone: the adapter busy - stopped");
     in.phone = true;
     Check(BtOwnerStep(in) == BTA_OBD_STOP, "phone connected, the adapter busy - stopped");
+    in.letGo = true;
+    in.phone = false;
+    Check(BtOwnerStep(in) == BTA_OBD_STOP, "phone let go, the adapter busy - stopped first");
+}
+
+// Bluetooth back to the phone after the adapter (the user 2026-11-29: the phone not back until a reboot): we had let
+// it go, so it is connected by us - once the adapter's link is closed and settled, again while it does not come
+static BtOwnerIn PhoneBack()
+{
+    BtOwnerIn in = Obd();
+    in.owner = BTO_PHONE;
+    in.letGo = true;
+    in.sinceObd = kBtoSettleMs;
+    return in;
+}
+
+static void PhoneBackWaits()
+{
+    BtOwnerIn in = PhoneBack();
+    in.obdGone = false;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: the adapter's link still closing - waited");
+    in.obdGone = true;
+    in.sinceObd = kBtoSettleMs - 1;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: the link just closed - settled first");
+    in.sinceObd = kBtoSettleMs;
+    Check(BtOwnerStep(in) == BTA_PHONE_CONNECT, "back: the link closed and settled - the phone connected");
+    in.hold = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: a search or a pairing on its way - no connect");
+}
+
+static void PhoneBackNotNeeded()
+{
+    BtOwnerIn in = PhoneBack();
+    in.letGo = false;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: the phone never let go by us - the stack's own connects");
+    in.letGo = true;
+    in.phone = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: the phone came - nothing");
+}
+
+static void PhoneBackRetry()
+{
+    BtOwnerIn in = PhoneBack();
+    in.lastAct = BTA_PHONE_CONNECT;
+    in.tries = 1;
+    in.sinceAct = kBtoPhoneRetryMs - 1;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: connected just now - waited");
+    in.sinceAct = kBtoPhoneRetryMs;
+    Check(BtOwnerStep(in) == BTA_PHONE_CONNECT, "back: the phone not come - connected again");
+    in.tries = kBtoPhoneTries - 1;
+    Check(BtOwnerStep(in) == BTA_PHONE_CONNECT, "back: the last try");
+    in.tries = kBtoPhoneTries;
+    in.sinceAct = kBtoPhoneRetryMs - 1;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: the last try - its time waited");
+    in.sinceAct = kBtoPhoneRetryMs;
+    Check(BtOwnerStep(in) == BTA_PHONE_GIVEUP, "back: tries used up - given up");
+    in.phone = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "back: tries used up but the phone came - nothing");
+}
+
+// the adapter being stopped (its thread closing the port, up to 5 s): not stopped again, not connected meanwhile
+static void ObdClosing()
+{
+    BtOwnerIn in = Obd();
+    in.obdGone = false;
+    in.lastAct = BTA_PHONE_OFF;
+    in.sinceAct = kBtoObdWaitMs;
+    Check(BtOwnerStep(in) == BTA_NONE, "obd: the old link still closing - no connect");
+    in.tries = kBtoObdTries;
+    Check(BtOwnerStep(in) == BTA_NONE, "obd: tries used up, the link closing - not given back yet");
+    in.obdGone = true;
+    Check(BtOwnerStep(in) == BTA_PHONE_BACK, "obd: tries used up, the link closed - back to the phone");
 }
 
 static void ObdStart()
@@ -119,6 +194,10 @@ static void ObdNoAdapter()
 int main()
 {
     PhoneOwner();
+    PhoneBackWaits();
+    PhoneBackNotNeeded();
+    PhoneBackRetry();
+    ObdClosing();
     ObdStart();
     ObdPhoneBack();
     ObdConnect();

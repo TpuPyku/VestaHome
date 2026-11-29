@@ -601,6 +601,20 @@ void ObdStop()
     }
 }
 
+bool ObdGone()
+{
+    if (s_thread && WaitForSingleObject(s_thread, 0) == WAIT_OBJECT_0) {
+        CloseHandle(s_thread);
+        s_thread = NULL;
+    }
+    return !s_thread;
+}
+
+bool ObdStopping()
+{
+    return s_stop && !ObdGone();
+}
+
 void ObdConnect(const char* addr)
 {
     ObdStop();

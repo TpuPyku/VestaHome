@@ -851,8 +851,12 @@ static void DoActionOn(const Btn& b)
     }
     case A_BTCONNECT:
         BtOwnerSet(BTO_PHONE);
-        BtCmdText(BT_CMD_CONNECT, s_cfg.btLast);
         wcscpy(s_status, L"подключаю телефон…");
+        if (s_btoLetGo) {   // we let it go for the adapter: BtOwnerTick connects it once the adapter's link is closed
+            VLog(L"телефон: подключить - после закрытия связи с OBD-адаптером");
+            break;
+        }
+        BtCmdText(BT_CMD_CONNECT, s_cfg.btLast);
         VLog(L"телефон: подключить %s", s_cfg.btLast);
         break;
     case A_PTYSEL:   s_ptySel = b.arg; break;
@@ -1037,7 +1041,7 @@ static void DoActionOn(const Btn& b)
         } else {
             BtOwnerSet(BTO_OBD);
             if (s_btoLastAct == BTA_NONE)   // the stack's own connects of the phone off all the same
-                BtCmdText(BT_CMD_PHONE, L"0");
+                BtPhoneLetGo();
             BtObdConnectNow();
         }
         Redraw();

@@ -35,6 +35,10 @@ typedef int (*ObdSppAddrFn)(const char* addr);
 void ObdSetSppAddrFn(ObdSppAddrFn fn);
 void ObdConnect(const char* addr);                   // "A4:E2:87:98:D6:9F": connect and poll until ObdStop
 void ObdStop();
+// Its thread ended (or none): the link fully closed (the port released). Bluetooth goes back to the phone only then
+// (the user 2026-11-29: the phone's connect while the adapter's link was closing - the phone gone until a reboot).
+bool ObdGone();
+bool ObdStopping();                                  // asked to stop, its thread still closing the link
 void ObdGet(ObdInfo* out);
 void ObdReadDtc();                                   // the stored trouble codes (03), between two polls
 void ObdClearDtc();                                  // clear them and the lamp (04), then read them again
