@@ -2,7 +2,7 @@
 
 // ---- photos (Media -> Photo): the volumes, folders and pictures as tiles with thumbnails (4 x 2 a page, a swipe
 // turns it), the viewer between the top bar and the dock: previous / next (and a swipe), a quarter turn either
-// way, the slide show. The pictures are decoded by photo.cpp in a thread of their own (a photo takes a second or
+// way, the slide show. The pictures are decoded by VestaCore vpic in a thread of their own (a photo takes a second or
 // two on the unit): the viewed one first, then the thumbnails of the page shown; a result posts WM_APP_PHOTO.
 #define WM_APP_PHOTO (WM_APP + 25)
 #define WM_APP_OBD (WM_APP + 27)
@@ -486,7 +486,7 @@ static void DoActionOn(const Btn& b)
     case A_TASKCLOSE:  TaskClose((HWND)(INT_PTR)b.arg); break;
     case A_CLIPCOPY:   ClipCopy(); break;
     case A_CLIPPASTE:  ClipPaste(); break;
-    case A_CLIPCLEAR:  s_keys.text[0] = 0; s_keys.cur = 0; break;
+    case A_CLIPCLEAR:  s_kbd.k.text[0] = 0; s_kbd.k.cur = 0; break;
     case A_SAVERBG:   // Settings -> General -> Theme: the saver's background - the mosaic, or a picture (the photo
         if (b.arg == 1) {   // browser picks it, with thumbnails; in the current picture's folder)
             wchar_t cur[MAX_PATH];
@@ -507,7 +507,7 @@ static void DoActionOn(const Btn& b)
         SaveCfg();
         break;
     case A_ACCENT:   // Settings -> General -> Theme: the accent colour
-        s_cfg.accent = b.arg >= 0 && b.arg < kAccentCount ? b.arg : 0;
+        s_cfg.accent = b.arg >= 0 && b.arg < VTHEME_ACCENTS ? b.arg : 0;
         ApplyAccent();
         SaveCfg();
         break;
@@ -906,7 +906,7 @@ static void DoActionOn(const Btn& b)
     case A_VPLAY:    VidToggle(); break;
     case A_VPREV:    VidStep(-1); break;
     case A_VNEXT:    VidStep(1); break;
-    case A_VSEEK:    VidSeek(b.arg); break;
+    case A_VSEEK:    VidSeek(true, b.arg); break;
     case A_VFULL:    s_vidFull = !s_vidFull; break;
     case A_NRPLAY:   NetToggle(); break;
     case A_NRSTEP:   NetStep(b.arg); break;
@@ -1138,8 +1138,8 @@ static void DoActionOn(const Btn& b)
         break;
     case A_OK:       KeysDone(); break;
     case A_CHAR:     KeyChar((wchar_t)b.arg); break;
-    case A_SHIFT:    s_keys.shift = !s_keys.shift; break;
-    case A_LANG:     s_keys.en = !s_keys.en; break;
+    case A_SHIFT:    s_kbd.k.shift = !s_kbd.k.shift; break;
+    case A_LANG:     s_kbd.k.en = !s_kbd.k.en; break;
     case A_BKSP:     KeyBack(); break;
     case A_FILE:     PickFile(b.arg); break;
     case A_UP:       UpDir(); break;
@@ -1243,7 +1243,7 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
     else if (PlayerPlaying())
         dir > 0 ? PlayerStep(1, false) : PlayerPrev();
     else if (s_vidState == VID_PLAYING || s_vidState == VID_PAUSED)
-        VidJump(dir);   // (the user 2026-11-28: 10 s; the next / previous file - held up / down)
+        VidSeek(false, dir);   // (the user 2026-11-28: 10 s; the next / previous file - held up / down)
     else if (src == 9)
         BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV);
     else if (src == 0)

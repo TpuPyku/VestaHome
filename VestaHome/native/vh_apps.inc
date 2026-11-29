@@ -68,7 +68,7 @@ static void PlugTextDone();
 // 2026-10-29, OSMapsCE's search too): typing and backspace work at the cursor; the finger puts and drags it anywhere
 // on the field (WndProc: VKeysCursorAt), its handle shows below the line.
 enum { kKeyFieldX = 32, kKeyFieldW = 560 };
-static VKeys s_keys;
+static VKbd  s_kbd;   // the keyboard: VestaCore vkbd (one for every program) places its keys; its text s_kbd.k
 static int   s_keysNum;   // NUM_TEXT: the letters; else the digits' keys of that kind (numpad.h)
 static bool    s_clipMenu;     // "Copy" / "Paste" shown in place of the text field
 
@@ -891,9 +891,9 @@ static void OpenKeysFor(wchar_t* target, int cap, const wchar_t* title, Screen b
     s_keysTarget = target;
     s_keysTitle = title;
     s_keysBack = back;
-    bool en = s_keys.en;   // (the language as left)
-    VKeysOpen(&s_keys, target, cap);
-    s_keys.en = en;
+    bool en = s_kbd.k.en;   // (the language as left)
+    VKeysOpen(&s_kbd.k, target, cap);
+    s_kbd.k.en = en;
     s_clipMenu = false;
     s_keysSecret = false;
     s_keysNum = NUM_TEXT;
@@ -909,21 +909,21 @@ static void OpenNumFor(wchar_t* target, int cap, const wchar_t* title, Screen ba
 static void KeyChar(wchar_t ch)   // a key on the keyboard screen
 {
     if (s_keysNum == NUM_TEXT) {
-        VKeysType(&s_keys, ch);
+        VKeysType(&s_kbd.k, ch);
         return;
     }
-    NumType(s_keysNum, s_keys.text, s_keys.cap, ch);   // (at the end)
-    s_keys.cur = (int)wcslen(s_keys.text);
+    NumType(s_keysNum, s_kbd.k.text, s_kbd.k.cap, ch);   // (at the end)
+    s_kbd.k.cur = (int)wcslen(s_kbd.k.text);
 }
 
 static void KeyBack()
 {
     if (s_keysNum == NUM_TEXT) {
-        VKeysBack(&s_keys);
+        VKeysBack(&s_kbd.k);
         return;
     }
-    NumBack(s_keysNum, s_keys.text);
-    s_keys.cur = (int)wcslen(s_keys.text);
+    NumBack(s_keysNum, s_kbd.k.text);
+    s_kbd.k.cur = (int)wcslen(s_kbd.k.text);
 }
 
 static void OpenKeys(int field)
@@ -940,18 +940,18 @@ static void OpenKeys(int field)
 
 static void ClipCopy()
 {
-    int n = (int)wcslen(s_keys.text) + 1;
+    int n = (int)wcslen(s_kbd.k.text) + 1;
     bool ok = false;
     if (OpenClipboard(s_wnd)) {
         EmptyClipboard();
 #ifdef UNDER_CE
         HANDLE h = LocalAlloc(LMEM_FIXED, n * sizeof(wchar_t));   // CE: the clipboard takes local memory as is
         if (h)
-            memcpy(h, s_keys.text, n * sizeof(wchar_t));
+            memcpy(h, s_kbd.k.text, n * sizeof(wchar_t));
 #else
         HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, n * sizeof(wchar_t));
         if (h) {
-            memcpy(GlobalLock(h), s_keys.text, n * sizeof(wchar_t));
+            memcpy(GlobalLock(h), s_kbd.k.text, n * sizeof(wchar_t));
             GlobalUnlock(h);
         }
 #endif
@@ -963,7 +963,7 @@ static void ClipCopy()
 
 static void ClipPaste()
 {
-    int n = (int)wcslen(s_keys.text), cap = s_keys.cap;
+    int n = (int)wcslen(s_kbd.k.text), cap = s_kbd.k.cap;
     bool got = false;
     if (OpenClipboard(s_wnd)) {
         HANDLE h = GetClipboardData(CF_UNICODETEXT);
@@ -974,7 +974,7 @@ static void ClipPaste()
 #endif
         for (; p && *p && n < cap; p++)
             if (*p >= L' ') {
-                VKeysType(&s_keys, *p);   // at the cursor
+                VKeysType(&s_kbd.k, *p);   // at the cursor
                 n++;
                 got = true;
             }
@@ -991,7 +991,7 @@ static void CfgKeysDone();
 
 static void KeysDone()
 {
-    wcscpy(s_keysTarget, s_keys.text);
+    wcscpy(s_keysTarget, s_kbd.k.text);
     if (!s_keysSecret)   // (a password keeps its spaces)
         Trim(s_keysTarget);
     s_screen = s_keysBack;
@@ -1301,15 +1301,15 @@ static void DrawKeys(HDC dc)
 {
     Frame(dc, s_keysTitle, A_CANCEL);
     if (s_clipMenu) {   // after a long press on the field, in its place; any other tap closes it
-        Button(dc, 16, 68, 194, 60, L"Копировать", s_keys.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
-               s_keys.text[0] ? A_CLIPCOPY : A_NONE);
+        Button(dc, 16, 68, 194, 60, L"Копировать", s_kbd.k.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
+               s_kbd.k.text[0] ? A_CLIPCOPY : A_NONE);
         Button(dc, 219, 68, 194, 60, L"Вставить", B_FILL, IC_NONE, 17, 0, A_CLIPPASTE);
-        Button(dc, 422, 68, 194, 60, L"Очистить", s_keys.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
-               s_keys.text[0] ? A_CLIPCLEAR : A_NONE);
+        Button(dc, 422, 68, 194, 60, L"Очистить", s_kbd.k.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
+               s_kbd.k.text[0] ? A_CLIPCLEAR : A_NONE);
     } else if (s_keysSecret) {   // dots for the characters (the last that fit), the cursor after them
         R(dc, 16, 68, 600, 60, 16, kPanel);
         wchar_t dots[VKEYS_MAX];
-        int n = (int)wcslen(s_keys.text);
+        int n = (int)wcslen(s_kbd.k.text);
         for (int i = 0; i < n; i++)
             dots[i] = L'•';
         HGDIOBJ of = SelectObject(dc, Font(26, 700));
@@ -1326,15 +1326,15 @@ static void DrawKeys(HDC dc)
         Zone(16, 68, 600, 70, A_KEYFIELD);   // the finger: the cursor (WndProc); held still: copy / paste
         R(dc, 16, 68, 600, 60, 16, kPanel);
         HGDIOBJ of = SelectObject(dc, Font(26, 700));
-        int cx = kKeyFieldX + VKeysLayout(&s_keys, dc, kKeyFieldW);
+        int cx = kKeyFieldX + VKeysLayout(&s_kbd.k, dc, kKeyFieldW);
         SelectObject(dc, of);
         wchar_t shown[VKEYS_MAX];
-        wcsncpy(shown, s_keys.text + s_keys.view, s_keys.visN);
-        shown[s_keys.visN] = 0;
+        wcsncpy(shown, s_kbd.k.text + s_kbd.k.view, s_kbd.k.visN);
+        shown[s_kbd.k.visN] = 0;
         T(dc, kKeyFieldX, 104, shown, 26, kText, 700);
-        if (s_keys.view > 0)   // more on the left / the right
+        if (s_kbd.k.view > 0)   // more on the left / the right
             T(dc, 20, 104, L"‹", 22, kOrange, 700);
-        if (s_keys.view + s_keys.visN < (int)wcslen(s_keys.text))
+        if (s_kbd.k.view + s_kbd.k.visN < (int)wcslen(s_kbd.k.text))
             T(dc, 604, 104, L"›", 22, kOrange, 700);
         R(dc, cx - 1, 76, 3, 34, 0, kOrange);   // the cursor and its handle under the line, for the finger
         Disc(dc, cx, 124, 13, kOrange);
@@ -1345,27 +1345,34 @@ static void DrawKeys(HDC dc)
         DrawNumPad(dc);
         return;
     }
-    for (int r = 0; r < VKEYS_ROWS; r++) {   // a PC's rows (VestaCore vkeys: 13, 13, 11, 10), each centred
-        int n = VKeysRowLen(&s_keys, r), x0 = (800 - (n * kKeyW + (n - 1) * 4)) / 2;
-        for (int c = 0; c < n; c++) {
-            int x = x0 + c * (kKeyW + 4), y = 140 + r * 66;
-            wchar_t ch[2] = { VKeysChar(&s_keys, r, c), 0 }, o[2], s1[2] = { 0, 0 }, s2[2] = { 0, 0 };
-            bool d = Zone(x, y, kKeyW, 60, A_CHAR, ch[0]);
-            R(dc, x, y, kKeyW, 60, 14, d ? kOrange : kPanel);
-            T(dc, x + kKeyW / 2, y + 44, ch, 24, d ? kInk : kText, 700, AL_MID);
-            int k = VKeysAlts(&s_keys, r, c, o);   // the others, a long press: the second right, the third left
-            s1[0] = k > 0 ? o[0] : 0;
-            s2[0] = k > 1 ? o[1] : 0;
-            T(dc, x + kKeyW - 10, y + 20, s1, 15, d ? kInk : kMuted, 600, AL_MID);
+    SetRect(&s_kbd.area, 13, 140, 788, 468);   // a PC's rows (VestaCore vkeys: 13, 13, 11, 10), then the bottom row
+    RECT k;
+    for (int r = 0; r < VKEYS_ROWS; r++)
+        for (int c = 0; c < VKeysRowLen(&s_kbd.k, r); c++) {
+            VKbdKeyRect(&s_kbd, r * 16 + c, &k);
+            int x = k.left, y = k.top, w = k.right - k.left, h = k.bottom - k.top;
+            wchar_t ch[2] = { VKeysChar(&s_kbd.k, r, c), 0 }, o[2], s1[2] = { 0, 0 }, s2[2] = { 0, 0 };
+            bool d = Zone(x, y, w, h, A_CHAR, ch[0]);
+            R(dc, x, y, w, h, 14, d ? kOrange : kPanel);
+            T(dc, x + w / 2, y + h - 16, ch, 24, d ? kInk : kText, 700, AL_MID);
+            int n = VKeysAlts(&s_kbd.k, r, c, o);   // the others, a long press: the second right, the third left
+            s1[0] = n > 0 ? o[0] : 0;
+            s2[0] = n > 1 ? o[1] : 0;
+            T(dc, x + w - 10, y + 20, s1, 15, d ? kInk : kMuted, 600, AL_MID);
             T(dc, x + 10, y + 20, s2, 15, d ? kInk : kMuted, 600, AL_MID);
         }
-    }
-    Button(dc, 13, 404, 125, 60, NULL, s_keys.shift ? B_SEL : B_FILL, IC_SHIFT, 18, 32, A_SHIFT);
-    Button(dc, 143, 404, 125, 60, s_keys.en ? L"ENG" : L"Рус", B_FILL, IC_NONE, 20, 0, A_LANG);
-    bool d = Zone(273, 404, 385, 60, A_CHAR, L' ');
-    R(dc, 273, 404, 385, 60, 14, d ? kOrange : kPanel);
-    R(dc, 397, 438, 136, 4, 2, d ? kInk : kMuted);
-    Button(dc, 663, 404, 125, 60, NULL, B_FILL, IC_BKSP, 18, 36, A_BKSP);
+    VKbdKeyRect(&s_kbd, VKB_SHIFT, &k);
+    Button(dc, k.left, k.top, k.right - k.left, k.bottom - k.top, NULL, s_kbd.k.shift ? B_SEL : B_FILL, IC_SHIFT, 18,
+           32, A_SHIFT);
+    VKbdKeyRect(&s_kbd, VKB_LANG, &k);
+    Button(dc, k.left, k.top, k.right - k.left, k.bottom - k.top, s_kbd.k.en ? L"ENG" : L"Рус", B_FILL, IC_NONE, 20,
+           0, A_LANG);
+    VKbdKeyRect(&s_kbd, VKB_SPACE, &k);
+    bool d = Zone(k.left, k.top, k.right - k.left, k.bottom - k.top, A_CHAR, L' ');
+    R(dc, k.left, k.top, k.right - k.left, k.bottom - k.top, 14, d ? kOrange : kPanel);
+    R(dc, (k.left + k.right) / 2 - 68, k.bottom - 26, 136, 4, 2, d ? kInk : kMuted);
+    VKbdKeyRect(&s_kbd, VKB_BACK, &k);
+    Button(dc, k.left, k.top, k.right - k.left, k.bottom - k.top, NULL, B_FILL, IC_BKSP, 18, 36, A_BKSP);
     if (s_kbBubble.n > 0) {   // a key held: its others over it, the one under the finger on orange
         const KbBubble& b = s_kbBubble;
         R(dc, b.x - 4, b.y - 4, b.n * kKeyW + 8, 68, 16, kLine);

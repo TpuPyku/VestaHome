@@ -97,7 +97,7 @@ struct Cfg {
     bool    naviMix;                   // Navitel's voice over the radio (navimix.h): off by default
     int     keyVol;                    // the navigation's / the keys' volume (SendRadioKeyVolData), -1 not set yet
     int     themeMode, lightMode;      // our colours and maps / the unit's backlight: 0 by the sun, 1 day, 2 night
-    int     accent;                    // the accent: kAccents' index (0 Марс = the skin's own)
+    int     accent;                    // the accent: kVAccents' index (0 Марс = the skin's own)
     int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture
     wchar_t saverFile[MAX_PATH];       // that picture (inside our folder relative; the example: the headlights)
     int     homeOrder[kWgMax];         // the main screen's widgets (WG_*, then the user's) in their order
@@ -187,36 +187,23 @@ static bool CfgBool(const wchar_t* v) { return v[0] == L'1' || !_wcsicmp(v, L"tr
 
 static void SaveCfg();
 
-// The accent colours (Settings -> General -> Theme, the user 2026-10-23): Lada Vesta's paints that can be an accent
-// on the dark grey. The paint (kraska-auto.ru/tsveta-lada-vesta, its table's swatch colour) with its hue kept and its
-// lightness raised to 55 % when darker (Сердолик #811717, Криптон #172911, Дайвинг #325AA5 would not
-// show on the grey); the light ones as they are (Карфаген, Булат, Платина). 0 Марс (#CB390A) is the skin's own accent,
-// the design's orange.
-enum { kAccentCount = 7 };   // (Гарфилд left out: too close to Марс)
-struct Accent { int code; const wchar_t* name; COLORREF c; };
-static const Accent kAccents[kAccentCount] = {
-    { 130, L"Марс", RGB(0xff, 0x6b, 0x1a) },     { 195, L"Сердолик", RGB(0xdc, 0x3c, 0x3c) },
-    { 247, L"Карфаген", RGB(0xc3, 0xb8, 0x9c) },
-    { 372, L"Криптон", RGB(0x72, 0xc0, 0x59) },  { 476, L"Дайвинг", RGB(0x4f, 0x7a, 0xca) },
-    { 619, L"Булат", RGB(0xab, 0xba, 0xd8) },    { 691, L"Платина", RGB(0xee, 0xee, 0xee) } };
+// The accent colours (Settings -> General -> Theme, the user 2026-10-23): Lada Vesta's paints - the one table of every
+// program, VestaCore vtheme kVAccents; 0 Марс is the skin's own accent, the design's orange.
 static COLORREF s_skinAccent = RGB(0xff, 0x6b, 0x1a);   // the skin's (or the built-in) accent, kept for Марс
 
-static int AccentByCode(int code)
+// A file of the settings as a full path: kept relative when inside our folder (the saver's picture, the cameras' file)
+static void OwnPath(const wchar_t* file, wchar_t* out)
 {
-    for (int i = 0; i < kAccentCount; i++)
-        if (kAccents[i].code == code)
-            return i;
-    return 0;
+    if (file[0] == L'\\' || wcschr(file, L':'))
+        wcsncpy(out, file, MAX_PATH - 1);
+    else
+        _snwprintf(out, MAX_PATH, L"%s%s", s_dir, file);
+    out[MAX_PATH - 1] = 0;
 }
 
-// The saver's own picture as a full path (inside our folder it is kept relative).
 static void SaverFilePath(wchar_t* out)
 {
-    if (s_cfg.saverFile[0] == L'\\' || wcschr(s_cfg.saverFile, L':'))
-        wcscpy(out, s_cfg.saverFile);
-    else
-        _snwprintf(out, MAX_PATH, L"%s%s", s_dir, s_cfg.saverFile);
-    out[MAX_PATH - 1] = 0;
+    OwnPath(s_cfg.saverFile, out);
 }
 
 static COLORREF Scale(COLORREF c, int pct)
@@ -237,7 +224,7 @@ static void ApplyAccent()
     if (s_userFacet && !facet)
         facet = kFacet | 0x01000000;
     // user_skin.ini's accent wins over the one chosen in "Тема" (the user 2026-11-19)
-    COLORREF a = !s_userAccent && s_cfg.accent > 0 && s_cfg.accent < kAccentCount ? kAccents[s_cfg.accent].c
+    COLORREF a = !s_userAccent && s_cfg.accent > 0 && s_cfg.accent < VTHEME_ACCENTS ? kVAccents[s_cfg.accent].c
                                                                                     : s_skinAccent;
     kOrange = a;
     kFacet = s_userFacet ? facet & 0xFFFFFF : Scale(a, 76);
@@ -251,7 +238,7 @@ static void ApplyAccent()
 }
 static const wchar_t* AccentName()
 {
-    return kAccents[s_cfg.accent].name;
+    return kVAccents[s_cfg.accent].name;
 }
 
 // General -> Theme: the accent colour among Lada Vesta's paints, 2 x 4 tiles (a circle of the colour, the name, the
@@ -272,14 +259,14 @@ static void ScrSetTheme(HDC dc)
     T(dc, 264, 96, L"Цвет акцента", 19, kText, 700);
     if (s_userAccent)   // (its own colour wins: the choice below does not apply)
         T(dc, 768, 96, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
-    for (int i = 0; i < kAccentCount; i++) {   // 4 + 3 tiles: a circle of the colour, its name
+    for (int i = 0; i < VTHEME_ACCENTS; i++) {   // 4 + 3 tiles: a circle of the colour, its name
         int x = 256 + (i % 4) * 130, y = 112 + (i / 4) * 112;
         bool on = i == s_cfg.accent, d = Zone(x, y, 122, 104, A_ACCENT, i);
         RSel(dc, x, y, 122, 104, 16, on, d);
-        Disc(dc, x + 61, y + 40, 24, kAccents[i].c);
+        Disc(dc, x + 61, y + 40, 24, kVAccents[i].c);
         if (on)
             Disc(dc, x + 61, y + 40, 29, CLR_INVALID, kText);
-        T(dc, x + 61, y + 90, kAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700, AL_MID, 116);
+        T(dc, x + 61, y + 90, kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700, AL_MID, 116);
     }
     const wchar_t* fn = wcsrchr(s_cfg.saverFile, L'\\');
     SetRow(dc, 344, L"Фон заставки", NULL, true, A_NONE, 0, 56);
@@ -605,7 +592,7 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"screen.saverbg")) {
             s_cfg.saverBg = _wtoi(v) == 1 ? 1 : 0;
         } else if (!wcscmp(k, L"screen.accent")) {
-            s_cfg.accent = AccentByCode(_wtoi(v));
+            s_cfg.accent = VThemeAccentIndex(_wtoi(v));
         } else if (!wcscmp(k, L"screen.saver")) {
             s_cfg.saverMin = _wtoi(v) < 0 ? 0 : _wtoi(v) > 60 ? 60 : _wtoi(v);
         } else if (!wcscmp(k, L"wifi.ap.auto")) {
@@ -780,7 +767,7 @@ static void SaveCfg()
                            L"(screen.saverfile: PNG / JPG / BMP, fitted to the screen)\r\nscreen.saverbg=%d\r\nscreen.saverfile=%s\r\n"
                            L"# radio.list / radio.url: the internet radio's list (0 radio.txt, 1 radio_fav.txt, 2 the "
                            L"catalogue, 3 radio_recent.txt) and its station's address\r\nradio.list=%d\r\nradio.url=%s\r\n",
-                           kAccents[s_cfg.accent].code, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
+                           kVAccents[s_cfg.accent].code, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
         n += k > 0 ? k : 0;
     }
     {

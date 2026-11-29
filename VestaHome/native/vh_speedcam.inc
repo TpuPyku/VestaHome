@@ -28,10 +28,7 @@ static double AngleDiff(double a, double b)
 
 static void CamPath(wchar_t* path)
 {
-    if (s_cfg.camFile[0] == L'\\' || wcschr(s_cfg.camFile, L':'))
-        wcscpy(path, s_cfg.camFile);
-    else
-        _snwprintf(path, MAX_PATH, L"%s%s", s_dir, s_cfg.camFile);
+    OwnPath(s_cfg.camFile, path);
 }
 
 static int    s_camCol[6];   // columns of X, Y, TYPE, SPEED, DIRTYPE, DIRECTION

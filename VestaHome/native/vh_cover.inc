@@ -1,5 +1,5 @@
 ﻿// vh_cover.inc - part of home.cpp (included there, in order): the music's cover (the user 2026-11-17, as Android
-// Auto shows it): the picture in the track's tag or its folder's (cover.cpp finds it, photo.cpp decodes it). Where
+// Auto shows it): the picture in the track's tag or its folder's (cover.cpp finds it, VestaCore vpic decodes it). Where
 // there is room for it (the music screen, the big and the compact widgets) it stands in its place; the tall widget
 // has it behind its text, whole and dimmed, not blurred (the user 2026-11-17: blur loses the reading). A worker
 // decodes it; only the UI thread keeps it (a result comes by WM_APP_COVER): one cover kCoverPx square, 32-bit,

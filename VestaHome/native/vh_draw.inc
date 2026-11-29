@@ -30,39 +30,35 @@ static const wchar_t* VhVersion()   // "1.2.261125", "1.2.261125.2" (1.2: the up
 // made and deleted its own GDI objects (2026-10-21). The palette is small (the theme's colours, day and night);
 // a full cache is emptied whole. The objects are always selected out again before a helper returns.
 enum { kGdiCache = 64 };
-static struct { COLORREF c; int w; HGDIOBJ o; } s_brushes[kGdiCache], s_pens[kGdiCache];
+struct GdiKept { COLORREF c; int w; HGDIOBJ o; };
+static GdiKept s_brushes[kGdiCache], s_pens[kGdiCache];
 static int s_brushN, s_penN;
+
+// The kept object of colour c and width w (-1: a brush), made when not yet there (a full cache emptied first)
+static HGDIOBJ GdiKeep(GdiKept* v, int* n, COLORREF c, int w)
+{
+    for (int i = 0; i < *n; i++)
+        if (v[i].c == c && v[i].w == w)
+            return v[i].o;
+    if (*n == kGdiCache) {
+        for (int i = 0; i < *n; i++)
+            DeleteObject(v[i].o);
+        *n = 0;
+    }
+    v[*n].c = c;
+    v[*n].w = w;
+    v[*n].o = w < 0 ? (HGDIOBJ)CreateSolidBrush(c) : w ? CreatePen(PS_SOLID, w, c) : CreatePen(PS_NULL, 0, 0);
+    return v[(*n)++].o;
+}
 
 static HBRUSH SolidBrush(COLORREF c)   // c: the final colour (after C())
 {
-    for (int i = 0; i < s_brushN; i++)
-        if (s_brushes[i].c == c)
-            return (HBRUSH)s_brushes[i].o;
-    if (s_brushN == kGdiCache) {
-        for (int i = 0; i < s_brushN; i++)
-            DeleteObject(s_brushes[i].o);
-        s_brushN = 0;
-    }
-    s_brushes[s_brushN].c = c;
-    s_brushes[s_brushN].w = 0;
-    s_brushes[s_brushN].o = CreateSolidBrush(c);
-    return (HBRUSH)s_brushes[s_brushN++].o;
+    return (HBRUSH)GdiKeep(s_brushes, &s_brushN, c, -1);
 }
 
 static HPEN SolidPen(int w, COLORREF c)   // c: the final colour; w 0 = no pen (PS_NULL)
 {
-    for (int i = 0; i < s_penN; i++)
-        if (s_pens[i].c == c && s_pens[i].w == w)
-            return (HPEN)s_pens[i].o;
-    if (s_penN == kGdiCache) {
-        for (int i = 0; i < s_penN; i++)
-            DeleteObject(s_pens[i].o);
-        s_penN = 0;
-    }
-    s_pens[s_penN].c = c;
-    s_pens[s_penN].w = w;
-    s_pens[s_penN].o = w ? CreatePen(PS_SOLID, w, c) : CreatePen(PS_NULL, 0, 0);
-    return (HPEN)s_pens[s_penN++].o;
+    return (HPEN)GdiKeep(s_pens, &s_penN, c, w);
 }
 
 static void Fill(HDC dc, int l, int t, int r, int b, COLORREF c)
@@ -134,15 +130,7 @@ struct Pen {
     // GDI on CE has no Arc(): approximate with a polyline, angles in degrees, 0 = right, clockwise.
     void ArcP(double cx, double cy, double r, double a0, double a1)
     {
-        POINT p[24];
-        int n = 0;
-        for (int i = 0; i <= 20; i++) {
-            double a = (a0 + (a1 - a0) * i / 20) * 3.14159265 / 180;
-            p[n].x = X(cx + r * cos(a));
-            p[n].y = Y(cy + r * sin(a));
-            n++;
-        }
-        Polyline(dc, p, n);
+        ArcE(cx, cy, r, r, a0, a1);
     }
     // The same along an ellipse with radii rx, ry (a0, a1 are its parameter angles).
     void ArcE(double cx, double cy, double rx, double ry, double a0, double a1)
