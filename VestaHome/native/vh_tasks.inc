@@ -546,7 +546,7 @@ static void WMediaAt(HDC dc, int x, int y, int shape)
         WMediaBody(dc, g, d, IC_NETRADIO, s_netNow.name, s, NULL, -1, NULL, NULL, s_cvPick ? ART_COVER : ART_NONE);
         s_cvPick = NULL;
         MediaArrows(dc, g, d, A_NRSTEP, -1, A_NRSTEP, 1);
-        NetPlayBtn(dc, g.cx, g.cy, g.r, g.play);
+        PlayDisc(dc, g.cx, g.cy, g.r, g.play, A_NRPLAY, s_netOn);
         return;
     }
     bool d = Widget(dc, x, y, g.w, g.h, shape == WS_TALL ? L"Музыка" : L"Сейчас играет · Музыка", IC_MUSIC, A_NAV,
@@ -572,7 +572,7 @@ static void WMediaAt(HDC dc, int x, int y, int shape)
                    ART_COVER);
     }
     MediaArrows(dc, g, d, A_PREVTRK, 0, A_NEXTTRK, 0);
-    PlayBtn(dc, g.cx, g.cy, g.r, g.play);
+    PlayDisc(dc, g.cx, g.cy, g.r, g.play, A_PLAY, PlayerPlaying());
 }
 
 static void WMedia(HDC dc, int x, int y)   // big, 2 x 2

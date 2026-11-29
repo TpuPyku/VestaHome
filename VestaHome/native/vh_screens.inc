@@ -5,14 +5,20 @@
 // ours and empty (magic 0): the screens say so.
 static BtShm* s_bt;
 
+// A proxy's named memory, mapped once into *view (the handle stays open while VestaHome lives); NULL: none
+static void* ShmView(void** view, DWORD size, const wchar_t* name)
+{
+    if (!*view) {
+        HANDLE m = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, size, name);
+        if (m)
+            *view = MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, size);
+    }
+    return *view;
+}
+
 static BtShm* BtShmGet()
 {
-    if (!s_bt) {
-        HANDLE m = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(BtShm), BT_SHM_NAME);
-        if (m)
-            s_bt = (BtShm*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(BtShm));
-    }
-    return s_bt;
+    return (BtShm*)ShmView((void**)&s_bt, sizeof(BtShm), BT_SHM_NAME);
 }
 
 // The state; false = no proxy (or its original SDK did not load). seq: the state's version, for "changed?".
@@ -1106,12 +1112,8 @@ static void PbLoad()   // the kept lists, if they are this phone's (s_pbPhone)
 
 static BtPb* PbShm()
 {
-    if (!s_pbShm) {
-        HANDLE m = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(BtPb), BT_PB_NAME);
-        if (m)
-            s_pbShm = (BtPb*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(BtPb));
-    }
-    return s_pbShm && s_pbShm->magic == BT_SHM_MAGIC ? s_pbShm : NULL;   // (0: a proxy without the book)
+    BtPb* p = (BtPb*)ShmView((void**)&s_pbShm, sizeof(BtPb), BT_PB_NAME);
+    return p && p->magic == BT_SHM_MAGIC ? p : NULL;   // (0: a proxy without the book)
 }
 
 static void PbAsk(int list)
@@ -1859,12 +1861,8 @@ static BtPair  s_pairAsk;       // the request being asked
 
 static BtPair* PairShm()
 {
-    if (!s_btPair) {
-        HANDLE m = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(BtPair), BT_PAIR_NAME);
-        if (m)
-            s_btPair = (BtPair*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(BtPair));
-    }
-    return s_btPair && s_btPair->magic == BT_SHM_MAGIC ? s_btPair : NULL;
+    BtPair* p = (BtPair*)ShmView((void**)&s_btPair, sizeof(BtPair), BT_PAIR_NAME);
+    return p && p->magic == BT_SHM_MAGIC ? p : NULL;
 }
 
 static void BtVisible(bool on)

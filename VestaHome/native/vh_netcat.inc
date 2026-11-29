@@ -509,7 +509,7 @@ static void ScrNetRadio(HDC dc)
         T(dc, 272, 284, s, 15, s_netState == NR_PLAY ? kOrange : kMuted, 600, AL_START, 512);
     }
     IconBtn(dc, IC_PREV, 392, 312, 48, kText, A_NRSTEP, -1);
-    NetPlayBtn(dc, 528, 336, 42, 48);
+    PlayDisc(dc, 528, 336, 42, 48, A_NRPLAY, s_netOn);
     IconBtn(dc, IC_FWD, 616, 312, 48, kText, A_NRSTEP, 1);
 }
 

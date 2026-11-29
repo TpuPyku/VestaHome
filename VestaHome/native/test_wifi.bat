@@ -11,6 +11,6 @@ cd /d "%~dp0"
 if not exist obj mkdir obj
 "%VC%\bin\cl.exe" /nologo %OPT% /W3 /MT /TP test_wifi.cpp wifi.cpp wifiie.cpp /Foobj\ /Fdobj\ /Feobj\test_wifi.exe ^
   /DUNICODE /D_UNICODE /DWIN32 /D_CRT_SECURE_NO_WARNINGS /I"%VC%\include" /I"%VC%\PlatformSDK\Include" ^
-  /link /LIBPATH:"%VC%\lib" /LIBPATH:"%VC%\PlatformSDK\Lib" kernel32.lib user32.lib >obj\build_wifi.log || (type obj\build_wifi.log & exit /b 1)
+  /link /LIBPATH:"%VC%\lib" /LIBPATH:"%VC%\PlatformSDK\Lib" kernel32.lib user32.lib advapi32.lib >obj\build_wifi.log || (type obj\build_wifi.log & exit /b 1)
 if "%1"=="build" exit /b 0
 obj\test_wifi.exe

@@ -643,11 +643,4 @@ static void NetStateText(wchar_t* s, int n)
     LeaveCriticalSection(&s_netCs);
 }
 
-static void NetPlayBtn(HDC dc, int cx, int cy, int r, int isz)
-{
-    bool down = Zone(cx - r, cy - r, 2 * r, 2 * r, A_NRPLAY);
-    Disc(dc, cx, cy, r, down ? kFacet : kOrange);
-    Ico(dc, s_netOn ? IC_PAUSE : IC_PLAY, cx - isz / 2, cy - isz / 2, isz, kInk);
-}
-
 // (the player's and the lists' screens: vh_netcat.inc)

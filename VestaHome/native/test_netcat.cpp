@@ -58,6 +58,9 @@ static void TestStations()
     Check(n == 3, "the playable ones: MP3, AAC+, OGG over http(s), with a name");
     Check(!wcscmp(s[0].name, L"Jazz24") && !strcmp(s[0].url, "https://j.org/s") && !strcmp(s[0].uuid, "u1"),
           "the resolved address, the id, the name trimmed");
+    NcStation t[1];
+    Check(NcStations("[{\"name\":\"\\t Tab FM\\t \",\"url_resolved\":\"http://t.fm\",\"codec\":\"MP3\"}]", t, 1) == 1 &&
+          !wcscmp(t[0].name, L"Tab FM"), "a name's tabs and spaces at both ends trimmed");
     Check(!wcscmp(s[0].sub, L"США · MP3 128"), "the second line: the country, the codec, the bitrate");
     Check(!strcmp(s[1].url, "http://s.ch") && !wcscmp(s[1].sub, L"Narnia · AAC+"),
           "no resolved address: the plain one; an unknown country by its name; no bitrate");

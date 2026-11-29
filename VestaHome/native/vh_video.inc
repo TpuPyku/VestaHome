@@ -109,12 +109,9 @@ static void VidPauseForAudio()
 
 static void VidOpenDir(const wchar_t* dir)
 {
-    FreeNames(s_vids, &s_vidCount);
-    wcsncpy(s_vidDir, dir, MAX_PATH - 1);
-    s_vidDir[MAX_PATH - 1] = 0;
     s_vidPage = 0;
     s_vidRead = true;
-    s_vidCount = s_vidDir[0] ? ReadMusicDir(s_vidDir, s_vids, kVidMax, true, true) : ReadVolumes(s_vids);
+    ListOpenDir(dir, s_vidDir, s_vids, &s_vidCount, kVidMax, 1);
 }
 
 static bool VidPlay(int i)

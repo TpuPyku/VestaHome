@@ -237,18 +237,11 @@ static void VidSeekGo(double to, double pos, double len)
     s_vidSeekTick = GetTickCount() | 1;
 }
 
-static void VidSeek(int k)   // k of 20 along the bar
+static void VidSeek(bool bar, int v)   // bar: zone v of 20 along the bar; else the wheel's keys: 10 s on (1) / back (-1)
 {
     double pos, len;
     if (VideoTimes(&pos, &len))
-        VidSeekGo(VidSeekBar(len, k, 20), pos, len);
-}
-
-static void VidJump(int dir)   // the wheel's keys: 10 s on / back
-{
-    double pos, len;
-    if (VideoTimes(&pos, &len))
-        VidSeekGo(VidSeekJump(pos, len, dir * 10.0), pos, len);
+        VidSeekGo(bar ? VidSeekBar(len, v, 20) : VidSeekJump(pos, len, v * 10.0), pos, len);
 }
 
 static int CarKmh()

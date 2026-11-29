@@ -144,32 +144,29 @@ static bool BassLoad()
     return true;
 }
 
-// (.mp4 is the video's: in the music list a film played as sound only - 2026-10-21; audio-only MP4 is .m4a)
-static bool IsAudioName(const wchar_t* n)
+static bool HasExt(const wchar_t* n, const wchar_t* const* ext, int count)   // its extension one of these
 {
-    static const wchar_t* ext[13] = { L".mp3", L".mp2", L".mp1", L".ogg", L".wav", L".aac", L".m4a",
-                                      L".flac", L".mpc", L".aif", L".aiff", L".opus", L".wv" };
     const wchar_t* dot = wcsrchr(n, L'.');
-    if (!dot)
-        return false;
-    for (int i = 0; i < 13; i++)
+    for (int i = 0; dot && i < count; i++)
         if (!_wcsicmp(dot, ext[i]))
             return true;
     return false;
 }
 
+// (.mp4 is the video's: in the music list a film played as sound only - 2026-10-21; audio-only MP4 is .m4a)
+static bool IsAudioName(const wchar_t* n)
+{
+    static const wchar_t* const ext[13] = { L".mp3", L".mp2", L".mp1", L".ogg", L".wav", L".aac", L".m4a",
+                                            L".flac", L".mpc", L".aif", L".aiff", L".opus", L".wv" };
+    return HasExt(n, ext, 13);
+}
+
 // What the shell's GStreamer can open (its demuxers; the pictures by omxdecoder, see video.cpp).
 static bool IsVideoName(const wchar_t* n)
 {
-    static const wchar_t* ext[14] = { L".mp4", L".m4v", L".mov", L".3gp", L".avi", L".mkv", L".flv", L".wmv",
-                                      L".asf", L".mpg", L".mpeg", L".ts", L".vob", L".rmvb" };
-    const wchar_t* dot = wcsrchr(n, L'.');
-    if (!dot)
-        return false;
-    for (int i = 0; i < 14; i++)
-        if (!_wcsicmp(dot, ext[i]))
-            return true;
-    return false;
+    static const wchar_t* const ext[14] = { L".mp4", L".m4v", L".mov", L".3gp", L".avi", L".mkv", L".flv", L".wmv",
+                                            L".asf", L".mpg", L".mpeg", L".ts", L".vob", L".rmvb" };
+    return HasExt(n, ext, 14);
 }
 
 static void FreeNames(wchar_t** v, int* n)
@@ -211,13 +208,19 @@ static int ReadVolumes(wchar_t** v)
     return n;
 }
 
+// A media list opened on a folder ("" - the volumes): its names read anew (kind: ReadMusicDir's), the folder kept
+static void ListOpenDir(const wchar_t* dir, wchar_t* keep, wchar_t** names, int* count, int cap, int kind)
+{
+    FreeNames(names, count);
+    wcsncpy(keep, dir, MAX_PATH - 1);
+    keep[MAX_PATH - 1] = 0;
+    *count = keep[0] ? ReadMusicDir(keep, names, cap, true, kind) : ReadVolumes(names);
+}
+
 static void MusicOpenDir(const wchar_t* dir)
 {
-    FreeNames(s_mus, &s_musCount);
-    wcsncpy(s_musDir, dir, MAX_PATH - 1);
-    s_musDir[MAX_PATH - 1] = 0;
     s_musPage = 0;
-    s_musCount = s_musDir[0] ? ReadMusicDir(s_musDir, s_mus, kMusMax, true) : ReadVolumes(s_mus);
+    ListOpenDir(dir, s_musDir, s_mus, &s_musCount, kMusMax, 0);
 }
 
 // The track's own ID3 texts (v2, then v1 for what v2 lacks), their one-byte text 1251 or 866 as the encoding byte
@@ -467,12 +470,12 @@ static bool PlayerNow(wchar_t* title, wchar_t* sub, int n, double* pos, double* 
     return true;
 }
 
-// The orange play / pause circle with its action.
-static void PlayBtn(HDC dc, int cx, int cy, int r, int isz)
+// The orange play / pause circle with its action (the music's, the internet radio's): pause shown while it plays.
+static void PlayDisc(HDC dc, int cx, int cy, int r, int isz, Action a, bool playing)
 {
-    bool down = Zone(cx - r, cy - r, 2 * r, 2 * r, A_PLAY);
+    bool down = Zone(cx - r, cy - r, 2 * r, 2 * r, a);
     Disc(dc, cx, cy, r, down ? kFacet : kOrange);
-    Ico(dc, PlayerPlaying() ? IC_PAUSE : IC_PLAY, cx - isz / 2, cy - isz / 2, isz, kInk);
+    Ico(dc, playing ? IC_PAUSE : IC_PLAY, cx - isz / 2, cy - isz / 2, isz, kInk);
 }
 
 static bool CoverArt(int x, int y, int s, int rad);             // (vh_cover.inc)
@@ -551,7 +554,7 @@ static void ScrAudio(HDC dc)
     }
     IconBtn(dc, IC_SHUFFLE, 290, 316, 40, s_cfg.shuffle ? kOrange : kDim, A_SHUFFLE);
     IconBtn(dc, IC_PREV, 392, 312, 48, kText, A_PREVTRK);
-    PlayBtn(dc, 528, 336, 42, 48);
+    PlayDisc(dc, 528, 336, 42, 48, A_PLAY, PlayerPlaying());
     IconBtn(dc, IC_FWD, 616, 312, 48, kText, A_NEXTTRK);
     IconBtn(dc, IC_REPEAT, 726, 316, 40, s_cfg.repeat ? kOrange : kDim, A_REPEAT);
 }

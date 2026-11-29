@@ -89,18 +89,22 @@ static void ToggleInList(wchar_t* list, int cap, const wchar_t* item)
     list[cap - 1] = 0;
 }
 
+static const wchar_t* KindKey(int k, wchar_t* s)   // a kind as the list keeps it (s: 8)
+{
+    _snwprintf(s, 8, L"%d", kCamKinds[k].id);
+    return s;
+}
+
 static bool KindOn(int k)
 {
     wchar_t s[8];
-    _snwprintf(s, 8, L"%d", kCamKinds[k].id);
-    return InList(s_cfg.camKinds, s);
+    return InList(s_cfg.camKinds, KindKey(k, s));
 }
 
 static void ToggleKind(int k)
 {
     wchar_t s[8];
-    _snwprintf(s, 8, L"%d", kCamKinds[k].id);
-    ToggleInList(s_cfg.camKinds, 100, s);
+    ToggleInList(s_cfg.camKinds, 100, KindKey(k, s));
     SaveCfg();
 }
 
@@ -111,17 +115,21 @@ static void KindsPreset(int preset)
     for (int k = 0; k < 18; k++)
         if (kCamKinds[k].group <= preset) {
             wchar_t s[8];
-            _snwprintf(s, 8, L"%d", kCamKinds[k].id);
-            ToggleInList(s_cfg.camKinds, 100, s);
+            ToggleInList(s_cfg.camKinds, 100, KindKey(k, s));
         }
     SaveCfg();
+}
+
+static const wchar_t* RegionKey(int i, wchar_t* s)   // a region as the list keeps it (s: 8)
+{
+    _snwprintf(s, 8, L"%S", kCamRegions[i].code);
+    return s;
 }
 
 static bool RegionOn(int i)
 {
     wchar_t s[8];
-    _snwprintf(s, 8, L"%S", kCamRegions[i].code);
-    return InList(s_cfg.camRegions, s);
+    return InList(s_cfg.camRegions, RegionKey(i, s));
 }
 
 // "The whole of Russia" excludes the regions and the other way round.

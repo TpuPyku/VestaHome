@@ -1185,7 +1185,7 @@ static void PlugTextDone()
         }
     PlugSend(p, L"event\tscreen=%s\tid=%s\tact=text\tvalue=%s", s_plugTextScr, s_plugTextId, s_plugText);
     memset(s_plugText, 0, sizeof(s_plugText));
-    memset(s_keys.text, 0, sizeof(s_keys.text));   // (a password not left in memory)
+    memset(s_kbd.k.text, 0, sizeof(s_kbd.k.text));   // (a password not left in memory)
 }
 
 static void PlugEvent(int arg)   // a tap on an item of the screen shown
