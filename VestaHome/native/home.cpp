@@ -43,6 +43,7 @@
 #include "wifilink.h"   // IpUsable: the address that counts (vh_gps.inc, vh_screens.inc)
 #include "inikey.h"     // Navitel's GPSEpoch (vh_apps.inc)
 #include "obd.h"
+#include "obdmon.h"   // listening to one CAN ID through the adapter (OBD -> "Слушать ID")
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search
 #include "btowner.h"   // Bluetooth for the phone or the OBD adapter, one at a time
 #include "coex.h"      // Wi-Fi and Bluetooth side by side (the channel Bluetooth keeps off, Wi-Fi after BT's off)
@@ -170,7 +171,8 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_NRPLAY, A_NRSTEP, A_NRPICK, A_WIFINET, A_WIFIFORGET, A_WIFISCAN, A_PAGESTEP, A_WIFIAP,
               A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
               A_PLUGPAGE, A_CAMOVERSTEP, A_PLUGNAV, A_SVCDONE,
-              A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT };
+              A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
+              A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK };
 
 // S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
 // S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome) and S_REBOOT (the knob held) are windows over the previous screen.
@@ -185,7 +187,7 @@ enum Screen { S_HOME, S_RADIO, S_RADIO_LIST, S_RADIO_PTY, S_AUDIO, S_AUDIO_LIST,
               S_SET_VIDEO, S_SET_PHOTO, S_INFO, S_WARNING, S_VOLUME, S_SAVER, S_EXIT, S_REBOOT,
               S_CAR, S_APPS, S_EDIT, S_KEYS, S_FILES, S_DIAG, S_TEST_SCREEN, S_TEST_TOUCH, S_TEST_MEM,
               S_WSET_WEATHER, S_WSET_SPEED, S_WSET_CAR, S_SET_HOME, S_CAMDL, S_CAMREG, S_SET_CAR, S_TEST_CAN, S_TEST_MCU,
-              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_NONE };
+              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_NONE };
 
 struct Btn {
     RECT        rc;
@@ -1258,7 +1260,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 s_milWas = o.mil;
             }
         }
-        if ((s_screen == S_SET_OBD || s_screen == S_OBD_DTC || s_screen == S_CAR) && IsWindowVisible(hwnd))
+        if ((s_screen == S_SET_OBD || s_screen == S_OBD_DTC || s_screen == S_OBD_MON || s_screen == S_CAR) &&
+            IsWindowVisible(hwnd))
             Redraw();
         return 0;
     case WM_APP_VIDTAP:   // a tap on the picture: the whole screen and back

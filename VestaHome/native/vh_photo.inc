@@ -853,8 +853,12 @@ static void DoActionOn(const Btn& b)
     }
     case A_BTCONNECT:
         BtOwnerSet(BTO_PHONE);
-        BtCmdText(BT_CMD_CONNECT, s_cfg.btLast);
         wcscpy(s_status, L"подключаю телефон…");
+        if (s_btoLetGo) {   // we let it go for the adapter: BtOwnerTick connects it once the adapter's link is closed
+            VLog(L"телефон: подключить - после закрытия связи с OBD-адаптером");
+            break;
+        }
+        BtCmdText(BT_CMD_CONNECT, s_cfg.btLast);
         VLog(L"телефон: подключить %s", s_cfg.btLast);
         break;
     case A_PTYSEL:   s_ptySel = b.arg; break;
@@ -961,6 +965,10 @@ static void DoActionOn(const Btn& b)
         Redraw();
         break;
     case A_OBDPIN: s_obdPin = b.arg; Redraw(); break;
+    case A_OBDMONID:  s_obdMonId = b.arg; break;
+    case A_OBDMONHEX: OpenKeysFor(s_obdMonHex, 5, L"Свой ID: 000–7FF (hex)", S_OBD_MON); break;
+    case A_OBDMONGO:  ObdMonGo(); break;
+    case A_OBDMARK:   ObdMonMark(b.arg); break;
     case A_PNPICK:   // a new phone picked (Bluetooth -> Paired -> + new)
         if (b.arg >= 0 && b.arg < s_obdFoundN) {
             strncpy(s_pnAddr, s_obdFound[b.arg].addr, 17);
@@ -1036,7 +1044,7 @@ static void DoActionOn(const Btn& b)
         } else {
             BtOwnerSet(BTO_OBD);
             if (s_btoLastAct == BTA_NONE)   // the stack's own connects of the phone off all the same
-                BtCmdText(BT_CMD_PHONE, L"0");
+                BtPhoneLetGo();
             BtObdConnectNow();
         }
         Redraw();

@@ -49,6 +49,7 @@ static void DrawScreen(HDC dc, Screen s)
     case S_REBOOT:      ScrReboot(dc); break;
     case S_CAR:         ScrCar(dc); break;
     case S_OBD_DTC:     ScrObdDtc(dc); break;
+    case S_OBD_MON:     ScrObdMon(dc); break;
     case S_TEXTEDIT:    ScrTextEdit(dc); break;
     case S_APPS:        DrawApps(dc); break;
     case S_EDIT:        DrawEdit(dc); break;

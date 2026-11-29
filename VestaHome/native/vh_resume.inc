@@ -125,6 +125,14 @@ static void StartVolumeTick()
 // owner: the phone let go and the stack's own connects off (the proxy's BT_CMD_PHONE), the adapter connected.
 static int   s_btoLastAct = BTA_NONE, s_btoTries;
 static DWORD s_btoActTick;
+static bool  s_btoLetGo;       // we let the phone go (BT_CMD_PHONE "0"): connected by us when it is the phone's again
+static DWORD s_btoObdGoneTick; // the adapter's link closed then (0: not closed)
+
+static void BtPhoneLetGo()   // the phone disconnected, the stack's own connects off (the proxy)
+{
+    BtCmdText(BT_CMD_PHONE, L"0");
+    s_btoLetGo = true;
+}
 
 static bool BtPhoneOn(const BtState& bt)   // handsfree, music or internet
 {
@@ -146,14 +154,13 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
     }
 }
 
-static void BtPhoneBack(const wchar_t* why)   // Bluetooth to the phone, the last one connected again
+// Bluetooth to the phone: the last one connected again by BtOwnerTick once the adapter's link is closed (the user
+// 2026-11-29: connected at once, while the adapter's link was still closing, the phone did not come until a reboot)
+static void BtPhoneBack(const wchar_t* why)
 {
-    VLog(L"bt: %s - Bluetooth телефону", why);
+    VLog(L"bt: %s - Bluetooth телефону (подключу его, когда связь с адаптером закроется)", why);
+    s_btoLetGo = true;
     BtOwnerSet(BTO_PHONE);
-    if (s_cfg.btLast[0]) {
-        VLog(L"телефон: подключить %s", s_cfg.btLast);
-        BtCmdText(BT_CMD_CONNECT, s_cfg.btLast);
-    }
 }
 
 static void BtObdConnectNow()
@@ -235,31 +242,57 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         return;
     BtPowerTick(bt);
     CoexTick();
-    if (!kObdOn) {
-        if (s_cfg.btOwner == BTO_OBD)
-            BtPhoneBack(L"OBD отключён в этой версии");
-        return;
-    }
+    if (!kObdOn && s_cfg.btOwner == BTO_OBD)
+        BtPhoneBack(L"OBD отключён в этой версии");
     ObdInfo o;
     ObdGet(&o);
-    if (o.state == OBD_ON)
+    if (o.state == OBD_ON && s_cfg.btOwner == BTO_OBD)
         s_btoTries = 0;
+    DWORD now = GetTickCount();
+    bool gone = ObdGone();
+    if (!gone) {
+        s_btoObdGoneTick = 0;
+    } else if (!s_btoObdGoneTick) {
+        s_btoObdGoneTick = now | 1;
+        if (s_btoLetGo && s_cfg.btOwner == BTO_PHONE)
+            VLog(L"bt: связь с OBD-адаптером закрыта - телефон через %d с", kBtoSettleMs / 1000);
+    }
     BtOwnerIn in;
     in.owner = s_cfg.btOwner;
     in.phone = BtPhoneOn(bt);
-    in.obdBusy = o.state == OBD_CONNECTING || o.state == OBD_ON;
+    in.obdBusy = (o.state == OBD_CONNECTING || o.state == OBD_ON) && !ObdStopping();
+    in.obdGone = gone;
+    in.sinceObd = gone ? now - s_btoObdGoneTick : 0;
+    if (in.phone && in.owner == BTO_PHONE && s_btoLetGo) {
+        VLog(L"bt: телефон снова подключён");
+        s_btoLetGo = false;
+    }
+    in.letGo = s_btoLetGo;
     in.obdAddr = s_obdAddr[0] != 0;
-    in.hold = (s_obdEvSeen >= 0 && GetTickCount() - s_obdSearchTick < 15000) ||
-              (s_obdPairTick && GetTickCount() - s_obdPairTick < 30000);
+    in.hold = (s_obdEvSeen >= 0 && now - s_obdSearchTick < 15000) || (s_obdPairTick && now - s_obdPairTick < 30000) ||
+              (s_pnPairTick && now - s_pnPairTick < 30000);
     in.lastAct = s_btoLastAct;
-    in.sinceAct = GetTickCount() - s_btoActTick;
+    in.sinceAct = now - s_btoActTick;
     in.tries = s_btoTries;
     switch (BtOwnerStep(in)) {
     case BTA_PHONE_OFF:
         VLog(L"bt: Bluetooth у OBD-адаптера - телефон отключаю%s", in.phone ? L"" : L" (его ещё нет)");
-        BtCmdText(BT_CMD_PHONE, L"0");
+        BtPhoneLetGo();
         s_btoLastAct = BTA_PHONE_OFF;
-        s_btoActTick = GetTickCount();
+        s_btoActTick = now;
+        break;
+    case BTA_PHONE_CONNECT:   // the last phone (bt.last), as the shell connects it (Hf_Connect + Av_Connect)
+        s_btoTries++;
+        s_btoLastAct = BTA_PHONE_CONNECT;
+        s_btoActTick = now;
+        VLog(L"bt: подключаю последний телефон (попытка %d из %d)%s", s_btoTries, kBtoPhoneTries,
+             s_cfg.btLast[0] ? L"" : L" - он не известен");
+        if (s_cfg.btLast[0])
+            BtCmdText(BT_CMD_CONNECT, s_cfg.btLast);
+        break;
+    case BTA_PHONE_GIVEUP:
+        VLog(L"bt: телефон не подключился за %d попытки - жду его подключения или кнопки", kBtoPhoneTries);
+        s_btoLetGo = false;
         break;
     case BTA_OBD_CONNECT:
         BtObdConnectNow();

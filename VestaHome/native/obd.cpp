@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include "obd.h"
 #include "btrf.h"
+#include "obdmon.h"
 
 #ifdef UNDER_CE
 static const REGSAM kRegRead = 0, kRegAll = 0;
@@ -29,6 +30,9 @@ static char           s_devAddr[18];
 static volatile int   s_dtcWant;         // 1 read the trouble codes, 2 clear them (the thread does it)
 static ObdSppAddrFn   s_sppAddr;
 static bool           s_rf;              // the adapter on the direct RFCOMM channel, not the stack's serial port
+static volatile LONG  s_monWant = -1;    // the CAN ID to listen to (ObdMonStart), -1 none
+static wchar_t        s_monPath[MAX_PATH];
+static DWORD          s_monT0;
 
 static void Changed()
 {
@@ -351,6 +355,103 @@ static void DtcDo(HANDLE h)
     LeaveCriticalSection(&s_cs);
 }
 
+// ---- Listening to one CAN ID (obdmon.h): ATH1, ATCAF0, ATCRA <id>, ATMA; any character ends ATMA, then the
+// filter off and the poll's settings back
+static void MonPublish(const ObdMon* m, int id)
+{
+    EnterCriticalSection(&s_cs);
+    s_info.monId = id;
+    s_info.monFrames = m->frames;
+    s_info.monFulls = m->fulls;
+    strcpy(s_info.monLast, m->last);
+    LeaveCriticalSection(&s_cs);
+    Changed();
+}
+
+static void MonFlush(HANDLE f, ObdMon* m)
+{
+    DWORD w = 0;
+    if (f != INVALID_HANDLE_VALUE && m->recN)
+        WriteFile(f, m->rec, m->recN, &w, NULL);
+    m->recN = 0;
+}
+
+static bool ElmSteps(HANDLE h, const char* const* cmds, int n)   // each answer to the log; false: the link failed
+{
+    char r[64];
+    for (int i = 0; i < n; i++) {
+        if (!Elm(h, cmds[i], 2000, r, sizeof(r)))
+            return false;
+        Say(L"%S → %S", cmds[i][0] ? cmds[i] : "(стоп ATMA)", r[0] ? r : "(нет ответа)");
+    }
+    return true;
+}
+
+// The frames read while ATMA runs: into the file at kObdMonFlush or every second, to the screen 4 times a second; a
+// prompt (ATMA ended: BUFFER FULL, STOPPED) - ATMA again, not sooner than 200 ms after the last time
+static bool MonRead(HANDLE h, HANDLE f, ObdMon* m, int id)
+{
+    DWORD shown = 0, flushed = GetTickCount(), again = 0;
+    bool ok = true;
+    while (ok && s_monWant == id && !s_stop) {
+        char b[64];
+        DWORD got = 0;
+        ok = LinkRead(h, b, sizeof(b), &got);
+        int r = ok ? ObdMonFeed(m, b, got, GetTickCount() - s_monT0) : 0;
+        if (r & OMF_SAY)
+            Say(L"%S", m->say);
+        if (r & OMF_RESTART) {
+            if (GetTickCount() - again < 200)
+                Sleep(200);
+            again = GetTickCount();
+            ok = LinkWrite(h, "ATMA\r", 5);
+        }
+        if (m->recN >= kObdMonFlush || GetTickCount() - flushed >= 1000) {
+            MonFlush(f, m);
+            flushed = GetTickCount();
+        }
+        if ((r & OMF_NEW) && GetTickCount() - shown >= 250) {
+            MonPublish(m, id);
+            shown = GetTickCount();
+        }
+    }
+    return ok;
+}
+
+static bool Monitor(HANDLE h, int id)   // false: the link lost
+{
+    static ObdMon m;
+    ObdMonInit(&m, id);
+    HANDLE f = CreateFile(s_monPath, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    Say(L"слушаю ID %03X: запись %s", id, f != INVALID_HANDLE_VALUE ? L"идёт" : L"не создаётся");
+    MonPublish(&m, id);
+    char cra[16];
+    ObdMonCmd(cra, sizeof(cra), id);
+    const char* const start[3] = { "ATH1", "ATCAF0", cra };
+    bool ok = ElmSteps(h, start, 3) && LinkWrite(h, "ATMA\r", 5) && MonRead(h, f, &m, id);
+    static const char* const end[4] = { "", "ATCRA", "ATCAF1", "ATH0" };
+    ok = ok && ElmSteps(h, end, 4);
+    MonFlush(f, &m);
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    Say(L"слушание %03X: кадров %lu, переполнений %lu, без места %lu", id, m.frames, m.fulls, m.lost);
+    MonPublish(&m, -1);
+    return ok;
+}
+
+void ObdMonStart(int id, const wchar_t* path, DWORD t0)
+{
+    wcsncpy(s_monPath, path, MAX_PATH - 1);
+    s_monPath[MAX_PATH - 1] = 0;
+    s_monT0 = t0;
+    InterlockedExchange((LONG*)&s_monWant, id);
+}
+
+void ObdMonStop()
+{
+    InterlockedExchange((LONG*)&s_monWant, -1);
+}
+
 // How far the stack got (Ghidra 2026-10-26, BTCELegacy.dll): it posts thread messages to the thread id in
 // HKLM\Software\Microsoft\Bluetooth\hci "ThreadinId" - 200 when the RFCOMM channel opens (and writes "SPPBtAddress"
 // there), 201 on any close. A failure in under ~4.9 s comes after the link is up (the adapter's SPP service not found by
@@ -502,6 +603,11 @@ static DWORD WINAPI ObdThread(LPVOID)
     memset(last, 0, sizeof(last));
     bool alive = true;
     while (!s_stop && alive) {
+        int mon = s_monWant;
+        if (mon >= 0) {
+            alive = Monitor(h, mon);
+            continue;
+        }
         if (s_dtcWant) {
             DtcDo(h);
             Changed();
@@ -562,6 +668,7 @@ void ObdInit(HWND notify, UINT msg, ObdLogFn log)
     s_info.rpm = s_info.speed = s_info.coolant = s_info.load = s_info.throttle = s_info.fuel = s_info.maf100 = -1;
     s_info.mil = s_info.dtcs = -1;
     s_info.intake = s_info.ambient = -1000;
+    s_info.monId = -1;
 }
 
 static void DtcAsk(int want)
@@ -601,6 +708,20 @@ void ObdStop()
     }
 }
 
+bool ObdGone()
+{
+    if (s_thread && WaitForSingleObject(s_thread, 0) == WAIT_OBJECT_0) {
+        CloseHandle(s_thread);
+        s_thread = NULL;
+    }
+    return !s_thread;
+}
+
+bool ObdStopping()
+{
+    return s_stop && !ObdGone();
+}
+
 void ObdConnect(const char* addr)
 {
     ObdStop();
@@ -615,6 +736,7 @@ void ObdConnect(const char* addr)
     s_info.volt[0] = 0;
     LeaveCriticalSection(&s_cs);
     s_stop = false;
+    s_monWant = -1;   // (a new link: polled first)
     s_thread = CreateThread(NULL, 0, ObdThread, NULL, 0, NULL);
 }
 

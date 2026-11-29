@@ -24,6 +24,9 @@ struct ObdInfo {
     wchar_t volt[12];                 // ATRV: the adapter's supply voltage, "" none
     int     dtcState, dtcN;           // OBD_DTC_*; the codes read (03)
     char    dtc[kObdDtcMax][6];       // "P0133"
+    int     monId;                    // listening to this CAN ID (ObdMonStart), -1 polling
+    unsigned long monFrames, monFulls;  // its frames, its "BUFFER FULL" / "STOPPED"
+    char    monLast[40];              // its last frame: "5D7 12 34 56 78 9A BC DE F0"
 };
 
 typedef void (*ObdLogFn)(const wchar_t* fmt, ...);
@@ -35,6 +38,15 @@ typedef int (*ObdSppAddrFn)(const char* addr);
 void ObdSetSppAddrFn(ObdSppAddrFn fn);
 void ObdConnect(const char* addr);                   // "A4:E2:87:98:D6:9F": connect and poll until ObdStop
 void ObdStop();
+// Its thread ended (or none): the link fully closed (the port released). Bluetooth goes back to the phone only then
+// (the user 2026-11-29: the phone's connect while the adapter's link was closing - the phone gone until a reboot).
+bool ObdGone();
+bool ObdStopping();                                  // asked to stop, its thread still closing the link
+// Listening to one CAN ID (obdmon.h) while connected: the poll stops, each frame with its ms since t0 into the file
+// path (made anew); ObdMonStop - the adapter's settings back, the poll again. Asked again with another ID meanwhile:
+// that one from then on, into the new file.
+void ObdMonStart(int id, const wchar_t* path, DWORD t0);
+void ObdMonStop();
 void ObdGet(ObdInfo* out);
 void ObdReadDtc();                                   // the stored trouble codes (03), between two polls
 void ObdClearDtc();                                  // clear them and the lamp (04), then read them again

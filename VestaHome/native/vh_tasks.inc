@@ -1471,6 +1471,116 @@ static void ScrObdDtc(HDC dc)
         DtcInfoWindow(dc);
 }
 
+// Settings -> Bluetooth -> OBD -> "Слушать ID" (the user 2026-11-29): the frames of one CAN ID of the body bus
+// through the ELM327 (ATCRA + ATMA, obd.cpp / obdmon.h) into a recording on the SD card / USB disk (VestaCore LogDir,
+// as the COM3 recording), the tester's marks ("Дверь" when the door opened...) into <recording>_marks.txt beside it,
+// with the same ms. The ID - from those found in the firmwares (PROJECT "ID кузовной шины") or typed (hex).
+static int     s_obdMonId = 0x5D7;   // the ID chosen
+static wchar_t s_obdMonHex[8];       // the one typed (the keyboard's), "" none
+static wchar_t s_obdMonPath[MAX_PATH], s_obdMarkPath[MAX_PATH];
+static DWORD   s_obdMonT0;
+static int     s_obdMarkN;
+
+static void ObdMonHexDone()   // (CfgKeysDone) typed: kept when it parses
+{
+    int id;
+    if (ObdMonHex(s_obdMonHex, &id))
+        s_obdMonId = id;
+    else if (s_obdMonHex[0])
+        wcscpy(s_status, L"ID — от 000 до 7FF (hex)");
+}
+
+static void ObdMonGo()   // "Слушать" / "Стоп"
+{
+    ObdInfo o;
+    ObdGet(&o);
+    if (o.monId >= 0) {
+        VLog(L"obd: слушание %03X - стоп (меток %d)", o.monId, s_obdMarkN);
+        ObdMonStop();
+        return;
+    }
+    wchar_t dir[MAX_PATH], name[40];
+    if (o.state != OBD_ON)
+        return;
+    if (!LogDir(dir, s_dir)) {   // records go only to the SD card / USB disk
+        wcscpy(s_status, L"нет SD-карты или USB-диска для записи");
+        return;
+    }
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    ObdMonName(name, 40, s_obdMonId, &t);
+    _snwprintf(s_obdMonPath, MAX_PATH, L"%s%s", dir, name);
+    s_obdMonPath[MAX_PATH - 1] = 0;
+    ObdMonMarkPath(s_obdMarkPath, MAX_PATH, s_obdMonPath);
+    s_obdMonT0 = GetTickCount();
+    s_obdMarkN = 0;
+    VLog(L"obd: слушаю ID %03X - запись в %s", s_obdMonId, s_obdMonPath);
+    ObdMonStart(s_obdMonId, s_obdMonPath, s_obdMonT0);
+}
+
+static void ObdMonMark(int kind)   // "<ms> <kind>" into the marks' file, opened for each
+{
+    ObdInfo o;
+    ObdGet(&o);
+    if (o.monId < 0 || kind < 0 || kind >= OMK_COUNT)
+        return;
+    char s[32];
+    ObdMonMarkLine(s, sizeof(s), GetTickCount() - s_obdMonT0, kind);
+    HANDLE f = CreateFile(s_obdMarkPath, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD w = 0;
+    bool ok = f != INVALID_HANDLE_VALUE && SetFilePointer(f, 0, NULL, FILE_END) != 0xFFFFFFFF &&
+              WriteFile(f, s, (DWORD)strlen(s), &w, NULL);
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    s_obdMarkN += ok;
+    _snwprintf(s_status, 96, ok ? L"метка «%s» (%d)" : L"метка «%s» не записана", ObdMonMarkName(kind), s_obdMarkN);
+    s_status[95] = 0;
+}
+
+static void ScrObdMon(HDC dc)
+{
+    Frame(dc, L"Автомобиль · Слушать ID (OBD)");
+    ObdInfo o;
+    ObdGet(&o);
+    bool on = o.state == OBD_ON, rec = on && o.monId >= 0;
+    Panel(dc, 16, 68, 768, 324);
+    const int* ids = ObdMonIds();
+    wchar_t s[128];
+    bool own = true;   // the chosen one not among those offered
+    for (int i = 0; i < kObdMonIds; i++) {   // the choice: 6 + 4 and the typed one
+        _snwprintf(s, 8, L"%03X", ids[i]);
+        own = own && ids[i] != s_obdMonId;
+        Button(dc, 32 + i % 6 * 124, 84 + i / 6 * 48, 116, 40, s, ids[i] == s_obdMonId ? B_SEL : rec ? B_DIS : B_N,
+               IC_NONE, 15, 0, rec ? A_NONE : A_OBDMONID, ids[i]);
+    }
+    _snwprintf(s, 32, own ? L"свой: %03X" : L"свой ID…", s_obdMonId);
+    Button(dc, 528, 132, 240, 40, s, own ? B_SEL : rec ? B_DIS : B_N, IC_NONE, 15, 0, rec ? A_NONE : A_OBDMONHEX);
+    if (!on)
+        wcscpy(s, L"OBD-адаптер не подключён: Настройки → Bluetooth → OBD-адаптер");
+    else if (rec)
+        _snwprintf(s, 128, L"Слушаю %03X: кадров %lu%s", o.monId, o.monFrames, o.monFulls ? L" · были переполнения" : L"");
+    else
+        wcscpy(s, L"Выберите ID и нажмите «Слушать»: опрос двигателя на это время остановится");
+    s[127] = 0;
+    T(dc, 32, 206, s, 18, on ? kText : kOrange, 700, AL_START, 736);
+    _snwprintf(s, 128, L"последний кадр: %S", rec && o.monLast[0] ? o.monLast : "—");
+    s[127] = 0;
+    T(dc, 32, 236, s, 18, rec ? kOrange : kMuted, 700, AL_START, 736);
+    const wchar_t* file = wcsrchr(s_obdMonPath, L'\\');
+    _snwprintf(s, 128, L"запись: %s · меток %d", file ? file + 1 : L"—", s_obdMarkN);
+    s[127] = 0;
+    T(dc, 32, 262, s, 13, kDim, 400, AL_START, 736);
+    for (int i = 0; i < OMK_COUNT; i++)   // the marks: when the tester did it
+        Button(dc, 32 + i * 124, 280, 116, 48, ObdMonMarkName(i), rec ? B_N : B_DIS, IC_NONE, 16, 0,
+               rec ? A_OBDMARK : A_NONE, i);
+    T(dc, 32, 352, L"Метка — в тот момент, когда сделали действие: её время и вид пишутся рядом с записью", 13,
+      kDim, 400, AL_START, 736);
+    T(dc, 32, 372, L"(файл _marks.txt). Запись — в VestaLogs на SD-карте или USB-диске.", 13, kDim, 400, AL_START, 736);
+    Dock(dc);
+    Button(dc, 300, 412, 200, 52, rec ? L"Стоп" : L"Слушать", !on ? B_DIS : rec ? B_FILL : B_N, IC_NONE, 17, 0,
+           on ? A_OBDMONGO : A_NONE);
+}
+
 // Car -> its settings: the widget's three lines, from the sensors (a tap: in / out, in the order chosen)
 static void ScrWSetCar(HDC dc)
 {
