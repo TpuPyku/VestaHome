@@ -10,7 +10,7 @@ enum { BTO_PHONE, BTO_OBD };
 // connected - "disable OBD, we do it after the release"): 0 - Bluetooth always the phone's, a stored "obd" owner
 // handed back to it, no OBD rows anywhere.
 // 1 again 2026-11-29 (the user: the release is out - OBD again, listening to one CAN ID).
-enum { kObdOn = 1 };
+enum { kObdOn = 0 };   // (release 1.3: off - the user 2026-11-29; develop keeps 1)
 // BTA_PHONE_BACK: the adapter not connected after its tries (or none chosen) - Bluetooth back to the phone, so the
 // phone is not let go for ever (HU 2026-11-04). The phone's owner again (the user 2026-11-29: "the OBD connect
 // breaks the phone until a reboot" - we had let the phone go and turned the stack's own connects off, and our one
