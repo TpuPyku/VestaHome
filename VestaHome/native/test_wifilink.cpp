@@ -1,0 +1,102 @@
+// test_wifilink.cpp - the Wi-Fi link's steps (wifilink.h) on the PC: the address that counts, the scan's quiet window.
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include "wifilink.h"
+
+static int s_failed, s_checks;
+
+static void Check(bool ok, const char* what)
+{
+    s_checks++;
+    if (!ok) {
+        s_failed++;
+        printf("FAIL: %s\n", what);
+    }
+}
+
+static void TestIp()
+{
+    Check(IpUsable("192.168.43.17"), "a hotspot's address: usable");
+    Check(IpUsable("10.0.0.2"), "another private address: usable");
+    Check(!IpUsable(""), "no address yet: not usable");
+    Check(!IpUsable("0.0.0.0"), "0.0.0.0: not usable");
+    Check(!IpUsable("169.254.12.7"), "APIPA (DHCP did not answer): not usable");
+    Check(IpUsable("169.25.1.1") && IpUsable("16.254.1.1"), "169.254 only as the whole prefix");
+    Check(IpApipa("169.254.0.1") && !IpApipa("192.168.1.2") && !IpApipa(""), "APIPA told apart");
+}
+
+// HU 2026-11-29: the attempt at 07:30:35 held the scan off; the link came only at 07:31:02, no address yet; the scan
+// came back at 07:31:06 (30 s after the attempt) and took the radio off the channel during DHCP
+static void TestQuietFromLatestLink()
+{
+    LinkTrack t;
+    memset(&t, 0, sizeof(t));
+    DWORD since = 0;
+    t.quietTick = 1000;   // the attempt (QuietStart)
+    Check(LinkStep(&t, false, "", 20000, &since) == 0, "no link yet: nothing");
+    Check(LinkStep(&t, true, "", 28000, &since) == LINK_UP && since == 0, "the link up 27 s after the attempt");
+    Check(!(LinkStep(&t, true, "", 32000, &since) & LINK_UNQUIET), "31 s after the attempt, 4 s after the link: still quiet");
+    Check(!(LinkStep(&t, true, "", 28000 + kLinkQuietMs, &since) & LINK_UNQUIET), "30 s after the link: still quiet");
+    Check(LinkStep(&t, true, "", 28001 + kLinkQuietMs, &since) == LINK_UNQUIET && !t.quietTick,
+          "no address 30 s after the link: the scan back");
+}
+
+static void TestAddress()
+{
+    LinkTrack t;
+    memset(&t, 0, sizeof(t));
+    DWORD since = 0;
+    t.quietTick = 1000;
+    LinkStep(&t, true, "", 2000, &since);
+    Check(LinkStep(&t, true, "", 5000, &since) == 0 && since == 3000, "the link without an address: since the link");
+    Check(LinkStep(&t, true, "192.168.43.17", 9000, &since) == (LINK_IP | LINK_UNQUIET) && since == 7000 && t.hadIp,
+          "the address: logged once, the scan back at once");
+    Check(LinkStep(&t, true, "192.168.43.17", 12000, &since) == 0, "the address again: nothing new");
+    Check(LinkStep(&t, false, "", 15000, &since) == LINK_LOST && since == 13000 && t.hadIp && !t.linkTick,
+          "lost: since the link, with the address it had");
+}
+
+static void TestApipa()
+{
+    LinkTrack t;
+    memset(&t, 0, sizeof(t));
+    DWORD since = 0;
+    t.quietTick = 1000;
+    LinkStep(&t, true, "", 2000, &since);
+    Check(LinkStep(&t, true, "169.254.12.7", 6000, &since) == LINK_NODHCP && !t.hadIp && t.quietTick,
+          "APIPA: DHCP did not answer, no address, still quiet");
+    Check(LinkStep(&t, true, "169.254.12.7", 8000, &since) == 0, "APIPA again: logged once");
+    Check(LinkStep(&t, true, "192.168.43.17", 9000, &since) == (LINK_IP | LINK_UNQUIET) && t.hadIp,
+          "the real address after APIPA: received");
+    LinkStep(&t, false, "", 10000, &since);
+    LinkStep(&t, true, "", 11000, &since);
+    Check(LinkStep(&t, true, "169.254.1.1", 12000, &since) == LINK_NODHCP, "a new link: APIPA logged again");
+    Check(LinkStep(&t, true, "0.0.0.0", 13000, &since) == 0 && !t.hadIp, "0.0.0.0: neither an address nor APIPA");
+}
+
+static void TestQuietAfterLostLink()
+{
+    LinkTrack t;
+    memset(&t, 0, sizeof(t));
+    DWORD since = 0;
+    LinkStep(&t, true, "192.168.43.17", 1000, &since);
+    LinkStep(&t, true, "192.168.43.17", 2000, &since);   // (the address)
+    LinkStep(&t, false, "", 3000, &since);               // lost
+    t.quietTick = 4000;                                  // a new attempt
+    Check(LinkStep(&t, false, "", 5000, &since) == 0 && t.quietTick == 4000,
+          "the lost link's address does not end the new attempt's quiet");
+    Check(LinkStep(&t, false, "", 4001 + kLinkQuietMs, &since) == LINK_UNQUIET, "no link 30 s after the attempt: the scan back");
+    Check(LinkStep(&t, true, "", 50000, &since) == LINK_UP && !t.quietTick, "a link while scanning as usual: not quiet");
+}
+
+int main()
+{
+    TestIp();
+    TestQuietFromLatestLink();
+    TestAddress();
+    TestApipa();
+    TestQuietAfterLostLink();
+    printf("%d checks, %d failed\n", s_checks, s_failed);
+    return s_failed;
+}

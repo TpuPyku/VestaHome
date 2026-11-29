@@ -40,6 +40,7 @@
 #include "veq.h"       // VestaCore: the fine equalizer (vh_eq.inc)
 #include "video.h"
 #include "wifi.h"
+#include "wifilink.h"   // IpUsable: the address that counts (vh_gps.inc, vh_screens.inc)
 #include "inikey.h"     // Navitel's GPSEpoch (vh_apps.inc)
 #include "obd.h"
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search

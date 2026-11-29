@@ -1999,7 +1999,7 @@ static void WifiStateText(const WifiInfo& w, wchar_t* s, int n)
     case WIFI_AP:         _snwprintf(s, n, L"точка ГУ «%s» · телефонов: %d", w.apSsid, w.apClients); break;
     case WIFI_CONNECTING: _snwprintf(s, n, L"подключение к %s…", w.ssid); break;
     case WIFI_CONNECTED:
-        _snwprintf(s, n, L"%s · %S", w.ssid, w.ip[0] ? w.ip : "получение адреса…");
+        _snwprintf(s, n, L"%s · %S", w.ssid, IpUsable(w.ip) ? w.ip : "получение адреса…");
         break;
     default:              _snwprintf(s, n, L"не подключено"); break;
     }
