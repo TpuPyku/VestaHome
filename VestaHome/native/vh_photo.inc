@@ -963,6 +963,10 @@ static void DoActionOn(const Btn& b)
         Redraw();
         break;
     case A_OBDPIN: s_obdPin = b.arg; Redraw(); break;
+    case A_OBDMONID:  s_obdMonId = b.arg; break;
+    case A_OBDMONHEX: OpenKeysFor(s_obdMonHex, 5, L"Свой ID: 000–7FF (hex)", S_OBD_MON); break;
+    case A_OBDMONGO:  ObdMonGo(); break;
+    case A_OBDMARK:   ObdMonMark(b.arg); break;
     case A_PNPICK:   // a new phone picked (Bluetooth -> Paired -> + new)
         if (b.arg >= 0 && b.arg < s_obdFoundN) {
             strncpy(s_pnAddr, s_obdFound[b.arg].addr, 17);

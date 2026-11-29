@@ -464,6 +464,10 @@ static void CfgKeysDone()
         SvcKeysDone();
         return;
     }
+    if (s_keysTarget == s_obdMonHex) {   // OBD's "Слушать ID": the ID typed
+        ObdMonHexDone();
+        return;
+    }
     if (s_keysTarget == s_ncQuery) {   // the radio catalogue's search
         NcSearchDone();
         return;

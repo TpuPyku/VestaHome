@@ -1585,7 +1585,8 @@ static void ScrSetBt(HDC dc)
         wchar_t name[BT_TEXT], s[200];
         int pw = BtPowerState();   // the switch shows the stack's state, not the wish
         s_on[T_BT] = pw == BT_POW_ON || pw == BT_POW_GOING_ON;
-        int y = SetScrollBegin(dc, pw == BT_POW_ON ? 9 : 1);   // (9: "Сопряжённые" was cut off at 8, the user 2026-11-22)
+        // (one a row: "Сопряжённые" was cut off at 8, the user 2026-11-22; 10 with "Книга", + the OBD's row)
+        int y = SetScrollBegin(dc, pw == BT_POW_ON ? 10 + kObdOn : 1);
         SetRowS(dc, y, L"Bluetooth", pw == BT_POW_GOING_OFF ? L"выключаю… (до 10 с)" : pw == BT_POW_GOING_ON ? L"включаю…"
                                     : pw == BT_POW_OFF ? L"выключен — телефоны не подключаются" : L"включён");
         Toggle(dc, 640, y + 10 + kSetPad, T_BT);
@@ -1633,10 +1634,15 @@ static void ScrSetBt(HDC dc)
                 wcscat(s, L", ");
             wcsncat(s, nm, 40);
         }
-        SetRowS(dc, y += kSetHS, L"Сопряжённые", s[0] ? s : L"—", true, A_SCREEN, S_BT_PAIRED);
+        SetRowS(dc, y += kSetHS, L"Сопряжённые", s[0] ? s : L"—", !kObdOn, A_SCREEN, S_BT_PAIRED);
         Chevron(dc, 680, y + 12 + kSetPad);
+        if (kObdOn) {   // (OBD again 2026-11-29: Bluetooth for it or for the phone, one at a time - btowner.h)
+            SetRowS(dc, y += kSetHS, L"OBD-адаптер (ELM327)",
+                    BtOwner() == BTO_OBD ? L"Bluetooth у адаптера, телефон отключён"
+                                         : L"поиск, сопряжение, опрос, «Слушать ID»", true, A_SCREEN, S_SET_OBD);
+            Chevron(dc, 680, y + 12 + kSetPad);
+        }
         SetScrollEnd(dc);
-        // (OBD, kObdOn: its own settings after the release - the user 2026-11-04)
     } else {
         SetRow(dc, 64, L"Адрес Bluetooth ГУ", McuBtAddr(a, 24) ? a : L"MCU ещё не прислал (нужен загрузчик)");
         SetRow(dc, 120, L"Музыка с телефона", src == 9 ? L"играет сейчас" : L"другой источник");
@@ -1797,7 +1803,12 @@ static void ScrSetObd(HDC dc)
     bool searching = s_obdEvSeen >= 0 && GetTickCount() - s_obdSearchTick < 15000;
     Button(dc, 656, 70, 112, 44, searching ? L"Поиск…" : L"Найти", !proxy ? B_DIS : searching ? B_SEL : B_N, IC_NONE,
            15, 0, proxy ? A_OBDSCAN : A_NONE);
-    for (int i = 0; i < s_obdFoundN; i++) {
+    if (o.state == OBD_ON && !searching) {   // connected: no pairing to do - listening to one ID instead (2026-11-29)
+        SetRow(dc, 124, L"Слушать ID", o.monId >= 0 ? L"идёт запись кадров"
+                                                    : L"кадры одного ID кузовной шины — на карту", true, A_SCREEN, S_OBD_MON);
+        Chevron(dc, 680, 136);
+    }
+    for (int i = 0; i < s_obdFoundN && (o.state != OBD_ON || searching); i++) {
         if (s_obdFound[i].name[0])
             BtText(s_obdFound[i].name, nm, 48);
         else
@@ -1805,7 +1816,7 @@ static void ScrSetObd(HDC dc)
         Button(dc, 256 + (i % 2) * 260, 124 + (i / 2) * 46, 252, 40, nm,
                !strcmp(s_obdFound[i].addr, addr) ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPICK, i);
     }
-    if (!s_obdFoundN)
+    if (!s_obdFoundN && o.state != OBD_ON)
         T(dc, 264, 168, !proxy ? L"Bluetooth не запущен (загрузчик)"
                      : searching ? L"ищу устройства (около 10 с)…"
                      : L"адаптер в разъём OBD, зажигание включено, затем НАЙТИ", 15, kMuted, 400, AL_START, 500);
