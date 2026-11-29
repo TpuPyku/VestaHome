@@ -202,6 +202,37 @@ int main()
     wchar_t res4[4];
     CanRecResult(res4, 4, false, 0, CRF_FILE, 112);
     Check(res4[3] == 0, "result: a short buffer ended");
+    // the failure's full wording, for the check window (the user 2026-11-29: too long for the button)
+    wchar_t ft[160];
+    CanRecFailText(ft, 160, CRF_FILE, 5);
+    Check(!wcscmp(ft, L"На карту нельзя писать (5): защита от записи или ошибки на карте — проверьте её на ПК"),
+          "full: F5 - write protect or a damaged card");
+    CanRecFailText(ft, 160, CRF_FILE, 19);
+    Check(!wcscmp(ft, L"Карта защищена от записи (19): снимите защиту или проверьте карту на ПК"), "full: F19");
+    CanRecFailText(ft, 160, CRF_FILE, 112);
+    Check(!wcscmp(ft, L"На карте нет места (112): освободите место"), "full: F112 - full");
+    CanRecFailText(ft, 160, CRF_FILE, 3);
+    Check(!wcscmp(ft, L"Нет папки для записи (3): карту вынули или она не читается"), "full: F3 - no folder");
+    CanRecFailText(ft, 160, CRF_FILE, 87);
+    Check(!wcscmp(ft, L"Файл записи не создаётся (87)"), "full: F, another error - its number");
+    CanRecFailText(ft, 160, CRF_PORT, 12);
+    Check(!wcscmp(ft, L"COM3 занят (12): его держит CAN-панель или другая программа — перезагрузите ГУ"),
+          "full: P12 - busy");
+    CanRecFailText(ft, 160, CRF_PORT, 5);
+    Check(wcsstr(ft, L"COM3 занят (5)") == ft, "full: P5 - busy too");
+    CanRecFailText(ft, 160, CRF_PORT, 55);
+    Check(!wcscmp(ft, L"COM3 нет на этой прошивке (55)"), "full: P55 - no port");
+    CanRecFailText(ft, 160, CRF_PORT, 2);
+    Check(wcsstr(ft, L"COM3 нет на этой прошивке (2)") == ft, "full: P2 - no port too");
+    CanRecFailText(ft, 160, CRF_PORT, 31);
+    Check(!wcscmp(ft, L"COM3 не открылся (31)"), "full: P, another error");
+    CanRecFailText(ft, 160, CRF_THREAD, 8);
+    Check(!wcscmp(ft, L"Запись не запустилась (8): мало памяти — перезапустите VestaHome"), "full: T");
+    CanRecFailText(ft, 160, 'X', 7);
+    Check(!wcscmp(ft, L"Ошибка 7"), "full: an unknown kind - the number");
+    wchar_t ft4[4];
+    CanRecFailText(ft4, 4, CRF_FILE, 5);
+    Check(ft4[3] == 0, "full: a short buffer ended");
 
     // the bridge's lines for VestaHome's own GPS (the panel off: no port gives them - 4123 has no VSP4/VSP5)
     static CanGpsQ q;

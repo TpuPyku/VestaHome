@@ -16,6 +16,8 @@ static wchar_t       s_canRecPath[MAX_PATH];
 static wchar_t       s_canRecLast[64];   // the last run's result, for the button's line
 static int           s_canRecFail;       // the failure's letter (canrec.h CRF_*) and its GetLastError: the thread
 static DWORD         s_canRecErr;        // writes them before WM_APP_CANREC, the window reads them after
+static wchar_t       s_canRecFailFull[160];   // the failure's full wording: the check window stays open with it
+                                              // (the user 2026-11-29); empty - no failure shown
 // the decoded values (VestaCore vcan3) while it records: the thread writes, the screen reads a copy (the user
 // 2026-11-27: seen live); the marks pressed meanwhile into <recording>_marks.txt
 static CRITICAL_SECTION s_canLiveCs;
@@ -328,6 +330,7 @@ static void CanBridgeTick(DWORD now)
 static void CanRecBegin(bool boot)
 {
     wchar_t dir[MAX_PATH], name[40];
+    s_canRecFailFull[0] = 0;
     if (!LogDir(dir, s_dir)) {   // records go only to the SD card / USB disk
         wcscpy(s_canRecLast, L"нет SD-карты или USB-диска");
         return;
@@ -360,8 +363,10 @@ static void CanRecBegin(bool boot)
         CloseHandle(h);
     } else {
         s_canRecOn = s_canThread = 0;
-        CanRecResult(s_canRecLast, 64, false, 0, CRF_THREAD, GetLastError());
-        VLog(L"COM3 панели: %s", s_canRecLast);
+        DWORD e = GetLastError();
+        CanRecResult(s_canRecLast, 64, false, 0, CRF_THREAD, e);
+        CanRecFailText(s_canRecFailFull, 160, CRF_THREAD, e);
+        VLog(L"COM3 панели: %s - %s", s_canRecLast, s_canRecFailFull);
     }
     SetTimer(s_wnd, TIMER_CANRECUI, 1000, NULL);   // the button's seconds (COM4 is quiet meanwhile: no WM_APP_GPS)
 }
@@ -439,7 +444,9 @@ static void CanRecDone(int how, DWORD bytes)   // how: 1 recorded, 0 failed, 2 t
     }
     bool ok = how == 1;
     CanRecResult(s_canRecLast, 64, ok, bytes, s_canRecFail, s_canRecErr);
-    VLog(L"COM3 панели: %s", s_canRecLast);
+    if (!ok)
+        CanRecFailText(s_canRecFailFull, 160, s_canRecFail, s_canRecErr);
+    VLog(ok ? L"COM3 панели: %s" : L"COM3 панели: %s - %s", s_canRecLast, s_canRecFailFull);
     if (ok && s_canRecBack && s_canLog == INVALID_HANDLE_VALUE) {
         CanLogToggle();
         SetTimer(s_wnd, TIMER_CANREC, kCanRecLogMs, NULL);
@@ -589,8 +596,30 @@ static void CanPill(HDC dc, int x, int y, int w, const wchar_t* label, int part,
 // The diagnostics while it records (instead of its tests and its "Журналы" row; the stop in the bottom bar): the
 // car's picture on the left (what CAN says, to check against the car itself), the step and its buttons on the
 // right, the wheel and the numbers under them
-static bool CanRecScreen(HDC dc)   // false: not recording
+static void CanRecFailClose()   // A_CANRECCLOSE: back to the diagnostics' tests
 {
+    s_canRecFailFull[0] = 0;
+}
+
+// The recording failed: the window stays, with the failure in full (the button keeps only its code), "again", "close"
+static void CanRecFailScreen(HDC dc)
+{
+    T(dc, 40, 112, L"Запись COM3 не удалась", 19, kText, 700);
+    TWrap(dc, 40, 152, s_canRecFailFull, 17, kOrange, 700, 720, 4, 26);
+    wchar_t code[80];
+    _snwprintf(code, 80, L"На кнопке в диагностике: %s", s_canRecLast);
+    code[79] = 0;
+    T(dc, 40, 270, code, 14, kMuted, 400, AL_START, 720);
+    Button(dc, 40, 300, 240, 52, L"Повторить", B_SEL, IC_NONE, 16, 0, A_CANREC);
+    Button(dc, 296, 300, 240, 52, L"Закрыть", B_N, IC_NONE, 16, 0, A_CANRECCLOSE);
+}
+
+static bool CanRecScreen(HDC dc)   // false: not recording, no failure to show
+{
+    if (!s_canRecOn && s_canRecFailFull[0]) {
+        CanRecFailScreen(dc);
+        return true;
+    }
     if (!s_canRecOn)
         return false;
     static const wchar_t* const labels[3] = { L"Готово", L"Пропустить", L"Назад" };

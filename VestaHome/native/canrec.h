@@ -174,6 +174,31 @@ inline void CanRecResult(wchar_t* out, int cap, bool ok, unsigned long bytes, in
     out[cap - 1] = 0;
 }
 
+// The failure's full wording, in the check window (the user 2026-11-29: the button's code alone says nothing);
+// a kind's row with err 0 - any other error of it
+inline void CanRecFailText(wchar_t* out, int cap, int kind, unsigned long err)
+{
+    static const struct { int kind; unsigned long err; const wchar_t* fmt; } kRows[] = {
+        { CRF_FILE, 5, L"На карту нельзя писать (%lu): защита от записи или ошибки на карте — проверьте её на ПК" },
+        { CRF_FILE, 19, L"Карта защищена от записи (%lu): снимите защиту или проверьте карту на ПК" },
+        { CRF_FILE, 112, L"На карте нет места (%lu): освободите место" },
+        { CRF_FILE, 3, L"Нет папки для записи (%lu): карту вынули или она не читается" },
+        { CRF_FILE, 0, L"Файл записи не создаётся (%lu)" },
+        { CRF_PORT, 12, L"COM3 занят (%lu): его держит CAN-панель или другая программа — перезагрузите ГУ" },
+        { CRF_PORT, 5, L"COM3 занят (%lu): его держит CAN-панель или другая программа — перезагрузите ГУ" },
+        { CRF_PORT, 55, L"COM3 нет на этой прошивке (%lu)" },
+        { CRF_PORT, 2, L"COM3 нет на этой прошивке (%lu)" },
+        { CRF_PORT, 0, L"COM3 не открылся (%lu)" },
+        { CRF_THREAD, 0, L"Запись не запустилась (%lu): мало памяти — перезапустите VestaHome" },
+        { 0, 0, L"Ошибка %lu" },   // (the end: any kind)
+    };
+    int i = 0;   // (a kind's exact rows come first)
+    while (kRows[i].kind && (kRows[i].kind != kind || (kRows[i].err && kRows[i].err != err)))
+        i++;
+    _snwprintf(out, cap, kRows[i].fmt, err);
+    out[cap - 1] = 0;
+}
+
 // the ignition 0x50 data[0] & 7: 5 on, 4 off
 inline void CanIgn(wchar_t* out, const VCan3* c)
 {
