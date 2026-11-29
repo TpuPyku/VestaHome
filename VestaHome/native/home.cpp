@@ -27,7 +27,6 @@
 #include "vhttp.h"     // VestaCore's HTTP(S) client (HttpInit at the start)
 #include "vhap.h"      // VestaCore: the add-ons' protocol
 #include "drawwhy.h"   // who asks for the full frames (the load line)
-#define Redraw() RedrawFrom(__FILE__, __LINE__)
 #define RedrawArea(l, t, r, b) RedrawAreaFrom(l, t, r, b, __FILE__, __LINE__)   // (its whole frame: by the caller)
 #include "areasig.h"   // a rectangle as one number: whether a partial frame changed it
 #include "vnav.h"      // VestaCore: the route's next manoeuvre from OSMapsCE, its sign
@@ -59,6 +58,8 @@
 #include "pbcache.h"   // the phone book kept beside VestaHome, sealed
 #include "netmirror.h" // the radio catalogue's mirror (VestaCore's release "radio")
 #include "vrvc.h"   // VestaCore: the rear view camera
+#include "vh.h"     // what the modules beside home.cpp take from it
+#include "camwin.h"   // the rear view camera's window
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
 #include "touchdrag.h"   // what its drag moves, whether the page turns
 #include "vlogdir.h"   // VestaCore: logs only on the SD card / USB disk
@@ -231,6 +232,7 @@ static wchar_t s_skinCard[2][MAX_PATH];   // the cards' picture (card), the smal
 static Img     s_card[2];                 // (cardpic.h: CardPic draws them instead of the panel colour)
 
 static HWND    s_wnd;
+HWND VhWnd() { return s_wnd; }   // (vh.h: the modules' way to it)
 static HBITMAP s_back;          // whole frame, drawn off-screen
 static HBITMAP s_bg;            // the skin's main menu background picture, only if it gives one (750 KB)
 typedef DWORD Pix;   // a pixel of the back buffer and the backgrounds: 0x00RRGGBB (32-bit DIBs; the unit's screen
@@ -275,7 +277,7 @@ static void LogsOnPath(wchar_t* p)
 #endif
 }
 
-static void VLog(const wchar_t* fmt, ...);
+void VLog(const wchar_t* fmt, ...);
 
 static void LogsSet(bool on)
 {
@@ -315,7 +317,7 @@ static void ResumeByUser()
     VLog(L"запуск: источник выбран вручную — прошлый не возвращаю");
 }
 
-static void VLog(const wchar_t* fmt, ...)
+void VLog(const wchar_t* fmt, ...)
 {
     if (!s_logsOn)
         return;
@@ -492,7 +494,6 @@ static bool VhSeen()
 #include "vh_radiologo.inc"   // (after vh_netcat.inc: its hosts)
 #include "vh_video.inc"
 #include "vh_sources.inc"
-#include "vh_camera.inc"
 #include "vh_weather.inc"
 #include "vh_speedcam.inc"
 #include "vh_apps.inc"
@@ -718,7 +719,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == TIMER_RVC) {
-            RvcTick();
+            RvcTick(s_cfg.rvcInvert, s_cfg.rvcLines);
             return 0;
         }
         if (wp == TIMER_NAVANIM) {   // the bottom bar's change of section: its next frame, the last one stops it
@@ -1622,7 +1623,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             SetTheme(!s_night);
             Redraw();
         } else if (wp == 'R') {   // a "reverse" to try the camera window
-            s_rvcFake = !s_rvcFake;
+            RvcFakeReverse();
         } else if (wp == 'C') {
             DemoRing();
         } else if (wp == VK_ESCAPE) {
@@ -1677,8 +1678,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 NaviVoice(false);
             NaviMixSet(false, NULL);
             CanRecQuit();
-            if (s_rvcWnd)
-                RvcHide();
+            RvcHide();
             EXIT_STEP(L"видео", VideoStop());
             EXIT_STEP(L"сеть", NetStop());
             EXIT_STEP(L"Wi-Fi", WifiStop());

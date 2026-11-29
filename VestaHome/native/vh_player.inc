@@ -50,8 +50,6 @@ static struct {
 
 // Only one of the music, the internet radio and the video plays: each one starting stops / pauses the others.
 static void NetStop();
-static void VidPauseForAudio();
-static void RedrawFrom(const char* file, int line);
 static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line);
 
 static DWORD    s_chan;                    // the stream playing (0 = none)

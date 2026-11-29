@@ -997,10 +997,7 @@ static void DoActionOn(const Btn& b)
         break;
     }
     case A_RVCVIEW:   // the camera's picture now, whatever the gear (powered only in reverse? - to be seen)
-        s_rvcManual = true;
-        s_rvcManualTick = GetTickCount();
-        VLog(L"камера: показать вручную");
-        RvcTick();
+        RvcByHand(s_cfg.rvcInvert, s_cfg.rvcLines);
         break;
     case A_BTUNPAIR: {   // the first press asks, the second removes
         BtState bt;

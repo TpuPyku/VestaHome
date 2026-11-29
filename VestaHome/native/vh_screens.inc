@@ -600,7 +600,6 @@ static void RadioScanTick()
 // then saved where it plays (1, n, 1), as a long press does. A step waits for the MCU: the frequency, then the
 // preset's new value (or a timeout - noted in the log).
 enum { TIMER_RFILL = 22 };
-static void RedrawFrom(const char* file, int line);
 
 static void RadioFill()
 {
@@ -729,7 +728,6 @@ static int   s_btSoon;        // quick asks left after a key: each second (the p
 static int   s_btWant = -1;   // the play state a key asked for, shown till the phone tells it (3 s at most: the user
 static DWORD s_btWantTick;    // 2026-11-03 - play / pause turned 2-3 s late)
 static bool HomeMediaRect(RECT* rc);   // (vh_userwidgets.inc)
-static void RedrawFrom(const char* file, int line);
 
 static bool BtPlayingNow(const BtState& bt)   // playing, as the screen shows it: a key's wish till the phone agrees
 {
@@ -1005,7 +1003,6 @@ static void ScrPhone(HDC dc)
 // connects) is taken too. Each phone's lists kept beside VestaHome, sealed with the unit's key (pbcache.h; the user
 // 2026-11-12): the connected phone's shown; pulled again only by "Обновить" (or at each connect when "Книга при
 // подключении" is on, off by default); "Удалить" (asked twice) drops this phone's file and lists.
-static void RedrawFrom(const char* file, int line);
 static void Go(Screen s, bool push);
 static BtPb*      s_pbShm;
 static BtPbEntry* s_book;           // the phone book, s_bookN entries (-1: not pulled yet)

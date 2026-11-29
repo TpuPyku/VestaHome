@@ -99,7 +99,7 @@ static void VidSync()
     s_vidShown = show;
 }
 
-static void VidPauseForAudio()
+void VidPauseForAudio()
 {
     if (s_vidState == VID_PLAYING) {
         VideoPause(true);
