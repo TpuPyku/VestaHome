@@ -1308,13 +1308,13 @@ static void PanHealth(const BtState& bt)   // online: the check every minute; tw
         CloseHandle(h);
 }
 
-static bool NetOther()   // another internet: Wi-Fi or the USB modem
+static bool NetOther()   // another internet: Wi-Fi with its address (not a 169.254: HU 2026-11-29) or the USB modem
 {
     WifiInfo w;
     WifiGet(&w);
     ModemInfo m;
     ModemGet(&m);
-    return w.state == WIFI_CONNECTED || m.online;
+    return (w.state == WIFI_CONNECTED && IpUsable(w.ip)) || m.online;
 }
 
 static void PanAuto(const BtState& bt)   // every second while a phone is connected
