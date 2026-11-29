@@ -13,6 +13,8 @@
 // The window is painted by GDI straight in the screen's format: the key must stay exactly RGB(1, 1, 0).
 #define RVC_CLASS L"VestaHome_Rvc"
 static HWND s_rvcWnd;
+static HWND s_rvcBefore;  // the window in front before the camera: in front again after it (the user 2026-11-29: the
+                          // reverse over CityGuide ended in VestaHome - CE gave the focus to our own other window)
 static int  s_rvcAngle;   // the angle drawn, tenths of a degree
 static bool s_rvcValid;
 static int  s_rvcSignal = -1;   // the video input's signal at the show (0: none - the camera is off)
@@ -94,6 +96,7 @@ static void RvcShow()
     }
     RvcAngleNow(&s_rvcAngle, &s_rvcValid);
     VidPauseForAudio();
+    s_rvcBefore = GetForegroundWindow();
 #ifdef UNDER_CE
     s_rvcWnd = CreateWindowEx(WS_EX_TOPMOST, RVC_CLASS, L"VestaHome camera", WS_POPUP | WS_VISIBLE, 0, 0, 800, 480,
                               NULL, NULL, GetModuleHandle(NULL), NULL);
@@ -117,7 +120,11 @@ void RvcHide()
     if (s_rvcWnd)
         DestroyWindow(s_rvcWnd);
     s_rvcWnd = NULL;
-    VLog(L"камера: задний ход выключен");
+    bool back = s_rvcBefore && IsWindow(s_rvcBefore) && IsWindowVisible(s_rvcBefore);   // (closed meanwhile: as CE does)
+    if (back)
+        SetForegroundWindow(s_rvcBefore);
+    s_rvcBefore = NULL;
+    VLog(L"камера: задний ход выключен%s", back ? L", впереди снова прежнее окно" : L"");
     if (IsWindowVisible(VhWnd()))
         Redraw();
 }
