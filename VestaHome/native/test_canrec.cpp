@@ -155,12 +155,7 @@ int main()
     Check(CanPart(false, true) == CNP_NONE && CanPart(true, false) == CNP_OFF && CanPart(true, true) == CNP_ON,
           "part: none, off, on");
 
-    // the bridge (the user 2026-11-27: GPS and the wheel to COM4 / COM5 without the panel)
-    Check(CanBridgeWanted(true, false, 60000, false), "bridge: the panel's firmware, the panel not running, 60 s up");
-    Check(!CanBridgeWanted(false, false, 60000, false), "bridge: no panel firmware (COM3 is not its) - never");
-    Check(!CanBridgeWanted(true, true, 600000, false), "bridge: the panel runs - its COM3");
-    Check(!CanBridgeWanted(true, false, 59999, false), "bridge: the first minute - Init.exe starts the panel then");
-    Check(!CanBridgeWanted(true, false, 60000, true), "bridge: COM3 read already (it, or the recording)");
+    // (the bridge's rule: VestaCore VCan3OwnWanted, its test there - test_vcan3shm)
     VCan3 d;
     memset(&d, 0, sizeof(d));
     CanOut o;

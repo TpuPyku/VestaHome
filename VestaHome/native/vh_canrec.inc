@@ -31,33 +31,6 @@ static int              s_canRecStep;          // the step on the screen (canrec
 
 static const wchar_t kCanPanelExe[] = L"\\ResidentFlash\\CAN\\can_panel.exe";   // (Init.exe starts it from there)
 
-static HANDLE CanRecOpenCom3()
-{
-    for (int i = 0; i < 10; i++) {   // the ended panel's handle goes a little later
-        HANDLE h = CreateFile(L"COM3:", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-        if (h != INVALID_HANDLE_VALUE) {
-            DCB dcb;
-            memset(&dcb, 0, sizeof(dcb));
-            dcb.DCBlength = sizeof(dcb);
-            GetCommState(h, &dcb);
-            dcb.BaudRate = 115200;   // as the panel (PROJECT.md: 115200 8N1)
-            dcb.ByteSize = 8;
-            dcb.Parity = NOPARITY;
-            dcb.StopBits = ONESTOPBIT;
-            dcb.fBinary = TRUE;
-            dcb.fOutxCtsFlow = dcb.fOutxDsrFlow = FALSE;
-            dcb.fDtrControl = DTR_CONTROL_ENABLE;
-            dcb.fRtsControl = RTS_CONTROL_ENABLE;
-            SetCommState(h, &dcb);
-            COMMTIMEOUTS to = { 20, 0, 200, 0, 0 };
-            SetCommTimeouts(h, &to);
-            return h;
-        }
-        Sleep(300);
-    }
-    return INVALID_HANDLE_VALUE;
-}
-
 static void CanRecPanelBack()
 {
     if (!s_canRecBack)
@@ -91,7 +64,7 @@ static bool CanRecEndPanel()
     return gone;
 }
 
-// The bridge's ports (canrec.h CanBridgeWanted): the panel's own - VSP4 (COM4: RMC, @ANG, "@,"), VSP5 / COM7 (the
+// The bridge's ports (canrec.h; VestaCore VCan3OwnWanted): the panel's own - VSP4 (COM4: RMC, @ANG, "@,"), VSP5 / COM7 (the
 // navigators: RMC, GGA); a port that does not open is left out
 static const wchar_t* const kCanOuts[3] = { L"VSP4:", L"VSP5:", L"COM7:" };
 
@@ -168,7 +141,10 @@ static DWORD WINAPI CanRecThread(LPVOID arg)
         InterlockedExchange((LONG*)&s_canThread, 0);
         return 0;
     }
-    HANDLE com = CanRecOpenCom3();
+    // COM3 ours (VestaCore vcan3shm): VestaTrip, if it reads it, lets it go at once; our state shared with it
+    VCan3Want(true);
+    HANDLE owner = VCan3OwnerWait(3000);
+    HANDLE com = VCan3PortOpen(10);   // (the ended panel's handle goes a little later)
 #ifndef UNDER_CE   // the PC: a recording from the unit played back at its pace (com3_replay.bin beside the exe)
     wchar_t rp[MAX_PATH];
     _snwprintf(rp, MAX_PATH, L"%scom3_replay.bin", s_dir);
@@ -220,6 +196,7 @@ static DWORD WINAPI CanRecThread(LPVOID arg)
         if (n && WriteFile(f, out, n, &put, NULL))
             InterlockedExchangeAdd((LONG*)&s_canRecBytes, (LONG)got);
         if (VCan3Feed(&dec, buf, (int)got)) {   // (one writer: this thread; the screen takes a copy)
+            VCan3ShmPut(&dec);
             EnterCriticalSection(&s_canLiveCs);
             s_canLive = dec;
             LeaveCriticalSection(&s_canLiveCs);
@@ -233,6 +210,8 @@ static DWORD WINAPI CanRecThread(LPVOID arg)
         CloseHandle(f);
     if (com != INVALID_HANDLE_VALUE)
         CloseHandle(com);
+    VCan3OwnerDrop(owner);
+    VCan3Want(false);
     if (rec) {
         CanRecPanelBack();
         PostMessage(s_wnd, WM_APP_CANREC, ok ? 1 : 0, s_canRecBytes);
@@ -313,7 +292,7 @@ static void CanBridgeTick(DWORD now)
         VLog(L"CAN без панели: панель запущена - COM3 отдаю ей");
         CanThreadStop();
     }
-    if (!CanBridgeWanted(true, runs, now - s_up, s_canThread != 0))
+    if (!VCan3OwnWanted(true, runs, now - s_up, s_canThread != 0))
         return;
     CanCsMake();
     s_canRecStop = 0;

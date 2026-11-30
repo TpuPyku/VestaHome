@@ -10,6 +10,7 @@
 #include <wchar.h>
 #include <string.h>
 #include "vcan3.h"   // VestaCore: the frames decoded (the live values)
+#include "vcan3shm.h"   // VestaCore: COM3 one program's, its state shared (VestaTrip reads it too)
 
 // the panel among the processes (their exe names), -1 none
 inline int CanRecPanelAt(const wchar_t (*procs)[40], int n)
@@ -270,11 +271,8 @@ inline void CanRecRows(wchar_t (*rows)[96], const VCan3* c)
 // The bridge (the user 2026-11-27: "NMEA с рулём в ком 4, 5 ... когда панель выключена"): with the panel's firmware
 // here (its exe) but the panel not running, VestaHome reads COM3 itself and writes what the panel writes - VSP4 (read
 // as COM4): RMC, @ANG, "@,"; VSP5 / COM7 (the navigators): RMC, GGA. Not in the first minute (Init.exe starts the
-// panel just after the shell, and COM3 is one reader's), not while COM3 is read already (the recording does it too).
-inline bool CanBridgeWanted(bool panelExe, bool panelRuns, DWORD upMs, bool comRead)
-{
-    return panelExe && !panelRuns && upMs >= 60000 && !comRead;
-}
+// panel just after the shell, and COM3 is one reader's), not while COM3 is read already (the recording does it too):
+// VestaCore VCan3OwnWanted, the same rule for VestaTrip.
 
 // What to write now: after each new 0xa2 the position lines (the module sends it 1/s), after a new 0xc6 the wheel -
 // not more often than every 400 ms (it comes ~5/s; the panel's own ~2/s)
