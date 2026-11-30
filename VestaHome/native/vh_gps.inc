@@ -1377,6 +1377,7 @@ static void NetPanWatch()
         s_panPhone = 0;
         s_panHeld = false;
         s_panMiss = 0;
+        s_panWait = 60000;   // (HU 2026-11-30: the waits doubled over three phone returns, after OBD the next try was 5 min off)
     }
 }
 

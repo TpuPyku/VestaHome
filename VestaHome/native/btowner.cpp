@@ -1,5 +1,6 @@
 // btowner.cpp - Bluetooth for one device at a time (btowner.h)
 #include "btowner.h"
+#include <ctype.h>
 
 static bool PhoneToLetGo(const BtOwnerIn& in)
 {
@@ -33,6 +34,26 @@ static int PhoneStep(const BtOwnerIn& in)
     if (in.tries >= kBtoPhoneTries)
         return BTA_PHONE_GIVEUP;
     return in.sinceObd >= kBtoSettleMs ? BTA_PHONE_CONNECT : BTA_NONE;
+}
+
+static const char* NextHex(const char* s)   // the next hex digit (the separators skipped), or the end
+{
+    while (*s && !isxdigit((unsigned char)*s))
+        s++;
+    return s;
+}
+
+int BtOwnerForPair(const char* asked, const char* obdAddr)
+{
+    const char* a = NextHex(asked);
+    const char* b = NextHex(obdAddr);
+    if (!*b)
+        return BTO_PHONE;
+    while (*a && *b && toupper((unsigned char)*a) == toupper((unsigned char)*b)) {
+        a = NextHex(a + 1);
+        b = NextHex(b + 1);
+    }
+    return !*a && !*b ? BTO_OBD : BTO_PHONE;
 }
 
 int BtOwnerStep(const BtOwnerIn& in)

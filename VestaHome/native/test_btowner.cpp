@@ -191,8 +191,20 @@ static void ObdNoAdapter()
     Check(BtOwnerStep(in) == BTA_NONE, "obd: no adapter yet, a search on its way - waited");
 }
 
+// HU 2026-11-30: the adapter's pairing request accepted gave Bluetooth to the phone - the adapter cut off each time
+static void PairOwner()
+{
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:0F", "AA:BB:CC:DD:EE:0F") == BTO_OBD, "pair: the adapter's - stays the adapter's");
+    Check(BtOwnerForPair("aa-bb-cc-dd-ee-0f", "AA:BB:CC:DD:EE:0F") == BTO_OBD, "pair: the adapter's, other case and separators");
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:10", "AA:BB:CC:DD:EE:0F") == BTO_PHONE, "pair: another device - the phone's");
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:0", "AA:BB:CC:DD:EE:0F") == BTO_PHONE, "pair: a shorter address - not the adapter");
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:0F", "") == BTO_PHONE, "pair: no adapter chosen - the phone's");
+    Check(BtOwnerForPair("", "") == BTO_PHONE, "pair: no address at all - the phone's");
+}
+
 int main()
 {
+    PairOwner();
     PhoneOwner();
     PhoneBackWaits();
     PhoneBackNotNeeded();

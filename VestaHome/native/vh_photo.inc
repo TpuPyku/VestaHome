@@ -979,13 +979,17 @@ static void DoActionOn(const Btn& b)
     case A_BTVISIBLE:
         BtVisible(!s_visUntil);
         break;
-    case A_PAIRANSWER:   // a phone's request: accept (1) / refuse (0)
+    case A_PAIRANSWER: {   // a phone's or the adapter's request: accept (1) / refuse (0)
         BtCmdText(BT_CMD_PAIRCONFIRM, b.arg ? L"1" : L"0");
         VLog(L"bt: запрос сопряжения %S - %s", s_pairAsk.addr, b.arg ? L"принят" : L"отклонён");
-        if (b.arg)
-            BtOwnerSet(BTO_PHONE);   // a phone paired: Bluetooth for it (HU 2026-11-04: else let go every 10 s)
+        char obd[18];
+        WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, obd, sizeof(obd), NULL, NULL);
+        obd[17] = 0;
+        if (b.arg)   // a phone paired: Bluetooth for it (HU 2026-11-04: else let go every 10 s); the adapter's keeps it
+            BtOwnerSet(BtOwnerForPair(s_pairAsk.addr, obd));
         Back();
         break;
+    }
     case A_PNPAIR: {
         s_pnPairTick = GetTickCount();
         wchar_t t[40];
