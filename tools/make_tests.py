@@ -66,6 +66,9 @@ PLAN = (
     # the add-on "Умный дом" (its own closed repo VestaSmartHome, MQTT - the user 2026-11-16)
     (os.path.join(ROOT, 'VestaSmartHome', 'VestaSmartHome'), r'ResidentFlash\VHContent\VHPlugins\VestaSmartHome',
         ('VestaSmartHome.exe',)),
+    # the add-on "Бортовой компьютер" (its own closed repo VestaTrip, CAN through VestaCore vcan3shm - the user
+    # 2026-11-30)
+    (os.path.join(ROOT, 'VestaTrip', 'VestaTrip'), r'ResidentFlash\VHContent\VHPlugins\VestaTrip', ('VestaTrip.exe',)),
 )
 
 
