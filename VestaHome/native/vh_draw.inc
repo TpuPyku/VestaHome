@@ -611,6 +611,11 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         p.L2(24, 37, 24, 43);
         p.L2(17, 43, 31, 43);
         break;
+    case IC_PLUGIN:   // the add-ons page (the user 2026-11-30): a puzzle piece - a square, its knobs on top and right
+        p.Box(6, 16, 34, 42, 3);
+        FillDot(dc, x, y, size, 20, 14, 6, c);
+        FillDot(dc, x, y, size, 36, 29, 6, c);
+        break;
     case IC_AAUTO:   // Android Auto (the add-on's button, the user 2026-11-14): its "A" - a road going up to a point
         p.L2(6, 41, 24, 7);
         p.L2(24, 7, 42, 41);
@@ -2320,11 +2325,10 @@ static const NavItem kNav[6] = { { IC_HOME, L"Главная", S_HOME }, { IC_RA
                                  { IC_APPS, L"Приложения", S_APPS }, { IC_GEAR, L"Настройки", S_SETTINGS } };
 static Screen s_media = S_AUDIO;
 
-// Add-ons' buttons (vh_plugins.inc, up to two): sections 6 and 7, placed before "Settings"; the places share the bar.
+// The add-ons page's button (vh_plugins.inc, plugpage.h: with at least one add-on): section 6, before "Settings".
 static int PlugNavCount();
 static Icon PlugNavIcon(int k);
 static const wchar_t* PlugNavLabel(int k);
-static int PlugNavSection();
 
 static int NavItems() { return 6 + PlugNavCount(); }   // the sections (the day / night key not counted)
 static int NavPos(int i) { int a = PlugNavCount(); return i < 5 ? i : i == 5 ? 5 + a : 5 + (i - 6); }
@@ -2345,8 +2349,8 @@ static int Section(Screen s)
         return 3;
     case S_APPS:
         return 4;
-    case S_PLUGIN:
-        return PlugNavSection();   // an add-on's screen with its own button: its section, else none
+    case S_PLUGINS:
+        return 6;   // the add-ons page (an add-on's own screen: none, its "back" instead)
     case S_SETTINGS: case S_SET_SOUND: case S_SET_BALANCE: case S_SET_SCREEN: case S_SET_RADIO: case S_SET_BT:
     case S_SET_WIFI: case S_SET_VIDEO: case S_SET_PHOTO: case S_INFO: case S_SET_CAR: case S_SET_VOLUME:
     case S_SET_OBD: case S_BT_PAIRED: case S_BT_PAIRNEW: case S_SET_THEME: case S_WIFI_SAVED: case S_SET_PLUGINS:
@@ -2482,11 +2486,10 @@ static void NavBar(HDC dc, int active)
         bool night = i == items;
         int cx = night ? NavCxPos(items) : NavCx(i);
         Icon ic = !night ? NavIc(i) : s_night ? IC_SUN : IC_MOON;
-        Screen to = i == 2 ? s_media : i < 6 ? kNav[i].to : night ? S_NONE : S_PLUGIN;
+        Screen to = i == 2 ? s_media : i < 6 ? kNav[i].to : night ? S_NONE : S_PLUGINS;
         bool on = i == active && !anim;
-        Action a = night ? A_NIGHT : i >= 6 ? (i == active ? A_NONE : A_PLUGNAV)
-                   : i == active && s_histLen == 0 && s_screen == to ? A_NONE : A_NAV;
-        bool d = Zone(cx - sp / 2, 416, sp, 64, a, i >= 6 && !night ? i - 6 : to);
+        Action a = night ? A_NIGHT : i == active && s_histLen == 0 && s_screen == to ? A_NONE : A_NAV;
+        bool d = Zone(cx - sp / 2, 416, sp, 64, a, to);
         if (i == animIc && !d)
             continue;
         int w = on ? NavPillW(dc, i) : 64, x = NavPillX(cx, w);
