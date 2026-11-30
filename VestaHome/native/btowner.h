@@ -40,3 +40,7 @@ struct BtOwnerIn {
 };
 
 int BtOwnerStep(const BtOwnerIn& in);   // BTA_*
+// A pairing request accepted (HU 2026-11-30: the OBD adapter asks one on each connect, and giving Bluetooth to the
+// phone then cut the adapter off - five times in one drive): the adapter's own (the same address, the case and the
+// separators aside) keeps it the adapter's, any other device's is a phone's.
+int BtOwnerForPair(const char* asked, const char* obdAddr);   // BTO_*
