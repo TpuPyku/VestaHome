@@ -4,12 +4,12 @@
 // in UTF-16) and declares widgets and screens; VestaHome draws them in its own style and sends the taps back.
 // VestaHome stays free: whatever an add-on does lives in its own program (the user's decision, 2026-10-26).
 // Done: hello / bye, widgets (through the user widgets' list; pictures in shared memory), described screens and
-// screens of the add-on's own window, up to two buttons in the bottom bar, the data subscriptions (gps, car, media,
+// screens of the add-on's own window, the add-ons page (its button in the bottom bar, plugpage.h), the data subscriptions (gps, car, media,
 // night), notify, open, media; "Settings -> General -> Add-ons". Not yet: volume (no way to it but the knob).
 
 // (the protocol's send and fields: VestaCore vhap.h)
 #include "plugvol.h"   // the volumes add-ons start from
-enum { kPlugMax = 4, kPlugScreens = 4, kPlugItems = 16, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 16, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[64], value[48], options[64], link[24]; bool secret; };
 struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; HWND win; int n; PlugItem it[kPlugItems]; };
@@ -373,53 +373,55 @@ static void PlugOpen(Plugin& p, int s, bool push = true)
     Redraw();
 }
 
-// The bottom bar's add-on buttons: the screens with nav=1 of the connected add-ons, the first two.
-static bool PlugNavAt(int k, int* pi, int* si)
-{
-    for (int i = 0; i < s_plugN; i++)
-        for (int s = 0; s_plug[i].hwnd && !s_plug[i].off && s < s_plug[i].ns; s++)
-            if (s_plug[i].sc[s].nav && k-- == 0) {
-                *pi = i;
-                *si = s;
-                return true;
-            }
-    return false;
-}
-
+// The bottom bar's "Дополнения" (plugpage.h): with at least one add-on, found or connected; it opens the page.
 static int PlugNavCount()
 {
-    int n = 0, p, s;
-    while (n < 2 && PlugNavAt(n, &p, &s))
-        n++;
-    return n;
+    return s_plugN > 0 ? 1 : 0;
 }
 
-static Icon PlugNavIcon(int k)
+static Icon PlugNavIcon(int)
 {
-    int p, s;
-    return PlugNavAt(k, &p, &s) ? PlugIcon(s_plug[p].sc[s].icon) : IC_APPS;
+    return IC_PLUGIN;
 }
 
-static const wchar_t* PlugNavLabel(int k)
+static const wchar_t* PlugNavLabel(int)
 {
-    int p, s;
-    return PlugNavAt(k, &p, &s) ? (s_plug[p].sc[s].title[0] ? s_plug[p].sc[s].title : s_plug[p].name) : L"";
+    return L"Дополнения";
 }
 
-static int PlugNavSection()   // the add-on screen shown: its button's section (6 / 7), or -1
+// An add-on's tile on the page: the screen it opens (plugpage.h), or kPlugTileSettings
+static int PlugTileOf(const Plugin& p)
 {
-    int p, s;
-    for (int k = 0; k < PlugNavCount(); k++)
-        if (PlugNavAt(k, &p, &s) && p == s_plugCur && s == s_plugScr)
-            return 6 + k;
-    return -1;
+    bool nav[kPlugScreens];
+    for (int s = 0; s < p.ns; s++)
+        nav[s] = p.sc[s].nav;
+    return PlugTileScreen(p.hwnd != NULL, p.off, p.ns, nav);
 }
 
-static void PlugNavTap(int k)
+// The add-ons page: the tiles as the programs', 4 x 2 (kPlugMax); the icon of the screen the tap opens (none yet - a
+// puzzle piece); switched off or not connected - dim, its tap opens "Settings -> Add-ons" (its switch there).
+static void DrawPlugins(HDC dc)
 {
-    int p, s;
-    if (PlugNavAt(k, &p, &s))
-        PlugOpen(s_plug[p], s, false);   // (a main screen: no history, as the other sections)
+    Frame(dc, L"Дополнения", A_BACK);
+    for (int i = 0; i < s_plugN; i++) {
+        const Plugin& p = s_plug[i];
+        int x = 16 + (i % 4) * 194, y = kAppY + (i / 4) * kAppStep, t = PlugTileOf(p);
+        bool live = t != kPlugTileSettings, d = Zone(x, y, 184, kAppH, A_PLUGTILE, i);
+        AppTile(dc, x, y, d, false);
+        Ico(dc, p.ns ? PlugIcon(p.sc[live ? t : 0].icon) : IC_PLUGIN, x + 60, y + 16, 64, d ? kInk : live ? kText : kDim);
+        T(dc, x + 92, y + 110, p.name, 15, d ? kInk : live ? kMuted : kDim, d ? 700 : 600, AL_MID, 168);
+    }
+}
+
+static void PlugTileTap(int i)
+{
+    if (i < 0 || i >= s_plugN)
+        return;
+    int t = PlugTileOf(s_plug[i]);
+    if (t == kPlugTileSettings)
+        Go(S_SET_PLUGINS, true);
+    else
+        PlugOpen(s_plug[i], t);
 }
 
 // An add-on's own sound (Android Auto, "sound"): the MCU's source watched; another source taken (MODE) - the add-on
@@ -1051,7 +1053,8 @@ static void PlugSwitch(int i)   // "Add-ons": on / off (the file "disabled" in i
     VLog(L"дополнение: %s %s", p.id, p.off ? L"выключено" : L"включено");
 }
 
-// Settings -> General -> Add-ons: each one found or connected, its state; on / off, "Открыть" its first screen.
+// Settings -> General -> Add-ons: each one found or connected, its state; on / off (they open from the add-ons page,
+// the user 2026-11-30). More than six (kPlugMax 8): the rows scroll, the switch left of the arrows.
 static void ScrSetPlugins(HDC dc)
 {
     Settings(dc, S_SET_PLUGINS);
@@ -1059,21 +1062,23 @@ static void ScrSetPlugins(HDC dc)
         EmptyList(dc, 264, 100, 500, L"Дополнений нет", L"программы дополнений — в VHContent\\VHPlugins на \\ResidentFlash или \\SDMMC");
         return;
     }
-    for (int i = 0; i < s_plugN && i < 6; i++) {
+    bool scroll = s_plugN > 6;
+    int y0 = scroll ? SetScrollBegin(dc, s_plugN) : 64, h = scroll ? kSetHS : kSetH, sx = scroll ? 48 : 0;
+    for (int i = 0; i < s_plugN; i++) {
         Plugin& p = s_plug[i];
-        int y = 64 + i * 56;
+        int y = y0 + i * h, cy = y + (scroll ? kSetPad : 0);
         wchar_t sub[96];
         _snwprintf(sub, 96, L"%s%s%s", p.ver[0] ? p.ver : L"", p.ver[0] ? L" · " : L"",
                    p.hwnd ? L"подключено" : p.off ? L"выключено" : L"не подключено");
-        SetRow(dc, y, p.name, sub, i == s_plugN - 1);
-        if (p.hwnd && p.ns)
-            Button(dc, 556, y + 8, 116, 40, L"Открыть", B_N, IC_NONE, 14, 0, A_PLUGOPEN, i);
+        SetRow(dc, y, p.name, sub, i == s_plugN - 1, A_NONE, 0, h);
         if (p.dir[0]) {   // the switch (s_on is for the fixed ones: drawn here)
-            bool on = !p.off != Zone(678, y + 2, 92, 52, A_PLUGON, i);
-            R(dc, 688, y + 10, 72, 36, 18, on ? kOrange : kPanel2);
-            Disc(dc, on ? 742 : 706, y + 28, on ? 14 : 13, on ? kInk : kDim);
+            bool on = !p.off != Zone(678 - sx, cy + 2, 92, 52, A_PLUGON, i);
+            R(dc, 688 - sx, cy + 10, 72, 36, 18, on ? kOrange : kPanel2);
+            Disc(dc, (on ? 742 : 706) - sx, cy + 28, on ? 14 : 13, on ? kInk : kDim);
         }
     }
+    if (scroll)
+        SetScrollEnd(dc);
 }
 
 // An add-on's described screen: its items from the top, 56 px each, kPlugRows a page; the taps go back as events.

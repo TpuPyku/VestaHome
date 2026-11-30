@@ -566,7 +566,7 @@ static void DoActionOn(const Btn& b)
         break;
     }
     case A_PLUGEV:   PlugEvent(b.arg); break;
-    case A_PLUGNAV:  PlugNavTap(b.arg); break;
+    case A_PLUGTILE: PlugTileTap(b.arg); break;
     case A_CAMOVERSTEP: {   // the speeding threshold: 0..99 km/h over the camera's limit
         int n = s_cfg.camOverBy + b.arg;
         s_cfg.camOverBy = n < 0 ? 0 : n > 99 ? 99 : n;

@@ -1193,6 +1193,26 @@ static void AppIcon(HDC dc, const App& a, int x, int y, int size, bool d)
 // 184 x 130, 4 x 2 per page, the last one "Add" as a dashed empty slot; in edit mode the tiles are framed orange and
 // open the editor. Page dots under the tiles.
 enum { kAppY = 112, kAppH = 130, kAppStep = 138 };
+
+// A program's (or an add-on's) tile, 184 x kAppH: orange pressed, else the panel with an orange facet in the top right
+// corner, following the rounded corner (radius 14); outlined - the edit mode.
+static void AppTile(HDC dc, int x, int y, bool d, bool outline)
+{
+    R(dc, x, y, 184, kAppH, 18, d ? kOrange : kPanel, d || !outline ? CLR_INVALID : kOrange);
+    if (d)
+        return;
+    POINT f[12];
+    int n = 0;
+    f[n].x = x + 184 - 38; f[n].y = y + 1; n++;
+    for (int j = 0; j <= 8; j++, n++) {
+        double an = (-90 + j * 90 / 8.0) * 3.14159265 / 180;
+        f[n].x = x + 184 - 14 + (int)(13 * cos(an) + 0.5);
+        f[n].y = y + 14 + (int)(13 * sin(an) + 0.5);
+    }
+    f[n].x = x + 184 - 1; f[n].y = y + 38; n++;
+    Poly(dc, f, n, kFacet);
+}
+
 static void DrawApps(HDC dc)
 {
     Frame(dc, s_editMode ? L"Приложения · Изменение" : L"Приложения", A_BACK);
@@ -1214,19 +1234,7 @@ static void DrawApps(HDC dc)
         }
         const App& a = s_apps[i];
         bool d = Zone(x, y, 184, kAppH, A_RUN, i);
-        R(dc, x, y, 184, kAppH, 18, d ? kOrange : kPanel, d || !s_editMode ? CLR_INVALID : kOrange);   // editing: outlined
-        if (!d) {   // orange facet in the top right corner, following the rounded corner (radius 14)
-            POINT f[12];
-            int n = 0;
-            f[n].x = x + 184 - 38; f[n].y = y + 1; n++;
-            for (int j = 0; j <= 8; j++, n++) {
-                double an = (-90 + j * 90 / 8.0) * 3.14159265 / 180;
-                f[n].x = x + 184 - 14 + (int)(13 * cos(an) + 0.5);
-                f[n].y = y + 14 + (int)(13 * sin(an) + 0.5);
-            }
-            f[n].x = x + 184 - 1; f[n].y = y + 38; n++;
-            Poly(dc, f, n, kFacet);
-        }
+        AppTile(dc, x, y, d, s_editMode);
         AppIcon(dc, a, x + 60, y + 16, 64, d);
         T(dc, x + 92, y + 110, a.exists ? a.name : L"нет файла", 15, d ? kInk : a.exists ? kMuted : kDim,
           d ? 700 : 600, AL_MID, 168);
