@@ -155,7 +155,7 @@ static const wchar_t* kIconKey[IC_COUNT] = { NULL, L"map", L"nav", L"radio", L"m
     L"gallery", L"full", L"unfull", L"netradio", L"btmusic", L"return", L"eye_off", L"signal",
     NULL, NULL,   // (IC_AAUTO, IC_SERVICE: the built-in drawing alone)
     L"assistant", L"mic",   // the phone's assistant (2026-11-27: Lucide bot-message-square, mic-audio-lines)
-    NULL };   // (IC_PLUGIN, the add-ons page: the built-in drawing alone)
+    L"puzzle" };   // the add-ons page (2026-12-01: Lucide puzzle; Blue Mist - Tabler's filled one)
 typedef char kIconKeyCount[sizeof(kIconKey) / sizeof(kIconKey[0]) == IC_COUNT ? 1 : -1];
 
 // A_NAV opens a main screen from the bottom bar (no history), A_SCREEN opens a screen over the current one,

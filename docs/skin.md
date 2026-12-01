@@ -45,7 +45,7 @@ accent = 2E7DD7
 | `muted` | второстепенный текст | `AAB0B8` |
 | `dim` | неактивный текст | `6C727C` |
 | `accent` | нажатая кнопка, выбранное, заголовки, полоса нижней панели | `FF6B1A` |
-| `facet` | уголок плитки в «Приложениях» | `C24A0B` |
+| `facet` | нажатые круглые кнопки (плеер, звонок; уголка у плиток с 1.3.261201 нет) | `C24A0B` |
 | `off` | недоступное | `3D424A` |
 | `ok` | «принять звонок» | `2FBF71` |
 | `stop` | «сбросить», пропущенный звонок | `E8483B` |
@@ -112,7 +112,7 @@ accent = 2E7DD7
 Проще всего — **положить файл с тем же именем, что во встроенном оформлении**: свой `radio.png` в `VHContent\Skin\`
 заменит встроенный без строки в `user_skin.ini`. Или строкой: `radio = my_radio.png`.
 
-Основные имена значков (полный список — раздел `[images]` в `Skin\skin.ini` программы): `home`, `radio`, `music`, `phone`, `apps`, `settings`, `map`,
+Основные имена значков (полный список — раздел `[images]` в `Skin\skin.ini` программы): `home`, `radio`, `music`, `phone`, `apps`, `puzzle` (страница «Дополнения»), `settings`, `map`,
 `nav`, `night`, `day`, `prev`, `next`, `play`, `pause`, `rew`, `fwd`, `exit`, `folder`, `shift`, `backspace`,
 `aux_ico`, `photo`, `video`, `info`, `bt`, `usb`, `list`, `vol`, `search`, `shuffle`, `repeat`, `call`, `hangup`,
 `wifi`, `star`, `star_f`, `user`, `users`, `clock`, `keypad`, `mic_off`, `handover`, `rot_l`, `rot_r`, `warn`.
@@ -164,7 +164,7 @@ text    = F2F5F9   ; основной текст и значки
 muted   = 9FAEC0   ; второстепенный текст
 dim     = 67768B   ; неактивный текст
 accent  = 1FC8D8   ; акцент
-facet   = 0F8C9C   ; уголок плитки
+facet   = 0F8C9C   ; нажатые круглые кнопки
 off     = 3C4656   ; недоступное
 margin  = 0A0E14   ; поля вокруг фото
 

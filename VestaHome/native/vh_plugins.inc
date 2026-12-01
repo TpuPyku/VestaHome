@@ -9,10 +9,10 @@
 
 // (the protocol's send and fields: VestaCore vhap.h)
 #include "plugvol.h"   // the volumes add-ons start from
-enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 16, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 24, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[64], value[48], options[64], link[24]; bool secret; };
-struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; HWND win; int n; PlugItem it[kPlugItems]; };
+struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols; HWND win; int n; PlugItem it[kPlugItems]; };
 struct PlugWidget { wchar_t id[24], title[40], icon[16], screen[24], value[24], unit[24], text[2][96]; int state;
                     bool wide, big, image, shown;
                     HANDLE map; BYTE* view; int iw, ih; };   // the picture (4.1): its shared memory and size
@@ -830,6 +830,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
             s->nav = v[0] == L'1';
         if (VhapField(cmd, L"own", v, 8))
             s->own = v[0] == L'1';
+        if (VhapField(cmd, L"cols", v, 8))   // (2: the values in two columns - VestaTrip, the user 2026-12-01)
+            s->cols = v[0] == L'2' ? 2 : 1;
         if (s->nav)
             Redraw();   // a new button in the bottom bar
     } else if (!wcscmp(verb, L"window")) {   // the own window of a screen (own=1)
@@ -1081,7 +1083,18 @@ static void ScrSetPlugins(HDC dc)
         SetScrollEnd(dc);
 }
 
-// An add-on's described screen: its items from the top, 56 px each, kPlugRows a page; the taps go back as events.
+// One item of a two-column screen (cols=2): its label left, its value right in a half of the card (the values only:
+// a page of 2 x kPlugRows figures - the user 2026-12-01, VestaTrip)
+static void PlugCell(HDC dc, const PlugItem& it, int x, int y, bool last)
+{
+    T(dc, x + 16, y + 35, it.label, 17, kMuted, 400, AL_START, 196);
+    T(dc, x + 368, y + 35, it.value, 19, kText, 700, AL_END, 156);
+    if (!last)
+        Sep(dc, x + 8, y + 55, 360);
+}
+
+// An add-on's described screen: its items from the top, 56 px each, kPlugRows a page (cols=2: twice as many, two
+// columns of values); the taps go back as events.
 // arg of A_PLUGEV: item * 64 + what (0 tap, 1 toggle, 2 step -1, 3 step +1, 8 + n the n-th option).
 static void ScrPlugin(HDC dc)
 {
@@ -1094,14 +1107,18 @@ static void ScrPlugin(HDC dc)
     PlugScreen& sc = p.sc[s_plugScr];
     Frame(dc, sc.title[0] ? sc.title : p.name);
     Panel(dc, 16, 64, 768, 344);
-    int pages = sc.n ? (sc.n + kPlugRows - 1) / kPlugRows : 1;
+    int per = kPlugRows * (sc.cols == 2 ? 2 : 1), pages = sc.n ? (sc.n + per - 1) / per : 1;
     if (s_plugPage >= pages)
         s_plugPage = pages - 1;
-    for (int r = 0; r < kPlugRows; r++) {
-        int i = s_plugPage * kPlugRows + r, y = 68 + r * 56;
+    for (int r = 0; r < per; r++) {
+        int i = s_plugPage * per + r, y = 68 + r % kPlugRows * 56;
         if (i >= sc.n)
             break;
         PlugItem& it = sc.it[i];
+        if (sc.cols == 2) {   // (the first column down, then the second)
+            PlugCell(dc, it, 16 + r / kPlugRows * 384, y, r % kPlugRows == kPlugRows - 1 || i == sc.n - 1);
+            continue;
+        }
         bool last = r == kPlugRows - 1 || i == sc.n - 1;
         const wchar_t* sub = it.sub[0] ? it.sub : NULL;
         if (!wcscmp(it.type, L"button")) {
