@@ -1589,11 +1589,21 @@ void WifiStop()
     s_thread = s_switch = NULL;
 }
 
+bool WifiHung()
+{
+    return s_thread && WifiHungNow(s_step != NULL, s_stepTick, GetTickCount());
+}
+
 void WifiWatch()
 {
     const wchar_t* step = s_step;
     DWORD since = s_stepTick, now = GetTickCount();
     LONG no = s_stepNo;
+    static bool s_hungLogged;
+    bool hung = WifiHung();
+    if (hung && !s_hungLogged)
+        Log(L"wifi: служба Wi-Fi (WZC) зависла в %s - поможет только перезагрузка ГУ", step ? step : L"?");
+    s_hungLogged = hung;
     if (!s_thread || !StallDue(step != NULL, since, now, (unsigned)no, (unsigned)s_stallLogged))
         return;
     s_stallLogged = no;
@@ -1691,6 +1701,8 @@ void WifiGet(WifiInfo* out)
     wcscpy(out->apSsid, s_apSsidW);
     wcscpy(out->apPass, s_apPassW);
     LeaveCriticalSection(&s_cs);
+    if (WifiHung())   // (the research 2026-12-01: nothing but a reboot helps then)
+        wcscpy(out->msg, L"Wi-Fi завис - нужна перезагрузка ГУ");
 }
 
 void WifiScan()

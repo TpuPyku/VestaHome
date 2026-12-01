@@ -1317,6 +1317,30 @@ static bool NetOther()   // another internet: Wi-Fi with its address (not a 169.
     return (w.state == WIFI_CONNECTED && IpUsable(w.ip)) || m.online;
 }
 
+// The Wi-Fi first (wifiboot.h PanMayStart; the research 2026-12-01: a BT modem's connect with no answer hung WZC until
+// a reboot - 9 of 9 stalls; at the boot the modem came at ~27 s, before the Wi-Fi's first join): the modem waits while
+// the Wi-Fi joins and 90 s after a saved network came in sight; the Wi-Fi off or hung - it goes
+static bool PanWifiFirst(DWORD now)
+{
+    static DWORD s_savedSince;
+    static bool s_held;
+    WifiInfo w;
+    WifiGet(&w);
+    bool saved = false;
+    for (int i = 0; i < w.count && i < kWifiNets && !saved; i++)
+        saved = w.nets[i].known;
+    if (!saved)
+        s_savedSince = 0;
+    else if (!s_savedSince)
+        s_savedSince = now | 1;
+    bool may = PanMayStart(s_cfg.wifiOn && w.state != WIFI_OFF, WifiHung(), w.state == WIFI_CONNECTING, saved,
+                           saved ? now - s_savedSince : 0);
+    if (may == s_held)   // (the change logged, not each second)
+        VLog(may ? L"BT-модем: Wi-Fi не подключился - можно" : L"BT-модем: жду Wi-Fi (сохранённая сеть рядом или подключение)");
+    s_held = !may;
+    return may;
+}
+
 static void PanAuto(const BtState& bt)   // every second while a phone is connected
 {
     DWORD now = GetTickCount();
@@ -1339,7 +1363,7 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
     // still coming up went unanswered 20 s, then two refusals and no more tries)
     if (!s_cfg.netAuto || s_panHeld || s_panMiss >= 2 || s_cfg.btOwner == BTO_OBD || bt.pan == BT_PAN_CONNECTING ||
         bt.av < 1 || bt.call[0] != BT_CALL_NONE ||
-        now - s_panPhone < 10000 || (LONG)(now - s_panNext) < 0 || NetOther())
+        now - s_panPhone < 10000 || (LONG)(now - s_panNext) < 0 || NetOther() || !PanWifiFirst(now))
         return;
     s_panNext = now + s_panWait;
     s_panWait = s_panWait < 150000 ? s_panWait * 2 : 300000;
