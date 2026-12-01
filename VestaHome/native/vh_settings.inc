@@ -270,11 +270,12 @@ static void ScrSetTheme(HDC dc)
         T(dc, x + 61, y + 90, kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700, AL_MID, 116);
     }
     const wchar_t* fn = wcsrchr(s_cfg.saverFile, L'\\');
-    SetRow(dc, 344, L"Фон заставки", NULL, true, A_NONE, 0, 56);
-    if (s_cfg.saverBg == 1)   // the picture's name, cut before the buttons
-        T(dc, 264, 386, fn ? fn + 1 : s_cfg.saverFile, 13, kMuted, 400, AL_START, 104);
-    else if (s_cfg.saverBg == 2)
-        T(dc, 264, 386, L"подсветка гаснет", 13, kMuted, 400, AL_START, 104);
+    // the label up, the picture's name (or the black's note) under it, both cut before the buttons (a tester
+    // 2026-12-01: the name was drawn over the label - the row's label sits in its middle when it has no second line)
+    const wchar_t* sub = s_cfg.saverBg == 1 ? (fn ? fn + 1 : s_cfg.saverFile) : s_cfg.saverBg == 2 ? L"подсветка гаснет" : NULL;
+    T(dc, 266, sub ? 370 : 379, L"Фон заставки", 16, kText, 400, AL_START, 104);
+    if (sub)
+        T(dc, 266, 389, sub, 13, kMuted, 400, AL_START, 104);
     // the mosaic, a picture of one's own (a tap: the files, the example - the headlights - in Skin), or black with
     // the backlight off (the user 2026-12-01)
     Button(dc, 376, 352, 110, 40, L"Мозаика", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 0);

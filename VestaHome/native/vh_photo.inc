@@ -849,7 +849,24 @@ static void DoActionOn(const Btn& b)
         }
         break;
     }
+    case A_BTDISC:
+        BtPhoneOff();
+        break;
+    case A_BTPAIRCONN: {   // the paired list: this phone - let go if it is the one connected, else connected
+        BtState bt;
+        if (!BtGet(&bt, NULL) || b.arg < 0 || b.arg >= bt.paired || b.arg >= BT_PAIRED)
+            break;
+        if (!strcmp(bt.pairedAddr[b.arg], bt.devAddr) && bt.hf >= 1)
+            BtPhoneOff();
+        else
+            BtPhoneTo(bt.pairedAddr[b.arg]);
+        break;
+    }
     case A_BTCONNECT:
+        if (s_btOnAgain) {   // (let go by its button a moment ago: the stack's connects back first)
+            BtCmdText(BT_CMD_PHONE, L"1");
+            s_btOnAgain = 0;
+        }
         BtOwnerSet(BTO_PHONE);
         wcscpy(s_status, L"подключаю телефон…");
         if (s_btoLetGo) {   // we let it go for the adapter: BtOwnerTick connects it once the adapter's link is closed
@@ -1265,6 +1282,20 @@ static void SaverWake()   // a touch or a key while dark: the light at once (the
     s_saverDark = false;
     Backlight(true);
     VLog(L"заставка: подсветка включена (касание)");
+}
+
+// The shell's start: the navigation's voice off and its source not in (SendRadioNaviVoiceGuidance 0,
+// SendRadioIsNaviSourceCouldIn 0) - once a start (2026-12-01: sent only when the tuner was silent; the likely
+// hissing boot had it not - the research's second guess, the mix channel not under the volume left open)
+static void NaviVoiceOffOnce()
+{
+    static bool s_done;
+    if (s_done)
+        return;
+    s_done = true;
+    McuSend3("SPApi_SendRadioNaviVoiceGuidance", 0, 0, 0);
+    McuSend3("SPApi_SendRadioIsNaviSourceCouldIn", 0, 0, 0);
+    VLog(L"звук: голос навигации выключен (как оболочка при запуске)");
 }
 
 // Play / pause of the source playing (an add-on's "media cmd=toggle"): our player, the internet radio, the phone.
