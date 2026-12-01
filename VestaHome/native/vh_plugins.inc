@@ -9,7 +9,7 @@
 
 // (the protocol's send and fields: VestaCore vhap.h)
 #include "plugvol.h"   // the volumes add-ons start from
-enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 24, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[64], value[48], options[64], link[24]; bool secret; };
 struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols; HWND win; int n; PlugItem it[kPlugItems]; };
@@ -1085,10 +1085,13 @@ static void ScrSetPlugins(HDC dc)
 
 // One item of a two-column screen (cols=2): its label left, its value right in a half of the card (the values only:
 // a page of 2 x kPlugRows figures - the user 2026-12-01, VestaTrip)
-static void PlugCell(HDC dc, const PlugItem& it, int x, int y, bool last)
+static void PlugCell(HDC dc, const PlugItem& it, int i, int x, int y, bool last)
 {
-    T(dc, x + 16, y + 35, it.label, 17, kMuted, 400, AL_START, 196);
-    T(dc, x + 368, y + 35, it.value, 19, kText, 700, AL_END, 156);
+    bool d = !wcscmp(it.type, L"row") && Zone(x, y + 2, 376, 52, A_PLUGEV, i * 64);   // (a row: its link, a tap)
+    if (d)
+        R(dc, x + 4, y + 2, 368, 52, 10, kOrange);
+    T(dc, x + 16, y + 35, it.label, 17, d ? kInk : kMuted, 400, AL_START, 196);
+    T(dc, x + 368, y + 35, it.value, 19, d ? kInk : kText, 700, AL_END, 156);
     if (!last)
         Sep(dc, x + 8, y + 55, 360);
 }
@@ -1116,7 +1119,7 @@ static void ScrPlugin(HDC dc)
             break;
         PlugItem& it = sc.it[i];
         if (sc.cols == 2) {   // (the first column down, then the second)
-            PlugCell(dc, it, 16 + r / kPlugRows * 384, y, r % kPlugRows == kPlugRows - 1 || i == sc.n - 1);
+            PlugCell(dc, it, i, 16 + r / kPlugRows * 384, y, r % kPlugRows == kPlugRows - 1 || i == sc.n - 1);
             continue;
         }
         bool last = r == kPlugRows - 1 || i == sc.n - 1;
