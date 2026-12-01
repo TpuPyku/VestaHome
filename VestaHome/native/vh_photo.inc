@@ -501,7 +501,7 @@ static void DoActionOn(const Btn& b)
             Go(S_SAVER_PICK, true);
             break;
         }
-        s_cfg.saverBg = 0;
+        s_cfg.saverBg = b.arg == 2 ? 2 : 0;   // (2: black, the backlight off)
         ApplyAccent();
         SaverFree();
         SaveCfg();
@@ -1230,6 +1230,43 @@ static void Backlight(bool on)   // the stock shell's SV_BacklightOn / Off(0) (d
 #endif
 }
 
+// The saver "black" (saverdark.h): the backlight off a moment after it came; on again when it goes, at a touch or a key,
+// for the rear camera or a call. Asked often (the camera's timer).
+static bool  s_saverDark;
+static DWORD s_saverSince;   // the saver shown since (0: not shown)
+
+static bool SaverBlack()
+{
+    return s_cfg.saverBg == 2;
+}
+
+static void SaverDarkTick()
+{
+    DWORD now = GetTickCount();
+    bool shown = s_screen == S_SAVER;
+    if (!shown)
+        s_saverSince = 0;
+    else if (!s_saverSince)
+        s_saverSince = now | 1;
+    BtState bt;
+    bool call = BtGet(&bt, NULL) && bt.call[0] != BT_CALL_NONE;
+    bool want = SaverDarkWanted(shown, SaverBlack(), RvcShown(), call, shown ? now - s_saverSince : 0);
+    if (want == s_saverDark)
+        return;
+    s_saverDark = want;
+    Backlight(!want);
+    VLog(L"заставка: подсветка %s", want ? L"выключена" : L"включена");
+}
+
+static void SaverWake()   // a touch or a key while dark: the light at once (the saver closes by its own tap / key)
+{
+    if (!s_saverDark)
+        return;
+    s_saverDark = false;
+    Backlight(true);
+    VLog(L"заставка: подсветка включена (касание)");
+}
+
 // Play / pause of the source playing (an add-on's "media cmd=toggle"): our player, the internet radio, the phone.
 static void MediaToggle()
 {
@@ -1265,6 +1302,12 @@ static void HwKey(int key, int st, int kind)
         return;
     VLog(L"кнопка 0x%02X %s %s", key, st ? L"отпущена" : L"нажата", kind == 2 ? L"долго" : kind == 3 ? L"повтор" : L"");
     s_lastTouch = GetTickCount();   // (a key is use too: the saver counts from it)
+    if (s_saverDark && st == 0) {   // the saver "black": a key lights it and closes it, nothing more
+        SaverWake();
+        if (s_screen == S_SAVER)
+            Back();
+        return;
+    }
     BtState call;
     bool calling = BtGet(&call, NULL) && CallKeysOurs(call.call[0]);   // (a call: the buttons ours, HU 17.11)
     if (!calling && PlugKey(key, st, kind))   // the add-on in front took it (OSMapsCE: the zoom on a long up / down)
