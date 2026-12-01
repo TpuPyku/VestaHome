@@ -1603,6 +1603,10 @@ static void ScrSetBt(HDC dc)
             wcscpy(s, bt.ready ? L"нет" : L"Bluetooth оболочки ещё не запущен");
         }
         SetRowS(dc, y += kSetHS, L"Телефон", s);
+        bool phoneOn = bt.hf >= 1 || bt.av >= 1;   // (the user 2026-12-01: let it go, to connect another paired one)
+        if (phoneOn || BtLastAddr()[0])
+            Button(dc, 512, y + 8 + kSetPad, 200, 40, phoneOn ? L"Отключить" : L"Подключить", B_N, IC_NONE, 15, 0,
+                   phoneOn ? A_BTDISC : A_BTCONNECT);
         const wchar_t* av = bt.av == 2 ? L"играет" : bt.av == 1 ? L"подключена" : bt.av == 0 ? L"нет" : L"—";
         const wchar_t* hf = bt.hf == 2 ? L"подключены" : bt.hf == 0 ? L"нет" : L"—";
         wchar_t bs[40] = L"", ss[40] = L"";
@@ -1690,8 +1694,10 @@ static void ScrBtPaired(HDC dc)
         _snwprintf(sub, 64, L"%S%s", bt.pairedAddr[i], on ? L" · подключён" : L"");
         sub[63] = 0;
         RSel(dc, 256, y, 456, kRowH, 10, on, false, kPanel2);
-        T(dc, 272, y + 23, nm[0] ? nm : L"без имени", 18, on ? kOrange : kText, 700, AL_START, 296);
-        T(dc, 272, y + 44, sub, 14, on ? kOrange : kMuted, 400, AL_START, 296);
+        T(dc, 272, y + 23, nm[0] ? nm : L"без имени", 18, on ? kOrange : kText, 700, AL_START, 186);
+        T(dc, 272, y + 44, sub, 14, on ? kOrange : kMuted, 400, AL_START, 186);
+        // this phone connected now / let go (the user 2026-12-01: another paired phone at once)
+        Button(dc, 466, y + 9, 112, 34, on ? L"Отключить" : L"Подключить", B_N, IC_NONE, 13, 0, A_BTPAIRCONN, i);
         Button(dc, 584, y + 9, 112, 34, s_pairedAsk == i ? L"Точно?" : L"Удалить", s_pairedAsk == i ? B_SEL : B_N,
                IC_NONE, 13, 0, A_BTUNPAIR, i);
     }

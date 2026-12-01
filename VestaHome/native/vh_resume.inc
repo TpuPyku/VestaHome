@@ -226,7 +226,9 @@ static void CoexTick()
         VLog(ch ? L"bt: Bluetooth обходит канал Wi-Fi %d" : L"bt: Bluetooth на всех каналах (Wi-Fi без связи)", ch);
         BtCmdText(BT_CMD_AFH, t);
     }
-    if (act & CX_KICK) {
+    if ((act & CX_KICK) && WifiHung()) {   // (a hung WZC: a restart only adds its 30 s off - the research 2026-12-01)
+        VLog(L"wifi: Bluetooth выключен 10 с, Wi-Fi без связи, но служба Wi-Fi зависла - не перезапускаю");
+    } else if (act & CX_KICK) {
         VLog(L"wifi: Bluetooth выключен 10 с, а Wi-Fi без связи - перезапускаю");
         WifiEnable(false);
         WifiEnable(true);
@@ -235,8 +237,40 @@ static void CoexTick()
         VLog(L"wifi: Bluetooth выключен 10 с, Wi-Fi не трогаю (состояние %d)", w.state);
 }
 
+static DWORD s_btOnAgain;   // the phone let go by its button: the stack's own connects back on then (BtPhoneOff)
+
+// The phone let go by the user's button (Settings -> Bluetooth, the paired list; the user 2026-12-01): its music,
+// calls and internet off (the proxy's BT_CMD_PHONE "0" - the stack's own connects off, so it does not come right
+// back); those connects on again 5 s later (BtOwnerTick), or they would stay off at the next power-on
+static void BtPhoneOff()
+{
+    BtCmdText(BT_CMD_PHONE, L"0");
+    s_btOnAgain = GetTickCount() | 1;
+    wcscpy(s_status, L"телефон отключён");
+    VLog(L"телефон: отключён кнопкой");
+}
+
+static void BtPhoneTo(const char* addr)   // a paired phone connected by its button
+{
+    wchar_t t[20];
+    MultiByteToWideChar(CP_ACP, 0, addr, -1, t, 20);
+    t[19] = 0;
+    BtOwnerSet(BTO_PHONE);
+    if (s_btOnAgain) {
+        BtCmdText(BT_CMD_PHONE, L"1");
+        s_btOnAgain = 0;
+    }
+    BtCmdText(BT_CMD_CONNECT, t);
+    wcscpy(s_status, L"подключаю телефон…");
+    VLog(L"телефон: подключить %s (кнопка в сопряжённых)", t);
+}
+
 static void BtOwnerTick()   // once a second, 10 s on from the start
 {
+    if (s_btOnAgain && GetTickCount() - s_btOnAgain >= 5000) {
+        BtCmdText(BT_CMD_PHONE, L"1");
+        s_btOnAgain = 0;
+    }
     BtState bt;
     if (GetTickCount() - s_bootTick < 10000 || !BtGet(&bt, NULL))
         return;

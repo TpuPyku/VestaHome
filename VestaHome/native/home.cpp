@@ -40,6 +40,7 @@
 #include "veq.h"       // VestaCore: the fine equalizer (vh_eq.inc)
 #include "video.h"
 #include "wifi.h"
+#include "wifiboot.h"   // the Wi-Fi's rules: hung, the BT modem after the Wi-Fi
 #include "wifilink.h"   // IpUsable: the address that counts (vh_gps.inc, vh_screens.inc)
 #include "inikey.h"     // Navitel's GPSEpoch (vh_apps.inc)
 #include "obd.h"
@@ -48,6 +49,7 @@
 #include "btowner.h"   // Bluetooth for the phone or the OBD adapter, one at a time
 #include "plugpage.h"  // the add-ons page: what a tile opens
 #include "saverdark.h" // the saver "black": the backlight off
+#include "wxdue.h"     // when the weather is asked again
 #include "coex.h"      // Wi-Fi and Bluetooth side by side (the channel Bluetooth keeps off, Wi-Fi after BT's off)
 #include "stubcan.h"    // the loader on the unit knows the update from «О системе»
 #include "trackend.h"  // a track ended: the next one only while the sound is ours
@@ -175,7 +177,7 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
-              A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE };
+              A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN };
 
 // S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
 // S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome) and S_REBOOT (the knob held) are windows over the previous screen.
@@ -606,6 +608,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             SupportInit();
         }
         LoadCfg();
+        // the sound's settings at the start (the hiss after a reboot, 2026-12-01: the bad boot had to be guessed)
+        VLog(L"звук при запуске: эквалайзер %s (%d %d %d), навигация и кнопки %d, громче с ростом скорости %d, "
+             L"навигатор поверх радио %d, громкость при запуске до %d", s_cfg.eqMode ? L"точный" : L"MCU", s_cfg.eq[0],
+             s_cfg.eq[1], s_cfg.eq[2], s_cfg.keyVol, s_cfg.volAlgo, s_cfg.naviMix, s_cfg.startMax);
         UpdResultLoad();   // the last update's outcome (vh_update.inc)
         ApplyAccent();
         CfgToControls();
@@ -948,16 +954,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 VLog(L"радио: тюнер %s через %lu с", s_tunLive ? L"ответил" : L"не ответил", (now - s_radioAsk) / 1000);
                 s_radioAsk = 0;
             } else if (now - s_asked >= 3000) {
-                static bool s_woken;
-                if (!s_woken) {   // as the shell at its start
-                    s_woken = true;
-                    McuSend3("SPApi_SendRadioNaviVoiceGuidance", 0, 0, 0);
-                    McuSend3("SPApi_SendRadioIsNaviSourceCouldIn", 0, 0, 0);
-                }
+                NaviVoiceOffOnce();   // (as the shell at its start)
                 s_asked = now;
                 McuKey(0x30, false);
             }
         }
+        if (wp == 1 && GetTickCount() - s_bootTick >= 20000)   // (the MCU up: once at each start, whatever plays -
+            NaviVoiceOffOnce();                                     //  2026-12-01, the hiss: the bad boot had it not)
         if (wp == 1) {   // the source: our switches checked; changed elsewhere (MODE, the shell) - ours stop
             static int s_srcSeen = -2;
             int vol, mute, src;
@@ -1091,13 +1094,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             Redraw();
             return 0;
         }
-        {   // the weather: every 30 min, after a failure or without data again in 5 min
-            Weather w;
+        {   // the weather: every 30 min, after a failure or without data again in 5 min - at once when the internet
+            Weather w;   // has just come (wxdue.h; a tester 2026-12-01: the phone's came after the start's try)
             WxGet(&w);
             DWORD now = GetTickCount();
-            if (!s_wxBusy && WeatherWanted() &&
-                ((w.have && w.ok > 0 && now - w.tick > 1800000) || (w.ok <= 0 && now - s_wxTry > 300000)))
+            BtState pbt;
+            bool net = NetOther() || (BtGet(&pbt, NULL) && pbt.pan == BT_PAN_ONLINE);
+            static bool s_netWas;
+            bool came = net && !s_netWas;
+            s_netWas = net;
+            if (came)
+                UserWgNetCame();   // («Пробки» and the others with url=: at once too)
+            if (!s_wxBusy && WeatherWanted() && WxDue(w.have, w.ok > 0, now - w.tick, now - s_wxTry, came)) {
+                if (came && !(w.have && w.ok > 0))
+                    VLog(L"погода: интернет появился - обновляю");
                 WeatherRefresh();
+            }
         }
         CamAutoUpdate();
         NetTick();

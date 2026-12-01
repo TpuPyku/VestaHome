@@ -556,6 +556,17 @@ static DWORD WINAPI UserWgThread(LPVOID)
     return 0;
 }
 
+// The internet has just come (home.cpp's timer; a tester 2026-12-01: «Пробки» stayed old as the weather did - its
+// failed fetch waited its every= after the start): the widgets with url= fetched again at once
+static void UserWgNetCame()
+{
+    EnterCriticalSection(&s_uwCs);
+    for (int i = 0; i < s_uwCount; i++)
+        if (s_uw[i].url[0])
+            s_uw[i].fetchTick = 0;
+    LeaveCriticalSection(&s_uwCs);
+}
+
 static int CmpUserWg(const void* a, const void* b) { return wcscmp(((const UserWg*)a)->key, ((const UserWg*)b)->key); }
 
 // The widgets' folder read (at the start and when a card comes or goes); a widget seen the first time since
