@@ -499,6 +499,8 @@ static void ScrVolume(HDC dc)
 static void SaverWeather(HDC dc, int cx, int y);   // (after the weather's part)
 static Icon SaverNowPlaying(wchar_t* s, int n);    // (after the players' parts)
 
+static bool SaverBlack();   // (vh_photo.inc: the settings)
+
 static void ScrSaver(HDC dc)
 {
     SYSTEMTIME t;
@@ -508,6 +510,10 @@ static void ScrSaver(HDC dc)
     _snwprintf(date, 48, L"%s, %d %s", kDays[t.wDayOfWeek % 7], t.wDay, kMonths[(t.wMonth + 11) % 12]);
     CharUpperBuff(date, 1);
     Zone(0, 0, 800, 480, A_BACK);
+    if (SaverBlack()) {   // black: the backlight goes off (saverdark.h)
+        R(dc, 0, 0, 800, 480, 0, RGB(0, 0, 0));
+        return;
+    }
     SaverBackground(dc);
     // at night the clock, the date, the weather and what plays dimmed (the user 2026-11-26: in full darkness the clock
     // dazzled); the camera's red speed stays bright

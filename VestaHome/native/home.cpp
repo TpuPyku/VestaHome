@@ -47,6 +47,7 @@
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search
 #include "btowner.h"   // Bluetooth for the phone or the OBD adapter, one at a time
 #include "plugpage.h"  // the add-ons page: what a tile opens
+#include "saverdark.h" // the saver "black": the backlight off
 #include "coex.h"      // Wi-Fi and Bluetooth side by side (the channel Bluetooth keeps off, Wi-Fi after BT's off)
 #include "stubcan.h"    // the loader on the unit knows the update from «О системе»
 #include "trackend.h"  // a track ended: the next one only while the sound is ours
@@ -711,6 +712,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == TIMER_RVC) {
             RvcTick(s_cfg.rvcInvert, s_cfg.rvcLines);
+            SaverDarkTick();   // (often: the camera lights the screen at once)
             return 0;
         }
         if (wp == TIMER_NAVANIM) {   // the bottom bar's change of section: its next frame, the last one stops it
@@ -1454,6 +1456,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONDOWN:
         s_lastTouch = GetTickCount();   // (also the finger's press: vtouch)
+        SaverWake();   // (the saver "black": lit at the press, its tap closes it)
         s_downX = (short)LOWORD(lp);
         s_downY = (short)HIWORD(lp);
         s_pressed = HitTest((short)LOWORD(lp), (short)HIWORD(lp));

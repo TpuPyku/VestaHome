@@ -98,7 +98,8 @@ struct Cfg {
     int     keyVol;                    // the navigation's / the keys' volume (SendRadioKeyVolData), -1 not set yet
     int     themeMode, lightMode;      // our colours and maps / the unit's backlight: 0 by the sun, 1 day, 2 night
     int     accent;                    // the accent: kVAccents' index (0 Марс = the skin's own)
-    int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture
+    int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture,
+                                       // 2 black with the backlight off (saverdark.h, the user 2026-12-01)
     wchar_t saverFile[MAX_PATH];       // that picture (inside our folder relative; the example: the headlights)
     int     homeOrder[kWgMax];         // the main screen's widgets (WG_*, then the user's) in their order
     wchar_t homeRaw[400];              // home.widgets as read: keeps the user widgets not found now (no card)
@@ -270,11 +271,15 @@ static void ScrSetTheme(HDC dc)
     }
     const wchar_t* fn = wcsrchr(s_cfg.saverFile, L'\\');
     SetRow(dc, 344, L"Фон заставки", NULL, true, A_NONE, 0, 56);
-    if (s_cfg.saverBg)   // the picture's name, cut before the buttons
-        T(dc, 264, 386, fn ? fn + 1 : s_cfg.saverFile, 13, kMuted, 400, AL_START, 190);
-    // the mosaic, or a picture of one's own (a tap: the files, the example - the headlights - in Skin)
-    Button(dc, 468, 352, 116, 40, L"Мозаика", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 0);
-    Button(dc, 592, 352, 176, 40, L"Своя картинка", s_cfg.saverBg == 1 ? B_SEL : B_N, IC_PHOTO, 15, 20, A_SAVERBG, 1);
+    if (s_cfg.saverBg == 1)   // the picture's name, cut before the buttons
+        T(dc, 264, 386, fn ? fn + 1 : s_cfg.saverFile, 13, kMuted, 400, AL_START, 104);
+    else if (s_cfg.saverBg == 2)
+        T(dc, 264, 386, L"подсветка гаснет", 13, kMuted, 400, AL_START, 104);
+    // the mosaic, a picture of one's own (a tap: the files, the example - the headlights - in Skin), or black with
+    // the backlight off (the user 2026-12-01)
+    Button(dc, 376, 352, 110, 40, L"Мозаика", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 0);
+    Button(dc, 494, 352, 162, 40, L"Своя картинка", s_cfg.saverBg == 1 ? B_SEL : B_N, IC_PHOTO, 15, 20, A_SAVERBG, 1);
+    Button(dc, 664, 352, 104, 40, L"Чёрный", s_cfg.saverBg == 2 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 2);
 }
 
 static void RadioCacheLoad(const wchar_t* k, const wchar_t* v);   // the tuner's last state, the stations' names
@@ -590,7 +595,7 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"screen.saverfile") && v[0]) {
             wcsncpy(s_cfg.saverFile, v, MAX_PATH - 1);
         } else if (!wcscmp(k, L"screen.saverbg")) {
-            s_cfg.saverBg = _wtoi(v) == 1 ? 1 : 0;
+            s_cfg.saverBg = _wtoi(v) == 1 || _wtoi(v) == 2 ? _wtoi(v) : 0;
         } else if (!wcscmp(k, L"screen.accent")) {
             s_cfg.accent = VThemeAccentIndex(_wtoi(v));
         } else if (!wcscmp(k, L"screen.saver")) {
@@ -764,7 +769,8 @@ static void SaveCfg()
         int k = _snwprintf(text + n, 12000 - n, L"# screen.accent: the accent colour, a Lada Vesta paint code (Settings -> "
                            L"General -> Theme; 130 Марс = the skin's)\r\nscreen.accent=%d\r\n"
                            L"# screen.saverbg: the saver's background, 0 the mosaic (the accent's light), 1 its own picture "
-                           L"(screen.saverfile: PNG / JPG / BMP, fitted to the screen)\r\nscreen.saverbg=%d\r\nscreen.saverfile=%s\r\n"
+                           L"(screen.saverfile: PNG / JPG / BMP, fitted to the screen), 2 black with the backlight off\r\n"
+                           L"screen.saverbg=%d\r\nscreen.saverfile=%s\r\n"
                            L"# radio.list / radio.url: the internet radio's list (0 radio.txt, 1 radio_fav.txt, 2 the "
                            L"catalogue, 3 radio_recent.txt) and its station's address\r\nradio.list=%d\r\nradio.url=%s\r\n",
                            kVAccents[s_cfg.accent].code, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
