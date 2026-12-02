@@ -36,6 +36,7 @@ static void DrawScreen(HDC dc, Screen s)
     case S_BT_PAIRED:   ScrBtPaired(dc); break;
     case S_WIFI_SAVED:  ScrWifiSaved(dc); break;
     case S_PLUGIN:      ScrPlugin(dc); break;
+    case S_PLUGTEXT:    ScrPlugText(dc); break;
     case S_SET_PLUGINS: ScrSetPlugins(dc); break;
     case S_PLUGINS:     DrawPlugins(dc); break;
     case S_SET_VIDEO:   ScrSetVideo(dc); break;

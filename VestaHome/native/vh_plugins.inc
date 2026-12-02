@@ -11,8 +11,10 @@
 #include "plugvol.h"   // the volumes add-ons start from
 enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
 
-struct PlugItem { wchar_t id[24], type[12], label[48], sub[64], value[48], options[64], link[24]; bool secret; };
-struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols; HWND win; int n; PlugItem it[kPlugItems]; };
+struct PlugItem { wchar_t id[24], type[12], label[48], sub[128], value[48], options[64], link[24]; bool secret; };
+// (sub: 127 characters - a trouble code's meaning, VestaTrip; cut in its row, whole in the full text's window)
+struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols, page; HWND win; int n;
+                    PlugItem it[kPlugItems]; };   // page: the one it was left on (plugscr.h)
 struct PlugWidget { wchar_t id[24], title[40], icon[16], screen[24], value[24], unit[24], text[2][96]; int state;
                     bool wide, big, image, shown;
                     HANDLE map; BYTE* view; int iw, ih; };   // the picture (4.1): its shared memory and size
@@ -29,7 +31,7 @@ static Plugin s_plug[kPlugMax];
 static VNav   s_nav;             // the route's next manoeuvre, from add-on s_navPlug ("nav")
 static int    s_navPlug = -1;
 static int    s_plugN;
-static int    s_plugCur = -1, s_plugScr = -1, s_plugPage;   // the add-on screen shown (S_PLUGIN)
+static int    s_plugCur = -1, s_plugScr = -1;               // the add-on screen shown (S_PLUGIN)
 static int    s_plugOpenP = -1, s_plugOpenS = -1;           // the one told "screen.open" (for its "screen.close")
 static int    s_plugOwnP = -1, s_plugOwnS = -1;             // an add-on's own window in front (5.2)
 // The add-on screens opened one over another (a row's link): the history keeps S_PLUGIN once, this stack which
@@ -57,8 +59,7 @@ static bool PlugBack()   // "back" on an add-on screen with another under it: th
         return false;
     s_plugStackN--;
     s_plugCur = s_plugStack[s_plugStackN][0];
-    s_plugScr = s_plugStack[s_plugStackN][1];
-    s_plugPage = 0;
+    s_plugScr = s_plugStack[s_plugStackN][1];   // (on the page it was left on)
     s_screenTick = GetTickCount();
     return true;
 }
@@ -320,7 +321,7 @@ static bool PlugWidgetTap(const UserWg& u)   // an add-on's widget tapped: its s
             if (p->wg[k].screen[0] && PlugScreenOf(*p, p->wg[k].screen, &s)) {
                 s_plugCur = (int)(p - s_plug);
                 s_plugScr = s;
-                s_plugPage = 0;
+                p->sc[s].page = 0;
                 Go(S_PLUGIN, true);
             }
             PlugSend(*p, L"widget.tap\tid=%s", p->wg[k].id);
@@ -353,6 +354,7 @@ static void PlugOpen(Plugin& p, int s, bool push = true)
         SetForegroundWindow(sc.win);
         return;
     }
+    sc.page = 0;   // (opened: its first page; come back to - the one it was left on)
     if (push && s_screen == S_PLUGIN) {   // over another add-on screen: remembered here, not in the history
         if (s_plugStackN < 8) {
             s_plugStack[s_plugStackN][0] = s_plugCur;
@@ -361,7 +363,6 @@ static void PlugOpen(Plugin& p, int s, bool push = true)
         }
         s_plugCur = (int)(&p - s_plug);
         s_plugScr = s;
-        s_plugPage = 0;
         s_screenTick = GetTickCount();
         Redraw();
         return;
@@ -369,7 +370,6 @@ static void PlugOpen(Plugin& p, int s, bool push = true)
     Go(S_PLUGIN, push);   // (Go empties the stack: a fresh start)
     s_plugCur = (int)(&p - s_plug);
     s_plugScr = s;
-    s_plugPage = 0;
     Redraw();
 }
 
@@ -547,10 +547,10 @@ static void PlugData()
 
 static void PlugItemSet(PlugItem& it, const wchar_t* cmd)   // the fields a command names
 {
-    wchar_t v[96];
+    wchar_t v[128];
     if (VhapField(cmd, L"type", v, 12)) wcscpy(it.type, v);
     if (VhapField(cmd, L"label", v, 48)) wcscpy(it.label, v);
-    if (VhapField(cmd, L"sub", v, 64)) wcscpy(it.sub, v);
+    if (VhapField(cmd, L"sub", v, 128)) wcscpy(it.sub, v);
     if (VhapField(cmd, L"value", v, 48)) wcscpy(it.value, v);
     if (VhapField(cmd, L"options", v, 64)) wcscpy(it.options, v);
     if (VhapField(cmd, L"link", v, 24)) wcscpy(it.link, v);
@@ -832,6 +832,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
             s->own = v[0] == L'1';
         if (VhapField(cmd, L"cols", v, 8))   // (2: the values in two columns - VestaTrip, the user 2026-12-01)
             s->cols = v[0] == L'2' ? 2 : 1;
+        if (VhapField(cmd, L"page", v, 8))   // (the page to show: 0 the first; else the one it was left on)
+            s->page = _wtoi(v);
         if (s->nav)
             Redraw();   // a new button in the bottom bar
     } else if (!wcscmp(verb, L"window")) {   // the own window of a screen (own=1)
@@ -919,7 +921,8 @@ static void PlugScreenWatch()
             PlugSend(*pp, L"widget.show	id=%s	value=%d", g->id, shown ? 1 : 0);
         }
     }
-    int p = s_screen == S_PLUGIN ? s_plugCur : -1, s = s_screen == S_PLUGIN ? s_plugScr : -1;
+    bool open = s_screen == S_PLUGIN || s_screen == S_PLUGTEXT;   // (the full text's window: over the screen)
+    int p = open ? s_plugCur : -1, s = open ? s_plugScr : -1;
     if (p == s_plugOpenP && s == s_plugOpenS)
         return;
     if (s_plugOpenP >= 0 && s_plugOpenP < s_plugN && s_plugOpenS < s_plug[s_plugOpenP].ns)
@@ -1083,11 +1086,33 @@ static void ScrSetPlugins(HDC dc)
         SetScrollEnd(dc);
 }
 
+// The add-on screen shown (S_PLUGIN, or under the full text's window), or NULL (the add-on gone)
+static PlugScreen* PlugShown()
+{
+    if (s_plugCur < 0 || s_plugCur >= s_plugN || s_plugScr < 0 || s_plugScr >= s_plug[s_plugCur].ns)
+        return NULL;
+    return &s_plug[s_plugCur].sc[s_plugScr];
+}
+
+static int PlugPer(const PlugScreen& sc)   // the items on a page
+{
+    return kPlugRows * (sc.cols == 2 ? 2 : 1);
+}
+
+static void PlugPageArrow(int dir)   // A_PLUGPAGE
+{
+    PlugScreen* sc = PlugShown();
+    if (sc)
+        sc->page = PlugPageTurn(sc->page, dir, sc->n, PlugPer(*sc));
+}
+
 // One item of a two-column screen (cols=2): its label left, its value right in a half of the card (the values only:
-// a page of 2 x kPlugRows figures - the user 2026-12-01, VestaTrip)
+// a page of 2 x kPlugRows figures - the user 2026-12-01, VestaTrip). A row: its link; a value cut: its full text.
 static void PlugCell(HDC dc, const PlugItem& it, int i, int x, int y, bool last)
 {
-    bool d = !wcscmp(it.type, L"row") && Zone(x, y + 2, 376, 52, A_PLUGEV, i * 64);   // (a row: its link, a tap)
+    bool row = !wcscmp(it.type, L"row");
+    bool full = !PlugOwnTap(it.type) && (TCut(dc, it.label, 17, 400, 196) || TCut(dc, it.value, 19, 700, 156));
+    bool d = (row || full) && Zone(x, y + 2, 376, 52, A_PLUGEV, i * 64 + (row ? 0 : 5));
     if (d)
         R(dc, x + 4, y + 2, 368, 52, 10, kOrange);
     T(dc, x + 16, y + 35, it.label, 17, d ? kInk : kMuted, 400, AL_START, 196);
@@ -1096,25 +1121,34 @@ static void PlugCell(HDC dc, const PlugItem& it, int i, int x, int y, bool last)
         Sep(dc, x + 8, y + 55, 360);
 }
 
+// The label and sub of an item without a tap of its own (WRow's, text left of `right`); its text cut (or its value,
+// valueCut) - a tap on zoneW opens the window of the full text. Returns whether it is pressed.
+static bool PlugRow(HDC dc, int y, const PlugItem& it, int i, int right, int zoneW, bool valueCut, bool last)
+{
+    const wchar_t* sub = it.sub[0] ? it.sub : NULL;
+    bool full = valueCut || RowCut(dc, right - 52, it.label, sub);
+    return RowCore(dc, 24, y, 56, zoneW, 752, right - 52, it.label, sub, full ? A_PLUGEV : A_NONE, i * 64 + 5, last);
+}
+
 // An add-on's described screen: its items from the top, 56 px each, kPlugRows a page (cols=2: twice as many, two
 // columns of values); the taps go back as events.
-// arg of A_PLUGEV: item * 64 + what (0 tap, 1 toggle, 2 step -1, 3 step +1, 8 + n the n-th option).
+// arg of A_PLUGEV: item * 64 + what (0 tap, 1 toggle, 2 step -1, 3 step +1, 4 text, 5 the full text, 8 + n the n-th
+// option).
 static void ScrPlugin(HDC dc)
 {
-    if (s_plugCur < 0 || s_plugCur >= s_plugN || s_plugScr < 0 || s_plugScr >= s_plug[s_plugCur].ns) {
+    PlugScreen* shown = PlugShown();
+    if (!shown) {
         Frame(dc, L"Дополнение");
         T(dc, 400, 240, L"Дополнение отключилось", 20, kMuted, 600, AL_MID);
         return;
     }
     Plugin& p = s_plug[s_plugCur];
-    PlugScreen& sc = p.sc[s_plugScr];
+    PlugScreen& sc = *shown;
     Frame(dc, sc.title[0] ? sc.title : p.name);
     Panel(dc, 16, 64, 768, 344);
-    int per = kPlugRows * (sc.cols == 2 ? 2 : 1), pages = sc.n ? (sc.n + per - 1) / per : 1;
-    if (s_plugPage >= pages)
-        s_plugPage = pages - 1;
+    int per = PlugPer(sc), pages = sc.n ? (sc.n + per - 1) / per : 1, page = PlugPageShown(sc.page, sc.n, per);
     for (int r = 0; r < per; r++) {
-        int i = s_plugPage * per + r, y = 68 + r % kPlugRows * 56;
+        int i = page * per + r, y = 68 + r % kPlugRows * 56;
         if (i >= sc.n)
             break;
         PlugItem& it = sc.it[i];
@@ -1127,12 +1161,12 @@ static void ScrPlugin(HDC dc)
         if (!wcscmp(it.type, L"button")) {
             Button(dc, 32, y + 6, 736, 44, it.label, B_N, IC_NONE, 17, 0, A_PLUGEV, i * 64);
         } else if (!wcscmp(it.type, L"toggle")) {
-            WRow(dc, y, it.label, sub, A_NONE, 0, 640, last);
+            PlugRow(dc, y, it, i, 640, 616, false, last);
             bool on = (it.value[0] == L'1') != Zone(678, y + 2, 92, 52, A_PLUGEV, i * 64 + 1);
             R(dc, 688, y + 10, 72, 36, 18, on ? kOrange : kPanel2);
             Disc(dc, on ? 742 : 706, y + 28, on ? 14 : 13, on ? kInk : kDim);
         } else if (!wcscmp(it.type, L"seg")) {
-            WRow(dc, y, it.label, sub, A_NONE, 0, 340, last);
+            PlugRow(dc, y, it, i, 340, 316, false, last);
             const wchar_t* opt[6];
             wchar_t buf[64];
             wcscpy(buf, it.options);
@@ -1155,7 +1189,7 @@ static void ScrPlugin(HDC dc)
                 T(dc, cx + cw / 2, y + 34, opt[k], 14, on ? kInk : kMuted, 700, AL_MID, cw - 6);
             }
         } else if (!wcscmp(it.type, L"stepper")) {
-            WRow(dc, y, it.label, sub, A_NONE, 0, 540, last);
+            PlugRow(dc, y, it, i, 540, 516, TCut(dc, it.value, 19, 700, 100), last);
             Button(dc, 556, y + 8, 48, 40, NULL, B_N, IC_BACK, 18, 28, A_PLUGEV, i * 64 + 2);
             T(dc, 662, y + 35, it.value, 19, kText, 700, AL_MID, 100);
             Button(dc, 720, y + 8, 48, 40, NULL, B_N, IC_NEXT, 18, 28, A_PLUGEV, i * 64 + 3);
@@ -1166,16 +1200,16 @@ static void ScrPlugin(HDC dc)
             const wchar_t* shown = it.secret ? (it.value[0] ? L"••••••" : L"не задан") : it.value[0] ? it.value : L"—";
             T(dc, 732, y + 35, shown, 19, it.value[0] ? kText : kMuted, 700, AL_END, 380);   // (left of the row's arrow)
         } else {   // "value" (and anything unknown: shown as a value)
-            WRow(dc, y, it.label, sub, A_NONE, 0, 520, last);
-            T(dc, 760, y + 35, it.value, 19, kText, 700, AL_END, 240);
+            bool d = PlugRow(dc, y, it, i, 520, 752, TCut(dc, it.value, 19, 700, 240), last);   // (all the row: its full text)
+            T(dc, 760, y + 35, it.value, 19, d ? kInk : kText, 700, AL_END, 240);
         }
     }
     if (pages > 1) {
         wchar_t s[16];
-        _snwprintf(s, 16, L"%d / %d", s_plugPage + 1, pages);
-        Button(dc, 600, 414, 56, 52, NULL, s_plugPage ? B_N : B_DIS, IC_BACK, 15, 26, A_PLUGPAGE, -1);
+        _snwprintf(s, 16, L"%d / %d", page + 1, pages);
+        Button(dc, 600, 414, 56, 52, NULL, page ? B_N : B_DIS, IC_BACK, 15, 26, A_PLUGPAGE, -1);
         T(dc, 692, 446, s, 15, kMuted, 600, AL_MID);
-        Button(dc, 728, 414, 56, 52, NULL, s_plugPage + 1 < pages ? B_N : B_DIS, IC_NEXT, 15, 26, A_PLUGPAGE, 1);
+        Button(dc, 728, 414, 56, 52, NULL, page + 1 < pages ? B_N : B_DIS, IC_NEXT, 15, 26, A_PLUGPAGE, 1);
     }
 }
 
@@ -1213,17 +1247,47 @@ static void PlugTextDone()
     memset(s_kbd.k.text, 0, sizeof(s_kbd.k.text));   // (a password not left in memory)
 }
 
+// The window of an item's full text (S_PLUGTEXT, over the add-on screen; plugscr.h): its label the title, its sub,
+// its value (when it is text); closed by its cross or a tap beside it, back to the screen on the same page.
+static wchar_t s_plugFullTitle[48], s_plugFullSub[128], s_plugFullValue[48];
+static Scroll  s_plugFullList = { 0, 0, 160 };
+
+static void PlugFullOpen(const PlugItem& it)
+{
+    wcscpy(s_plugFullTitle, it.label);
+    wcscpy(s_plugFullSub, it.sub);
+    wcscpy(s_plugFullValue, PlugValueIsText(it.type) ? it.value : L"");
+    s_plugFullList.pos = 0;
+    int under = s_plugStackN;   // (Go empties the add-on screens' stack: the window is over them, they stay)
+    Go(S_PLUGTEXT, true);
+    s_plugStackN = under;
+}
+
+static void ScrPlugText(HDC dc)
+{
+    LicItem items[2] = { { NULL, s_plugFullSub }, { s_plugFullValue, L"" } };
+    int n = 0;
+    if (s_plugFullSub[0])
+        n++;
+    if (s_plugFullValue[0])
+        items[n++] = items[1];
+    TextWindow(dc, s_plugFullTitle, items, n, s_plugFullList);
+}
+
 static void PlugEvent(int arg)   // a tap on an item of the screen shown
 {
-    if (s_plugCur < 0 || s_plugCur >= s_plugN || s_plugScr < 0 || s_plugScr >= s_plug[s_plugCur].ns)
+    PlugScreen* shown = PlugShown();
+    if (!shown)
         return;
     Plugin& p = s_plug[s_plugCur];
-    PlugScreen& sc = p.sc[s_plugScr];
+    PlugScreen& sc = *shown;
     int i = arg / 64, what = arg % 64;
     if (i >= sc.n)
         return;
     PlugItem& it = sc.it[i];
-    if (what == 1) {   // the switch flips at once; the add-on may set it back
+    if (what == 5) {   // (VestaHome's own: nothing to the add-on)
+        PlugFullOpen(it);
+    } else if (what == 1) {   // the switch flips at once; the add-on may set it back
         it.value[0] = it.value[0] == L'1' ? L'0' : L'1';
         it.value[1] = 0;
         PlugSend(p, L"event\tscreen=%s\tid=%s\tact=toggle\tvalue=%c", sc.id, it.id, it.value[0]);

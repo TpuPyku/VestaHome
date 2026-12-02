@@ -1478,6 +1478,12 @@ static int T(HDC dc, int x, int y, const wchar_t* s, int size, COLORREF c, int w
     return left + w;
 }
 
+// Whether T cuts s with its ellipsis: too wide for maxw even at T's smallest size (an add-on's full text, plugscr.h)
+static bool TCut(HDC dc, const wchar_t* s, int size, int weight, int maxw)
+{
+    return s && s[0] && TextWidth(dc, s, size < 10 ? size : 10, weight) > maxw;
+}
+
 // A widget's status or error: words wrapped into up to `lines` lines of maxw (the size kept), the last one cut
 // with an ellipsis; baselines y, y + lineH, ... Returns the lines used.
 static int TWrap(HDC dc, int x, int y, const wchar_t* s, int size, COLORREF c, int weight, int maxw, int lines,
@@ -2603,18 +2609,25 @@ enum { kSetH = 56, kSetHS = 61, kSetPad = (kSetHS - kSetH) / 2 };
 
 // A settings row's own part (the settings' and the widgets' settings' rows): the label 18 and the second line 13
 // (design 0.6), the button of the label part (zoneW, with an action), the separator (sepW) unless last; true pressed.
+enum { kRowLabel = 18, kRowSub = 13 };   // a row's text sizes (RowCore, RowCut)
+
 static bool RowCore(HDC dc, int x, int y, int h, int zoneW, int sepW, int textW, const wchar_t* label,
                     const wchar_t* sub, Action a, int arg, bool last)
 {
     bool down = a != A_NONE && Zone(x, y + 2, zoneW, h - 4, a, arg);
     if (down)
         R(dc, x, y + 2, zoneW, h - 4, 10, kOrange);
-    T(dc, x + 10, y + h / 2 + (sub ? -2 : 7), label, 18, down ? kInk : kText, 400, AL_START, textW);
+    T(dc, x + 10, y + h / 2 + (sub ? -2 : 7), label, kRowLabel, down ? kInk : kText, 400, AL_START, textW);
     if (sub)
-        T(dc, x + 10, y + h / 2 + 17, sub, 13, down ? kInk : kDim, 400, AL_START, textW);
+        T(dc, x + 10, y + h / 2 + 17, sub, kRowSub, down ? kInk : kDim, 400, AL_START, textW);
     if (!last)
         Sep(dc, x, y + h - 1, sepW);
     return down;
+}
+
+static bool RowCut(HDC dc, int textW, const wchar_t* label, const wchar_t* sub)   // RowCore would cut its text
+{
+    return TCut(dc, label, kRowLabel, 400, textW) || TCut(dc, sub, kRowSub, 400, textW);
 }
 
 static void SetRow(HDC dc, int y, const wchar_t* label, const wchar_t* sub = NULL, bool last = false,
