@@ -449,8 +449,9 @@ static void ResumeSourceTick()
             s_resuming = false;
             return;   // the source still switching
         } else {
-            VLog(L"запуск: Bluetooth - играть (источник MCU %d)", src);
+            VLog(L"запуск: Bluetooth - играть (источник MCU %d, телефон %d/%d)", src, bt.av, bt.playing);
             BtCmd(BT_CMD_PLAYON);
+            BtKickArm(&s_btKick, BTK_START, GetTickCount());   // (and shaken once the stream is live: field log VL6)
         }
     }
     s_resuming = false;

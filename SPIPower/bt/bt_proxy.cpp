@@ -685,6 +685,40 @@ static int PowerCmd(bool on)
     return r;
 }
 
+// ---- the music sink's calls, one line each (field log VL6 2026-12-02: no sound till a reboot, and the shell's calls to
+// the stack were not in the log): the shell's (NCL_BT), VestaStub's and our commands' - the exports branch here
+// (gen_thunks_bt.py INTERCEPT). r0..r3 passed on as they came (none of them takes more), the answer logged with the
+// caller's process.
+typedef int (*AvFn)(unsigned, unsigned, unsigned, unsigned);
+
+static int AvCall(int idx, const wchar_t* name, bool arg, unsigned a, unsigned b, unsigned c, unsigned d)
+{
+    int r = ((AvFn)g_real[idx])(a, b, c, d);
+    wchar_t s[96];
+    if (arg)
+        wsprintfW(s, L"AV %s(%d) -> %d pid=%08X", name, (int)a, r, GetCurrentProcessId());
+    else
+        wsprintfW(s, L"AV %s -> %d pid=%08X", name, r, GetCurrentProcessId());
+    LogLine(s);
+    return r;
+}
+
+#define AV_LOGGED(name, arg) extern "C" int proxy_Flc_Bluetooth_##name(unsigned a, unsigned b, unsigned c, unsigned d) \
+    { return AvCall(IDX_Flc_Bluetooth_##name, L ## #name, arg, a, b, c, d); }
+AV_LOGGED(Av_Mute, true)
+AV_LOGGED(Av_SetWaveOutId, true)
+AV_LOGGED(Av_Play, false)
+AV_LOGGED(Av_Pause, false)
+AV_LOGGED(Av_Stop, false)
+AV_LOGGED(Av_Connect, false)
+
+static void AvStateLine(const wchar_t* what)   // the A2DP state when a command touches the sink
+{
+    wchar_t b[96];
+    wsprintfW(b, L"%s: A2DP %d, play %d, HF audio %d", what, s_shm->st.av, s_shm->st.playing, s_shm->st.hfAudio);
+    LogLine(b);
+}
+
 // VestaHome's commands, carried out in the shell's process by the SDK itself
 static DWORD WINAPI CmdThread(LPVOID)
 {
@@ -738,8 +772,14 @@ static DWORD WINAPI CmdThread(LPVOID)
         } else if (cmd == BT_CMD_AVCONNECT) {
             r = ((FlcFn0)g_real[IDX_Flc_Bluetooth_Av_Connect])();
         } else if (cmd == BT_CMD_PLAYON) {   // as NCL_BT's play (FUN_10004a5c): unmute, then play
-            ((int (*)(int))g_real[IDX_Flc_Bluetooth_Av_Mute])(0);
-            r = ((FlcFn0)g_real[IDX_Flc_Bluetooth_Av_Play])();
+            AvStateLine(L"PLAYON");
+            proxy_Flc_Bluetooth_Av_Mute(0, 0, 0, 0);
+            r = proxy_Flc_Bluetooth_Av_Play(0, 0, 0, 0);
+        } else if (cmd == BT_CMD_AUDIOKICK) {   // the sink stopped and started again (btshm.h)
+            AvStateLine(L"AUDIOKICK");
+            proxy_Flc_Bluetooth_Av_Mute(1, 0, 0, 0);
+            Sleep(200);
+            r = proxy_Flc_Bluetooth_Av_Mute(0, 0, 0, 0);
         } else if (cmd == BT_CMD_SEARCH) {
             r = ((FlcFn0)g_real[IDX_Flc_Bluetooth_Conn_Search])();
         } else if (cmd == BT_CMD_SEARCHSTOP) {

@@ -827,8 +827,10 @@ extern "C" void BtProxyAttach(HMODULE real);   // bt_proxy.cpp (BT_HOST): the BT
 extern "C" int BtProxyInit(BtCbFn cb);
 static BtFn0 s_btDeinit;
 static int BtDeinitNow() { return ((BtFn0)g_real[IDX_Flc_Bluetooth_Deinit])(); }
-static int BtAvPlay() { return ((BtFn0)g_real[IDX_Flc_Bluetooth_Av_Play])(); }
-static int BtAvPause() { return ((BtFn0)g_real[IDX_Flc_Bluetooth_Av_Pause])(); }
+extern "C" int proxy_Flc_Bluetooth_Av_Play(unsigned, unsigned, unsigned, unsigned);    // (bt_proxy.cpp: the call
+extern "C" int proxy_Flc_Bluetooth_Av_Pause(unsigned, unsigned, unsigned, unsigned);   //  logged, then made)
+static int BtAvPlay() { return proxy_Flc_Bluetooth_Av_Play(0, 0, 0, 0); }
+static int BtAvPause() { return proxy_Flc_Bluetooth_Av_Pause(0, 0, 0, 0); }
 
 // The calls (HU 2026-10-27-2: without the shell the radio played on through a call, and the call was not heard): the
 // shell tells the MCU the phone's state (Ghidra 2026-10-27: NCL_BT's handler FUN_10005c6c keeps (type, state) and

@@ -181,6 +181,26 @@ static void BtSoundWatch(int src, DWORD now)
     s_posWas = bt.posMs;
 }
 
+// The phone's music sink shaken once its stream is live (btkick.h; field log VL6 2026-12-02: after a start in reverse
+// the track ran, the MCU on Bluetooth, no sound till a reboot): after the start's play and after each reverse.
+static BtKick s_btKick;
+
+void BtKickReverseEnded()   // (camwin.cpp)
+{
+    BtKickArm(&s_btKick, BTK_REVERSE, GetTickCount());
+}
+
+static void BtKickTick(int src, DWORD now)
+{
+    BtState bt;
+    wchar_t line[160];
+    bool kick = BtKickStep(&s_btKick, now, BtGet(&bt, NULL), &bt, src, line, 160);
+    if (line[0])
+        VLog(L"%s", line);
+    if (kick)
+        BtCmd(BT_CMD_AUDIOKICK);
+}
+
 static void MediaSource()   // one of our players starts
 {
     BtQuiet();

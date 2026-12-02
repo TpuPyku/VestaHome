@@ -9,3 +9,4 @@ void  VLog(const wchar_t* fmt, ...);             // a line of VestaHome.log (hom
 HWND  VhWnd();                                   // VestaHome's main window
 HFONT Font(int size, int weight);                // a font of the cache, never deleted while given out (vh_draw.inc)
 void  VidPauseForAudio();                        // the video paused: something else takes the screen (vh_video.inc)
+void  BtKickReverseEnded();                      // a reverse ended: the phone's music sink shaken (vh_sources.inc)

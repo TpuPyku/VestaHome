@@ -104,6 +104,7 @@
 #include "cover.h"     // the track's cover: in its tag or its folder
 #include "radiodb.h"   // the FM station by the city and the frequency, its logo by its name
 #include "clockfix.h"  // the date from the net's Date header (the MCU's clock: VestaStub)
+#include "btkick.h"    // the phone's music sink shaken once its stream is live
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
 #include "skinline.h"  // a line of skin.ini / user_skin.ini
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
@@ -989,6 +990,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             PhonePlayTakes(src, now);
             BtSoundWatch(src, now);
+            BtKickTick(src, now);
             if (s_btPathTick && now - s_btPathTick > 3000) {   // the BT key may start the phone: it is paused
                 s_btPathTick = 0;
                 BtQuiet();

@@ -82,7 +82,10 @@ enum { BT_CMD_NONE, BT_CMD_PLAYPAUSE, BT_CMD_PLAY, BT_CMD_PAUSE, BT_CMD_NEXT, BT
                        r0 on, r1 the phone's line (as Hf_Answer's; capstone 2026-11-21) */,
        BT_CMD_AFH /* cmdText "1".."14": Bluetooth kept off that Wi-Fi channel, "0": all channels again (the users
                      2026-11-28: Wi-Fi and BT spoil each other) - afhmap.h, btapi #254 XCBM_SetChannelClassification;
-                     the proxy puts it back after Bluetooth's on */ };
+                     the proxy puts it back after Bluetooth's on */,
+       BT_CMD_AUDIOKICK /* Av_Mute(1), ~200 ms, Av_Mute(0): the phone's music sink stopped and started again (field
+                           log VL6 2026-12-02: no sound till a reboot after a start in reverse; the SDK's Av_Mute acts
+                           only on a live sink - VestaHome sends it once the stream is live, btkick.h) */ };
 enum { BT_POW_ON, BT_POW_GOING_OFF, BT_POW_OFF, BT_POW_GOING_ON };   // (0: a proxy older than it - on)
 enum { BT_PAN_IDLE, BT_PAN_CONNECTING, BT_PAN_ONLINE, BT_PAN_FAILED };
 enum { BT_CALL_NONE, BT_CALL_INCOMING, BT_CALL_DIALING, BT_CALL_ALERTING, BT_CALL_ACTIVE, BT_CALL_HELD, BT_CALL_WAITING };
