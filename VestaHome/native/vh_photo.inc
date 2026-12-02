@@ -1113,9 +1113,8 @@ static void DoActionOn(const Btn& b)
     }
     case A_WXNOW:    WeatherRefresh(); break;
     case A_CAMFILE:  OpenFiles(F_CAMS); break;
-    case A_KIND:     ToggleKind(b.arg); break;
-    case A_KINDS:    KindsPreset(b.arg); break;
-    case A_REGION:   ToggleRegion(b.arg); break;
+    case A_CAMKIND:  ToggleCamKind(b.arg); break;
+    case A_CAMCTRY:  ToggleCountry(b.arg); break;
     case A_CAMDL:    CamDownload(); break;
     case A_KEY:
     case A_DEL: {    // typing into the dialled number or the Wi-Fi password

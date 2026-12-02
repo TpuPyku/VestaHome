@@ -63,8 +63,8 @@ struct Cfg {
     int     beepDev;          // the beep's waveOut device, -1 = WAVE_MAPPER (2026-10-17: which one the MCU mixes?)
     int     camDist;                   // m, 0 = by speed
     wchar_t camFile[MAX_PATH];         // the camera file (iGO / Navitel), relative = from the exe's folder
-    wchar_t camRegions[200];           // speedcamonline.ru regions to download: "63,73", "-1" = all of Russia
-    wchar_t camKinds[100];             // its camera kinds (the site's filter numbers)
+    int     camCountries;              // the countries whose camera base is downloaded (camnav.h: 1 << CN_RU...)
+    int     camKinds;                  // the camera kinds kept from it (camnav.h CAMK_: static, red-light, ambushes)
     bool    camWeekly;                 // download them again once a week
     int     camUpdated;                // yyyymmdd of the last download, 0 = never
     int     yaDay, yaCount;            // Yandex weather requests made on that day (yyyymmdd): its limit, see YaTake
@@ -175,7 +175,8 @@ static void CfgDefaults()
     wcscpy(s_cfg.saverFile, L"Skin\\saver2.png");   // the example: the headlights
     s_cfg.camDist = 0;
     wcscpy(s_cfg.camFile, kCamDefault);
-    wcscpy(s_cfg.camKinds, L"0,14,11,110,2,3");   // the speed cameras
+    s_cfg.camCountries = 1 << CN_RU;
+    s_cfg.camKinds = CAMK_SPEED | CAMK_LIGHT;   // (the mobile ambushes: a few hundred, often gone)
     s_cfg.camWeekly = true;
 }
 
@@ -465,12 +466,10 @@ static void LoadCfg()
             s_cfg.beepDev = _wtoi(v) < 0 ? 1 : _wtoi(v);   // AUTO was not heard over the radio
         } else if (!wcscmp(k, L"cam.distance")) {
             s_cfg.camDist = _wtoi(v);
-        } else if (!wcscmp(k, L"cam.regions")) {
-            wcsncpy(s_cfg.camRegions, v, 199);
-            s_cfg.camRegions[199] = 0;
-        } else if (!wcscmp(k, L"cam.kinds")) {
-            wcsncpy(s_cfg.camKinds, v, 99);
-            s_cfg.camKinds[99] = 0;
+        } else if (!wcscmp(k, L"cam.countries")) {   // (speedcamonline's cam.regions, cam.kinds: left, unread)
+            s_cfg.camCountries = CamNavMask(v);
+        } else if (!wcscmp(k, L"cam.types")) {
+            s_cfg.camKinds = _wtoi(v) & CAMK_ALL;
         } else if (!wcscmp(k, L"cam.weekly")) {
             s_cfg.camWeekly = CfgBool(v);
         } else if (!wcscmp(k, L"cam.updated")) {
@@ -689,8 +688,9 @@ static void LoadCfg()
 // Written whole through a temporary file, like apps.txt.
 static void SaveCfg()
 {
-    wchar_t homeWg[200];
+    wchar_t homeWg[200], countries[16];
     HomeWidgetsText(homeWg, 200);
+    CamNavList(s_cfg.camCountries, countries, 16);
     static wchar_t text[12000];
     int n = _snwprintf(text, 12000,
         L"# VestaHome settings (changed from its screens; the file is rewritten whole).\r\n"
@@ -709,8 +709,9 @@ static void SaveCfg()
         L"# downloads go to speedcam\\speedcam.txt\r\n"
         L"# cam.over: the beep only above the camera's limit + this many km/h; -1 = always\r\n"
         L"cam.alert=%d\r\ncam.sound=%d\r\ncam.over=%d\r\ncam.overby=%d\r\nsound.beepdev=%d\r\ncam.distance=%d\r\ncam.file=%s\r\n"
-        L"# cam.regions, cam.kinds: what to download from speedcamonline.ru (region codes, -1 = Russia; kinds)\r\n"
-        L"cam.regions=%s\r\ncam.kinds=%s\r\ncam.weekly=%d\r\ncam.updated=%d\r\n"
+        L"# cam.countries, cam.types: the camera base downloaded (openSpeedcam): RU,BY,UA,KZ; the kinds kept, a sum:\r\n"
+        L"# 1 static, 2 red-light, 4 mobile ambushes\r\n"
+        L"cam.countries=%s\r\ncam.types=%d\r\ncam.weekly=%d\r\ncam.updated=%d\r\n"
         L"# audio: equalizer low,mid,high -6..6; balance/fader -8..8 (sent to the MCU when changed)\r\n"
         L"audio.eq=%d,%d,%d\r\naudio.balance=%d\r\naudio.fader=%d\r\n"
         L"# music.tree: the playlist is music.dir with all its subfolders (music.file a path inside it)\r\n"
@@ -755,7 +756,7 @@ static void SaveCfg()
         kProvKey[s_cfg.weatherProv], s_cfg.weatherKey[W_OWM], s_cfg.weatherKey[W_YANDEX], s_cfg.yaDay, s_cfg.yaCount,
         s_cfg.weatherGps, s_cfg.homeName, s_cfg.homeLat, s_cfg.homeLon, s_cfg.lastLat, s_cfg.lastLon, s_cfg.btName, s_cfg.btAutoConnect, s_cfg.btAutoAnswer, s_cfg.pbAuto,
         s_cfg.gpsPort, (unsigned)s_cfg.gpsBaud, s_cfg.gpsTime, s_cfg.tzMin, s_cfg.camAlert, s_cfg.camSound,
-        s_cfg.camOver, s_cfg.camOverBy, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, s_cfg.camRegions, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
+        s_cfg.camOver, s_cfg.camOverBy, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, countries, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
         s_cfg.eq[0], s_cfg.eq[1], s_cfg.eq[2], s_cfg.balance, s_cfg.fader, s_cfg.musicDir, s_cfg.musicFile,
         s_cfg.shuffle, s_cfg.repeat, s_cfg.musicTree, s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoStretch, s_cfg.videoMoving,
         s_cfg.radioStation, s_cfg.rvcInvert, s_cfg.wifiOn, s_cfg.nmeaPort, s_cfg.nmeaCom, s_cfg.saverMin, s_cfg.startMax, s_cfg.keyVol, s_cfg.time12, s_cfg.carSens[0], s_cfg.carSens[1], s_cfg.carSens[2], s_cfg.tank, s_cfg.themeMode, s_cfg.lightMode, homeWg, s_cfg.uiScreen, s_cfg.uiSource, s_cfg.uiMedia, s_cfg.btLast,

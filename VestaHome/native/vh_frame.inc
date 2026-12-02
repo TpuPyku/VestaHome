@@ -76,7 +76,6 @@ static void DrawScreen(HDC dc, Screen s)
     case S_UPDATE:      ScrUpdate(dc); break;
     case S_SET_VOLUME:  ScrSetVolume(dc); break;
     case S_CAMDL:       ScrCamDl(dc); break;
-    case S_CAMREG:      ScrCamReg(dc); break;
     case S_TASKS:       DrawTasks(dc); break;
     case S_NETRADIO:    ScrNetRadio(dc); break;
     case S_NETRADIO_LIST: ScrNetRadioList(dc); break;

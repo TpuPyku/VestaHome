@@ -149,7 +149,7 @@ static void SvcKeysDone()   // (CfgKeysDone) typed: kept when it parses
     SaveCfg();
 }
 
-static void RegionsText(wchar_t* s, int n);
+static void CountriesText(wchar_t* s, int n);
 
 static void ScrWSetSpeed(HDC dc)
 {
@@ -171,12 +171,12 @@ static void ScrWSetSpeed(HDC dc)
     CamSourceText(s, 160);
     WRow(dc, 292, L"Файл камер (iGO / Navitel)", s, A_CAMFILE, 0, 776);
     wchar_t regs[160];
-    RegionsText(regs, 160);
+    CountriesText(regs, 160);
     if (s_cfg.camUpdated)
         _snwprintf(s, 160, L"%s · обновлено %02d.%02d", regs, s_cfg.camUpdated % 100, s_cfg.camUpdated / 100 % 100);
     else
         wcscpy(s, regs);
-    WRow(dc, 348, L"Скачать базу камер (speedcamonline.ru)", s, A_SCREEN, S_CAMDL, 776, true);
+    WRow(dc, 348, L"Скачать базу камер (openSpeedcam)", s, A_SCREEN, S_CAMDL, 776, true);
 }
 
 
@@ -538,8 +538,9 @@ static const LicItem kLicenses[] = {
     { L"OpenWeatherMap", L"openweathermap.org. Погода, если выбрана и задан свой ключ." },
     { L"Яндекс Погода", L"yandex.ru/pogoda. Погода, если выбрана и задан свой ключ (тариф «погода для умного "
                         L"дома», до 30 запросов в день)." },
-    { L"speedcamonline.ru", L"База камер скорости: скачивается по кнопке в настройках камер." },
-    { L"openspeedcam.net", L"Камеры скорости в данных регионов загрузчика OSMapsCE-Maps (OSMapsData)." },
+    { L"openSpeedcam.net", L"База камер скорости: открытые файлы стран с newnavitel.blogspot.com (Google Drive) — "
+                           L"скачиваются по кнопке в настройках камер; те же камеры в данных регионов загрузчика "
+                           L"OSMCE-PC-Downloader (OSMapsData)." },
     { L"Интернет-радио", L"Потоки станций из radio.txt принадлежат самим станциям." },
     { L"Свои виджеты", L"Загружают адреса из своих .ini (url=) через HTTPS VestaHome; данные принадлежат их источникам. "
                        L"Пример probki.ini - баллы Яндекс Пробок (неофициальный адрес export.yandex.ru)." },
