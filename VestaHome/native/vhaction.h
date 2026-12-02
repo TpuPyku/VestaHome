@@ -4,13 +4,15 @@
 #pragma once
 #include <wchar.h>
 
-enum { VHA_NONE, VHA_UNKNOWN, VHA_ASSISTANT, VHA_REFRESH };
+enum { VHA_NONE, VHA_UNKNOWN, VHA_ASSISTANT, VHA_REFRESH, VHA_GLASS };
 enum { kVhRefreshMs = 15000 };   // a widget's vh:refresh: not more often (its url - often an unofficial one)
 
 inline int VhActionName(const wchar_t* name)
 {
     if (!_wcsicmp(name, L"refresh"))   // a widget's data now: its url fetched, its file read (probki.ini)
         return VHA_REFRESH;
+    if (!_wcsicmp(name, L"glass"))   // the breaking glass (VestaTrip 2026-12-02: new trouble codes of the car's units)
+        return VHA_GLASS;
     return !_wcsicmp(name, L"assistant") ? VHA_ASSISTANT : VHA_UNKNOWN;   // the phone's assistant by Bluetooth
 }
 

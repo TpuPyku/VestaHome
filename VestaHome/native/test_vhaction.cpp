@@ -27,6 +27,10 @@ int main()
     Check(VhActionName(L"assistant") == VHA_ASSISTANT && VhActionName(L"x") == VHA_UNKNOWN, "by the name alone");
     // the user 2026-11-27: probki.ini's tap - its traffic again now, not OSMapsCE
     Check(VhActionOf(L"vh:refresh") == VHA_REFRESH, "vh:refresh: the widget's data now");
+    // the user 2026-12-02: VestaTrip's new trouble codes - the breaking glass, as VestaHome's own OBD adapter
+    Check(VhActionName(L"glass") == VHA_GLASS && VhActionOf(L"vh:Glass") == VHA_GLASS, "glass: the breaking glass");
+    Check(VhActionName(L"glas") == VHA_UNKNOWN && VhActionName(L"glassx") == VHA_UNKNOWN, "glass: the whole name");
+    Check(VHA_GLASS != VHA_ASSISTANT && VHA_GLASS != VHA_REFRESH && VHA_GLASS != VHA_UNKNOWN, "glass: its own");
     Check(VhRefreshDue(0, 5000), "never fetched: now");
     Check(!VhRefreshDue(100000, 114999), "a tap again within 15 s: nothing");
     Check(VhRefreshDue(100000, 115000), "15 s on: again");

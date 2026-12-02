@@ -288,6 +288,11 @@ static bool UserWgRead(UserWg& w)
 // the log. The phone's assistant: Bluetooth's voice dial (the user 2026-11-21: Alice starts).
 static void VhDo(int act, const wchar_t* who)
 {
+    if (act == VHA_GLASS) {   // an add-on's new trouble codes (VestaTrip): as VestaHome's own OBD adapter's
+        VLog(L"%s: новые ошибки блоков - звук стекла", who);
+        GlassPlay();
+        return;
+    }
     if (act != VHA_ASSISTANT) {
         wcscpy(s_status, L"нет такого действия VestaHome");
         VLog(L"%s: нет такого действия VestaHome", who);
