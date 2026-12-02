@@ -357,6 +357,7 @@ static void UserWgRun(const UserWg& w, const wchar_t* cmd, const wchar_t* why)
             return;
         }
     }
+    WaitSnap();   // (the windows before its start: appwait.h)
     PROCESS_INFORMATION pi;
 #ifdef UNDER_CE
     BOOL ok = CreateProcess(exe, args[0] ? args : NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi);
@@ -371,13 +372,9 @@ static void UserWgRun(const UserWg& w, const wchar_t* cmd, const wchar_t* why)
     VLog(L"виджет %s: %s - %s %s", w.key, why, cmd, ok ? L"запущен" : L"не запустился");
     if (ok) {
         CloseHandle(pi.hThread);
+        if (!args[0])   // a program (not a script): its window brought up when it comes
+            WaitStart(-2, pi.dwProcessId);
         CloseHandle(pi.hProcess);
-        if (!args[0]) {   // a program (not a script): its window brought up when it comes
-            s_waitApp = -2;
-            s_waitPid = pi.dwProcessId;
-            s_waitTick = GetTickCount();
-            SetTimer(s_wnd, TIMER_WAIT, 300, NULL);
-        }
     }
 }
 

@@ -43,6 +43,7 @@
 #include "wifiboot.h"   // the Wi-Fi's rules: hung, the BT modem after the Wi-Fi
 #include "wifilink.h"   // IpUsable: the address that counts (vh_gps.inc, vh_screens.inc)
 #include "inikey.h"     // Navitel's GPSEpoch (vh_apps.inc)
+#include "appwait.h"    // a started program's window: which, how long (vh_apps.inc)
 #include "obd.h"
 #include "obdmon.h"   // listening to one CAN ID through the adapter (OBD -> "Слушать ID")
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search
