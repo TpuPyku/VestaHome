@@ -357,7 +357,7 @@ static void UserWgRun(const UserWg& w, const wchar_t* cmd, const wchar_t* why)
             return;
         }
     }
-    WaitSnap();   // (the windows before its start: appwait.h)
+    WaitSnap();   // (the windows before its start: VestaCore vappwait.h)
     PROCESS_INFORMATION pi;
 #ifdef UNDER_CE
     BOOL ok = CreateProcess(exe, args[0] ? args : NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi);

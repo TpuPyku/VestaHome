@@ -18,7 +18,7 @@ set CORE=%~dp0..\..\..\VestaCore
 if not exist "%CORE%\vgps.cpp" set CORE=%~dp0..\..\core
 if not exist "%CORE%\vgps.cpp" goto nocore
 echo === VestaCore: %CORE%
-set SRC=%SRC% "%CORE%\vgps.cpp" "%CORE%\vlogdir.cpp" "%CORE%\vlogfile.cpp" "%CORE%\vtask.cpp" "%CORE%\vnight.cpp" "%CORE%\vkeys.cpp" "%CORE%\vfavs.cpp" "%CORE%\vhttp.cpp" "%CORE%\vhap.cpp" "%CORE%\vnav.cpp" "%CORE%\vfont.cpp" "%CORE%\vjson.cpp" "%CORE%\vlicense.cpp" "%CORE%\vsecret.cpp" "%CORE%\vrvc.cpp" "%CORE%\vtouch.cpp" "%CORE%\vupdate.cpp" "%CORE%\veq.cpp" "%CORE%\vpic.cpp" "%CORE%\vtheme.cpp" "%CORE%\vkbd.cpp" "%CORE%\vcan3.cpp" "%CORE%\vcan3shm.cpp"
+set SRC=%SRC% "%CORE%\vgps.cpp" "%CORE%\vlogdir.cpp" "%CORE%\vlogfile.cpp" "%CORE%\vtask.cpp" "%CORE%\vnight.cpp" "%CORE%\vkeys.cpp" "%CORE%\vfavs.cpp" "%CORE%\vhttp.cpp" "%CORE%\vhap.cpp" "%CORE%\vnav.cpp" "%CORE%\vfont.cpp" "%CORE%\vjson.cpp" "%CORE%\vlicense.cpp" "%CORE%\vsecret.cpp" "%CORE%\vrvc.cpp" "%CORE%\vtouch.cpp" "%CORE%\vupdate.cpp" "%CORE%\veq.cpp" "%CORE%\vpic.cpp" "%CORE%\vtheme.cpp" "%CORE%\vkbd.cpp" "%CORE%\vcan3.cpp" "%CORE%\vcan3shm.cpp" "%CORE%\vappwait.cpp"
 set BRINC=%BRINC% /I"%CORE%" /I"."
 rem the modem's operators' presets (Settings -> Network): VestaModem's mdm.cpp (its tests: VestaModem\native)
 set SRC=%SRC% "%~dp0..\..\VestaModem\native\mdm.cpp"
@@ -33,8 +33,8 @@ call build_bearssl.bat
 if errorlevel 1 goto fail
 :bearssl_ok
 
-rem the started program's window (appwait.h): its test first
-call "%~dp0test_appwait.bat"
+rem the started program's window (VestaCore vappwait): its test first
+call "%CORE%\test_vappwait.bat"
 if errorlevel 1 goto fail
 rem an add-on screen's pages and full-text window (plugscr.h)
 call "%~dp0test_plugscr.bat"

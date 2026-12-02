@@ -22,7 +22,7 @@ struct App {
 };
 
 // VestaHome is topmost (above the stock shell), so a started program must be raised above it explicitly.
-// After the start its window is looked for every 300 ms for up to a minute (appwait.h: which window, when the wait
+// After the start its window is looked for every 300 ms for up to a minute (VestaCore vappwait.h: which window, when the wait
 // ends). The guard: while a raised program
 // runs, every window of its process is kept topmost (a dialog it opens is a normal window and would land under
 // VestaHome, and the program with it); when it closes, VestaHome is in front again.
@@ -39,7 +39,7 @@ static DWORD s_waitTick;
 static Screen s_waitScreen;    // the screen at the start: another one opened meanwhile ends the wait
 static HANDLE s_waitProc;      // the started process (has it ended: a launcher), NULL = not known
 static bool   s_waitProcOwned;
-static AppSnap s_waitSnap;     // the processes with a window at the start (appwait.h)
+static AppSnap s_waitSnap;     // the processes with a window at the start (VestaCore vappwait.h)
 static HWND  s_raised[kMaxRaised];   // windows we made topmost; dropped again when the program closes
 static int   s_raisedCount;
 static HANDLE s_guard;        // process of the program in front; NULL = no guard
@@ -925,7 +925,7 @@ static BOOL CALLBACK EnumNew(HWND h, LPARAM lp)   // a window that came after th
     return FALSE;
 }
 
-// Every 300 ms while a started program's window is awaited (appwait.h AppWaitStep); each outcome into the log.
+// Every 300 ms while a started program's window is awaited (VestaCore vappwait.h AppWaitStep); each outcome into the log.
 static void OnWaitTimer()
 {
     if (s_waitApp == -1) {
