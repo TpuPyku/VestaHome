@@ -69,6 +69,7 @@
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
 #include "touchdrag.h"   // what its drag moves, whether the page turns
 #include "vlogdir.h"   // VestaCore: logs only on the SD card / USB disk
+#include "vlogfile.h"  // VestaCore: a log per boot (VestaHome_<boot>[_<date>].log)
 #include "ramlog.h"    // the log in RAM while no card is there
 #include "vnight.h"    // VestaCore: the night mode shared with OSMapsCE
 #include "vkeys.h"     // VestaCore: the keyboard's text and cursor
@@ -263,10 +264,11 @@ static int     s_zoneIdx;   // the buttons counted during a partial frame (for t
 static bool    s_zoneMoved; // a partial frame's button not where the full frame had it: the whole frame
 static wchar_t s_dir[MAX_PATH];
 
-// Events log VestaHome.log - on the unit only on the SD card / USB disk (VestaCore LogDir: VestaLogs folder), never
-// the built-in flash; without a card the lines wait in RAM for one (ramlog.h). What happened just before a hang of
-// the unit. Opened and closed for every line, so a reset keeps it; past kLogMax it becomes VestaHome.old.log. Uptime
-// first - the clock may jump.
+// Events log VestaHome_<boot>[_<date>].log, one per boot of the unit (VestaCore vlogfile: the user 2026-12-02 - one file
+// for all boots got lost in a failure; the last 30 kept) - on the unit only on the SD card / USB disk (VestaCore
+// LogDir: VestaLogs folder), never the built-in flash; without a card the lines wait in RAM for one (ramlog.h). What
+// happened just before a hang of the unit. Opened and closed for every line, so a reset keeps it; past kLogMax it
+// becomes <its name>.old.log. Uptime first - the clock may jump.
 static CRITICAL_SECTION s_logLock;
 static const DWORD kLogMax = 1024 * 1024;
 
@@ -345,13 +347,11 @@ void VLog(const wchar_t* fmt, ...)
     int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, buf, sizeof(buf), NULL, NULL) - 1;
     if (n <= 0)
         return;
-    wchar_t path[MAX_PATH];
+    wchar_t dir[MAX_PATH], path[MAX_PATH];
     EnterCriticalSection(&s_logLock);
     HANDLE h = INVALID_HANDLE_VALUE;
-    if (LogDir(path, s_dir)) {
-        wcscat(path, L"VestaHome.log");
+    if (LogDir(dir, s_dir) && VLogPath(dir, L"VestaHome", path))
         h = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL);
-    }
 #ifdef UNDER_CE
     // no card (or it just went): the line waits in RAM (ramlog.h; the crash note of a card pulled included)
     static bool s_ramWaits = true;   // (a VestaHome before this one may have left lines there)
@@ -363,7 +363,7 @@ void VLog(const wchar_t* fmt, ...)
     }
 #endif
     if (h != INVALID_HANDLE_VALUE && GetFileSize(h, NULL) > kLogMax) {
-        // into VestaHome.old.log, a new one started (HU 2026-11-03: emptied at 256 KB, the OBD session lost with it)
+        // into <its name>.old.log, a new one started (HU 2026-11-03: emptied at 256 KB, the OBD session lost with it)
         CloseHandle(h);
         wchar_t old[MAX_PATH];
         wcscpy(old, path);

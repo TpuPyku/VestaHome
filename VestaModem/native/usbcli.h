@@ -1,10 +1,12 @@
 ﻿// usbcli.h - what a USB client driver of ours needs (VestaModem, VestaTether): its log on the card, the descriptors, a
-// bulk transfer that ends when the device goes. Before it: <windows.h>, <usbdi.h>, and #define USBCLI_LOG L"\\Name.log".
+// bulk transfer that ends when the device goes. Before it: <windows.h>, <usbdi.h>, and #define USBCLI_LOG L"Name" (the
+// log: VestaLogs\Name_<boot>[_<date>].log, a file per boot - VestaCore vlogfile.cpp built in).
 // A driver's Dev has h, f and volatile gone.
 #ifndef USBCLI_H
 #define USBCLI_H
 #include <stdio.h>
 #include <stdarg.h>
+#include "vlogfile.h"
 
 static CRITICAL_SECTION s_logCs;
 
@@ -28,11 +30,12 @@ static void Log(const wchar_t* fmt, ...)   // one line, UTF-8
     for (int i = 0; i < 2; i++) {
         if (GetFileAttributes(kDirs[i]) == 0xFFFFFFFF)
             continue;
-        wchar_t path[64];
-        _snwprintf(path, 64, L"%s\\VestaLogs", kDirs[i]);
-        CreateDirectory(path, NULL);
-        wcscat(path, USBCLI_LOG);
-        HANDLE f = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL);
+        wchar_t dir[64], path[MAX_PATH];
+        _snwprintf(dir, 64, L"%s\\VestaLogs", kDirs[i]);
+        CreateDirectory(dir, NULL);
+        HANDLE f = VLogPath(dir, USBCLI_LOG, path)
+                       ? CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL)
+                       : INVALID_HANDLE_VALUE;
         if (f != INVALID_HANDLE_VALUE) {
             DWORD wr;
             SetFilePointer(f, 0, NULL, FILE_END);

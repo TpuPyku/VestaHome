@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <usbdi.h>
-#define USBCLI_LOG L"\\VestaModem.log"
+#define USBCLI_LOG L"VestaModem"
 #include "usbcli.h"
 #include "mdm.h"
 

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include "g_proxy.h"
 #include "mcushm.h"
+#include "vlogfile.h"   // VestaCore: a log per boot
 
 extern McuShm* g_shm;   // spipower_proxy.cpp: the shared ring, NULL if the mapping failed
 
@@ -26,8 +27,10 @@ static void logLine(const wchar_t* s)
     if (!LogOn())
         return;
     CreateDirectoryW(L"\\SDMemory\\VestaLogs", NULL);   // logs only on the SD card: no card, no log
-    HANDLE f = CreateFileW(L"\\SDMemory\\VestaLogs\\SPIPower.log", GENERIC_WRITE, FILE_SHARE_READ,
-                           NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    wchar_t path[MAX_PATH];   // SPIPower_<boot>[_<date>].log: a file per boot (VestaCore vlogfile)
+    if (!VLogPath(L"\\SDMemory\\VestaLogs", L"SPIPower", path))
+        return;
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return;
     SetFilePointer(f, 0, NULL, FILE_END);

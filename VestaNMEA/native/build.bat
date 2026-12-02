@@ -19,12 +19,12 @@ if not exist obj\pc  mkdir obj\pc
 if not exist "%OUT%" mkdir "%OUT%"
 
 echo === ARM (Windows CE)
-"%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c vnmea.cpp /Foobj\arm\ ^
+"%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c vnmea.cpp "%CORE%\vlogfile.cpp" /Foobj\arm\ ^
   /DUNICODE /D_UNICODE /DUNDER_CE=0x420 /D_WIN32_WCE=0x420 /DWINCE /DARM /D_ARM_ /DARMV4 /DNDEBUG ^
   /I"%SDK%\Include" /I"%VC%\ce\include" /I"%CORE%"
 if errorlevel 1 goto fail
 "%VC%\ce\bin\x86_arm\link.exe" /nologo /DLL /SUBSYSTEM:WINDOWSCE,4.20 /MACHINE:ARM ^
-  /OUT:"%OUT%\VestaNMEA.dll" /IMPLIB:obj\arm\VestaNMEA.lib /DEF:vnmea.def obj\arm\vnmea.obj ^
+  /OUT:"%OUT%\VestaNMEA.dll" /IMPLIB:obj\arm\VestaNMEA.lib /DEF:vnmea.def obj\arm\vnmea.obj obj\arm\vlogfile.obj ^
   /LIBPATH:"%SDK%\Lib\armv4" /LIBPATH:"%VC%\ce\lib\armv4" ^
   coredll.lib corelibc.lib /NODEFAULTLIB:oldnames.lib
 if errorlevel 1 goto fail

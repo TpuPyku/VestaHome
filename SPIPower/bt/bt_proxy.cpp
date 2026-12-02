@@ -12,6 +12,7 @@
 #include "btshm.h"
 #include "panstate.h"
 #include "afhmap.h"
+#include "vlogfile.h"   // VestaCore: a log per boot
 
 extern "C" void* g_real[PROXY_COUNT] = {0};
 
@@ -29,7 +30,7 @@ static int Failed()   // stands in for every export when the original is missing
     return 1;
 }
 
-// \SDMemory\VestaLogs\BTProxy.log, only while \SDMMC\SPIPower.on exists (the MCU proxy's flag; the shell loads us
+// \SDMemory\VestaLogs\BTProxy_<boot>[_<date>].log (a file per boot, VestaCore vlogfile), only while \SDMMC\SPIPower.on exists (the MCU proxy's flag; the shell loads us
 // at boot, maybe before the cards are mounted: looked at again every 10 s, both ways - with \SDMMC\VestaLogs.on,
 // VestaHome's switch of all our logs)
 static int LogOn()
@@ -52,14 +53,16 @@ static void LogLine(const wchar_t* s)
     if (!LogOn())
         return;
     CreateDirectoryW(L"\\SDMemory\\VestaLogs", NULL);
+    wchar_t path[MAX_PATH];
+    if (!VLogPath(L"\\SDMemory\\VestaLogs", L"BTProxy", path))
+        return;
     HANDLE f = INVALID_HANDLE_VALUE;
     // the command thread and the stack's callback write at once (HU 2026-11-14: "POWER off" and "RESTART: PowerOff"
     // lines missing - the other one had the file): a few tries
     for (int i = 0; i < 5 && f == INVALID_HANDLE_VALUE; i++) {
         if (i)
             Sleep(10);
-        f = CreateFileW(L"\\SDMemory\\VestaLogs\\BTProxy.log", GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS,
-                        FILE_ATTRIBUTE_NORMAL, NULL);
+        f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     }
     if (f == INVALID_HANDLE_VALUE)
         return;

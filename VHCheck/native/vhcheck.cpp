@@ -7,8 +7,8 @@
 // read-only (COM3: whether the CAN panel's can_panel.exe holds it; VSP4/VSP5: what it hands out), a write into the
 // shell's folder, the MCU as a client for 20 s (as McuProbe), and - asked first, put back after - whether the CAN
 // panel's always-on-top window can be hidden or stayed under a top window of ours (it would lie over VestaHome).
-// The log always (one run by hand, no VestaHome to switch logs on): \SDMemory\VestaLogs\VHCheck.log, else the USB
-// disk's. Any firmware of this unit (the user 2026-11-20): its parts named by their build (FwKnown) - the CAN panel
+// The log always (one run by hand, no VestaHome to switch logs on): \SDMemory\VestaLogs\VHCheck_<boot>[_<date>].log,
+// else the USB disk's. Any firmware of this unit (the user 2026-11-20): its parts named by their build (FwKnown) - the CAN panel
 // carries 4123's OS with 4125's \ResidentFlash. On the PC (VHCheckPC.exe <folders>): the same for a firmware
 // unpacked there - the files, their functions, the firmware - each unit path looked for by its file name in the
 // folders (MAIN's 4125_unpacked, the \ResidentFlash modules of its SwDnl.upg by tools/upg_extract.py).
@@ -18,6 +18,7 @@
 #include <stdarg.h>
 #include "pecheck.h"
 #include "privacy.h"
+#include "vlogfile.h"   // VestaCore: a log per boot
 #include "needs.inc"
 #include "../../SPIPower/install/md5.h"
 
@@ -90,8 +91,8 @@ static bool LogPlace()   // the SD card, else a USB disk; neither - not run (the
         wchar_t dir[MAX_PATH];
         _snwprintf(dir, MAX_PATH, L"%s\\VestaLogs", kVol[i]);
         CreateDirectory(dir, NULL);
-        _snwprintf(s_log, MAX_PATH, L"%s\\VHCheck.log", dir);
-        return true;
+        if (VLogPath(dir, L"VHCheck", s_log))   // VHCheck_<boot>[_<date>].log: a file per boot (VestaCore vlogfile)
+            return true;
     }
     return false;
 }

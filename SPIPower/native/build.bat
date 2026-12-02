@@ -9,6 +9,9 @@ set PATH=%VS8%\Common7\IDE;%VC%\bin;%VC%\ce\bin\x86_arm;%PATH%
 set OUT=..\out
 
 cd /d "%~dp0"
+rem VestaCore (vlogfile.cpp: a log per boot) - the sibling working repo, else the submodule core\
+set CORE=%~dp0..\..\..\VestaCore
+if not exist "%CORE%\vlogfile.cpp" set CORE=%~dp0..\..\core
 if not exist obj\arm mkdir obj\arm
 if not exist "%OUT%" mkdir "%OUT%"
 
@@ -19,9 +22,9 @@ if errorlevel 1 goto fail
 "%VC%\ce\bin\x86_arm\armasm.exe" thunks.s -o obj\arm\thunks.obj
 if errorlevel 1 goto fail
 
-"%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c spipower_proxy.cpp intercept.cpp /Foobj\arm\ ^
+"%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c spipower_proxy.cpp intercept.cpp "%CORE%\vlogfile.cpp" /Foobj\arm\ ^
   /DUNICODE /D_UNICODE /DUNDER_CE=0x420 /D_WIN32_WCE=0x420 /DWINCE /DARM /D_ARM_ /DARMV4 /DNDEBUG ^
-  /I"%SDK%\Include" /I"%VC%\ce\include"
+  /I"%SDK%\Include" /I"%VC%\ce\include" /I"%CORE%"
 if errorlevel 1 goto fail
 
 "%VC%\ce\bin\x86_arm\link.exe" /nologo /DLL /SUBSYSTEM:WINDOWSCE,4.20 /MACHINE:ARM ^

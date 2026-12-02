@@ -15,7 +15,8 @@
 // messages reach nobody, VestaHome's ring included - and answers the messages the shell answered. A process of its
 // own: the watchdog never loads SPIPowerMgr.dll. It falls - started again (3 times); VestaStub.nomcu on the SD card /
 // USB disk - not started (a test without it). It goes before the original shell is started.
-// The log only on removable media: \SDMemory\VestaLogs\VestaStub.log (only with \SDMMC\VestaLogs.on). At the boot the
+// The log only on removable media: \SDMemory\VestaLogs\VestaStub_<boot>[_<date>].log, a file per boot (VestaCore
+// vlogfile; only with \SDMMC\VestaLogs.on). At the boot the
 // card is often not mounted yet (2026-10-24: no VestaStub.log ever): the lines go to RAM (\Temp\VestaStub.log, not the
 // flash) and are copied to the card as soon as it is there.
 // The PC build (testing) maps the HU's paths "\X\..." to "<exe folder>\hu\X\..." and takes the minute from
@@ -41,6 +42,7 @@
 #include "stb_image.h"
 #include "vupdate.h"   // VestaCore: the update asked from VestaHome (its boot job)
 #include "vtheme.h"    // VestaCore: the accents' table (kVAccents)
+#include "vlogfile.h"  // VestaCore: a log per boot
 
 static const int kMaxFails = 3;
 static wchar_t s_dir[MAX_PATH];   // our folder, with the trailing '\'
@@ -322,11 +324,10 @@ static void Log(const wchar_t* fmt, ...)
         return;
     HuPath(ram, L"\\Temp\\VestaStub.log");
     HuPath(dir, L"\\SDMemory\\VestaLogs");
-    HuPath(path, L"\\SDMemory\\VestaLogs\\VestaStub.log");
     if (!s_logFlushed) {
         Append(ram, b, n - 1);
         CreateDirectory(dir, NULL);   // fails without the card: the lines wait in RAM
-        if (!There(dir))
+        if (!There(dir) || !VLogPath(dir, L"VestaStub", path))
             return;
         HANDLE f = CreateFile(ram, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         if (f != INVALID_HANDLE_VALUE) {   // everything so far, this line included
@@ -339,7 +340,8 @@ static void Log(const wchar_t* fmt, ...)
         s_logFlushed = true;
         return;
     }
-    Append(path, b, n - 1);
+    if (VLogPath(dir, L"VestaStub", path))
+        Append(path, b, n - 1);
 }
 
 static int ReadCount()

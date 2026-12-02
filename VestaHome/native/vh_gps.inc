@@ -187,7 +187,7 @@ static void NmeaPortSet(bool on)
 // (12D1:155B) and the modem (12D1:1506), whole devices (Default\Default); the registry is new at every boot, so it
 // lasts until the unit restarts. With the modem in, the driver brings up its COM port from the third key (step 2,
 // 2026-10-29): a TAPI modem for Unimodem (an external one: AT, ATE0V1&C1&D2, then ATDT*99#). The driver logs into
-// VestaLogs\VestaModem.log. (its state: s_modemState, s_modemErr - in vh_diag.inc, which shows it)
+// VestaLogs\VestaModem_<boot>[_<date>].log. (its state: s_modemState, s_modemErr - in vh_diag.inc, which shows it)
 static const wchar_t kModemLine[] = L"VestaModem USB";   // Unimodem's line: the RAS entry's device
 
 static void ModemUsbSet()
@@ -506,7 +506,7 @@ static void ModemNet()   // the diagnostics' button: the driver registered, then
         return;
     }
     if (!m.port[0]) {
-        VLog(L"модем: нет COM-порта модема (вставлен? см. VestaModem.log)");
+        VLog(L"модем: нет COM-порта модема (вставлен? см. журнал VestaModem_*.log)");
         return;
     }
     if (!DialReady(m.rssi, m.mode, m.sim)) {   // (HU 2026-11-05: dialled at "99, 0" - hung for good)
