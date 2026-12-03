@@ -127,6 +127,10 @@ static int   s_btoLastAct = BTA_NONE, s_btoTries;
 static DWORD s_btoActTick;
 static bool  s_btoLetGo;       // we let the phone go (BT_CMD_PHONE "0"): connected by us when it is the phone's again
 static DWORD s_btoObdGoneTick; // the adapter's link closed then (0: not closed)
+static bool  s_btoRestarted, s_btoRepaired;   // since the owner was set: Bluetooth restarted / the adapter paired anew
+static DWORD s_btoHfTick;      // the phone's handsfree "connecting" with no link since then (0: not)
+static int   s_btRestart;      // Bluetooth's restart (BTA_BT_RESTART): 0 none, 1 off asked, 2 on asked
+static DWORD s_btRestartTick;
 
 static void BtPhoneLetGo()   // the phone disconnected, the stack's own connects off (the proxy)
 {
@@ -134,14 +138,15 @@ static void BtPhoneLetGo()   // the phone disconnected, the stack's own connects
     s_btoLetGo = true;
 }
 
-static bool BtPhoneOn(const BtState& bt)   // handsfree, music or internet
+static bool BtPhoneOn(const BtState& bt)   // handsfree, music or internet connected (btowner.h BtPhoneLinked)
 {
-    return bt.hf >= 1 || bt.av >= 1 || bt.pan == BT_PAN_ONLINE || bt.pan == BT_PAN_CONNECTING;
+    return BtPhoneLinked(bt.hf, bt.av, bt.pan == BT_PAN_ONLINE || bt.pan == BT_PAN_CONNECTING);
 }
 
 static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter connected by hand
 {
     s_btoTries = 0;
+    s_btoRestarted = s_btoRepaired = s_obdKeyLost = false;
     if (owner == s_cfg.btOwner)
         return;
     s_cfg.btOwner = owner;
@@ -152,6 +157,21 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
         ObdStop();
         BtCmdText(BT_CMD_PHONE, L"1");   // the stack's connects as they were
     }
+    NetModeSet(NetModeForOwner(owner, s_cfg.netMode), L"Bluetooth у OBD-адаптера - BT-модема нет");
+}
+
+static void BtOwnerTick();
+
+// Settings -> Bluetooth -> "Bluetooth для" (the user 2026-12-03: a clear switch): the phone - the adapter let go,
+// the phone connected once the adapter's link is closed; the adapter - the phone let go, the adapter connected
+static void BtOwnerChoose(int owner)
+{
+    if (owner == BTO_PHONE && s_cfg.btOwner != BTO_PHONE) {
+        BtPhoneBack(L"выбран телефон");
+    } else if (owner == BTO_OBD) {
+        BtOwnerSet(BTO_OBD);
+        BtOwnerTick();
+    }
 }
 
 // Bluetooth to the phone: the last one connected again by BtOwnerTick once the adapter's link is closed (the user
@@ -161,6 +181,18 @@ static void BtPhoneBack(const wchar_t* why)
     VLog(L"bt: %s - Bluetooth телефону (подключу его, когда связь с адаптером закроется)", why);
     s_btoLetGo = true;
     BtOwnerSet(BTO_PHONE);
+}
+
+// The adapter paired with its PIN (Settings -> OBD "Сопрячь", or the adapter's key lost: BTA_OBD_PAIR); no connect
+// meanwhile (s_obdPairTick)
+static void ObdPairNow()
+{
+    wchar_t t[40];
+    _snwprintf(t, 40, L"%s %S", s_obdAddr, kObdPins[s_obdPin]);
+    t[39] = 0;
+    VLog(L"obd: сопряжение %s", t);
+    s_obdPairTick = GetTickCount();
+    BtCmdText(BT_CMD_PAIR, t);
 }
 
 static void BtObdConnectNow()
@@ -205,6 +237,46 @@ static void BtPowerTick(const BtState& bt)   // the start: as it was left (Vesta
     }
 }
 
+// Bluetooth off and on (btowner.h BTA_BT_RESTART; the HU 2026-12-02): not the user's switch (bt.power kept); the
+// owner's steps wait meanwhile, then begin anew (the phone let go again for the adapter; the stack's own connect of the
+// phone first). Up to a minute.
+static void BtRestartBegin(const wchar_t* why)
+{
+    VLog(L"bt: перезапуск Bluetooth (выкл. и вкл.): %s", why);
+    s_btoRestarted = true;
+    s_btRestart = 1;
+    s_btRestartTick = GetTickCount();
+    BtCmdText(BT_CMD_POWER, L"0");
+}
+
+static bool BtRestartTick()   // true while it runs
+{
+    if (!s_btRestart)
+        return false;
+    int pw = BtPowerState();
+    DWORD now = GetTickCount();
+    if (s_btRestart == 1 && pw == BT_POW_OFF) {
+        VLog(L"bt: перезапуск: выключен за %u с - включаю", (unsigned)((now - s_btRestartTick) / 1000));
+        s_btRestart = 2;
+        BtCmdText(BT_CMD_POWER, L"1");
+    } else if (s_btRestart == 2 && pw == BT_POW_ON) {
+        VLog(L"bt: перезапуск: включён (всего %u с)", (unsigned)((now - s_btRestartTick) / 1000));
+        s_btRestart = 0;
+        s_btoLastAct = BTA_NONE;   // (the adapter's: the phone let go again)
+        if (s_cfg.btOwner == BTO_PHONE) {   // (the phone's: the stack's own connect first, ours 10 s on)
+            s_btoTries = 0;
+            s_btoLastAct = BTA_PHONE_CONNECT;
+        }
+        s_btoActTick = now;
+    } else if (now - s_btRestartTick > 60000) {
+        VLog(L"bt: перезапуск не закончился за 60 с (состояние %d)%s", pw, pw == BT_POW_OFF ? L" - включаю" : L"");
+        if (pw == BT_POW_OFF)
+            BtCmdText(BT_CMD_POWER, L"1");
+        s_btRestart = 0;
+    }
+    return s_btRestart != 0;
+}
+
 // Wi-Fi and Bluetooth side by side (coex.h): the joined network's channel to the proxy (Bluetooth keeps off it), and
 // a Wi-Fi without a link restarted 10 s after Bluetooth's off (the users 2026-11-28: Wi-Fi only after a reboot)
 static void CoexTick()
@@ -218,7 +290,8 @@ static void CoexTick()
     WifiInfo w;
     WifiGet(&w);
     int pw = BtPowerState(), ch = 0;
-    int act = CoexStep(&s_coex, pw == BT_POW_ON, pw == BT_POW_OFF, &w, s_cfg.wifiOn, GetTickCount(), &ch);
+    // (our own restart's off is not the user's: the Wi-Fi left alone)
+    int act = CoexStep(&s_coex, pw == BT_POW_ON, pw == BT_POW_OFF && !s_btRestart, &w, s_cfg.wifiOn, GetTickCount(), &ch);
     if (act & CX_AFH) {
         wchar_t t[8];
         _snwprintf(t, 8, L"%d", ch);
@@ -276,12 +349,16 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         return;
     BtPowerTick(bt);
     CoexTick();
+    if (BtRestartTick())
+        return;
     if (!kObdOn && s_cfg.btOwner == BTO_OBD)
         BtPhoneBack(L"OBD отключён в этой версии");
     ObdInfo o;
     ObdGet(&o);
-    if (o.state == OBD_ON && s_cfg.btOwner == BTO_OBD)
+    if (o.state == OBD_ON && s_cfg.btOwner == BTO_OBD) {
         s_btoTries = 0;
+        s_obdKeyLost = false;
+    }
     DWORD now = GetTickCount();
     bool gone = ObdGone();
     if (!gone) {
@@ -308,6 +385,14 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     in.lastAct = s_btoLastAct;
     in.sinceAct = now - s_btoActTick;
     in.tries = s_btoTries;
+    if (bt.hf != 1 || in.phone)   // (the handsfree "connecting" with no link: since when)
+        s_btoHfTick = 0;
+    else if (!s_btoHfTick)
+        s_btoHfTick = now | 1;
+    in.hfStuckMs = s_btoHfTick ? now - s_btoHfTick : 0;
+    in.restarted = s_btoRestarted;
+    in.keyLost = s_obdKeyLost;
+    in.repaired = s_btoRepaired;
     switch (BtOwnerStep(in)) {
     case BTA_PHONE_OFF:
         VLog(L"bt: Bluetooth у OBD-адаптера - телефон отключаю%s", in.phone ? L"" : L" (его ещё нет)");
@@ -337,6 +422,17 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     case BTA_OBD_STOP:
         VLog(L"obd: Bluetooth у телефона - адаптер отключаю");
         ObdStop();
+        break;
+    case BTA_BT_RESTART:
+        if (BtPowerState() != BT_POW_ON)   // (switched off by the user: left so)
+            break;
+        BtRestartBegin(in.owner == BTO_OBD ? L"телефон завис в подключении и не отключается - адаптеру мешает"
+                                           : L"телефон не подключился после OBD-адаптера");
+        break;
+    case BTA_OBD_PAIR:
+        VLog(L"obd: адаптер просит сопряжение при каждом подключении (ключ потерян) - сопрягаю заново");
+        s_btoRepaired = true;
+        ObdPairNow();
         break;
     }
 }

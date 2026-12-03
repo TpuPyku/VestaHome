@@ -9,9 +9,25 @@ static bool PhoneToLetGo(const BtOwnerIn& in)
     return in.phone && (in.lastAct != BTA_PHONE_OFF || in.sinceAct >= kBtoPhoneOffMs);
 }
 
+bool BtPhoneLinked(int hf, int av, bool panUp)
+{
+    return hf == 2 || av >= 1 || panUp;
+}
+
+static bool PhoneStuck(const BtOwnerIn& in)   // the handsfree stuck connecting, not restarted for it yet
+{
+    return in.hfStuckMs >= (DWORD)kBtoStuckMs && !in.restarted;
+}
+
+// the adapter idle and its link closed, no phone, no search or pairing on its way
+static bool ObdFree(const BtOwnerIn& in)
+{
+    return !in.phone && !in.obdBusy && in.obdGone && !in.hold;
+}
+
 static bool ObdToConnect(const BtOwnerIn& in)
 {
-    if (in.phone || in.obdBusy || !in.obdGone || in.hold)
+    if (!ObdFree(in) || (in.hfStuckMs && !in.restarted))   // (the phone connecting: waited for, or restarted once)
         return false;
     return in.sinceAct >= (DWORD)(in.lastAct == BTA_OBD_CONNECT ? kBtoObdRetryMs : kBtoObdWaitMs);
 }
@@ -32,7 +48,7 @@ static int PhoneStep(const BtOwnerIn& in)
     if (in.lastAct == BTA_PHONE_CONNECT && in.sinceAct < kBtoPhoneRetryMs)
         return BTA_NONE;
     if (in.tries >= kBtoPhoneTries)
-        return BTA_PHONE_GIVEUP;
+        return in.restarted ? BTA_PHONE_GIVEUP : BTA_BT_RESTART;
     return in.sinceObd >= kBtoSettleMs ? BTA_PHONE_CONNECT : BTA_NONE;
 }
 
@@ -56,14 +72,37 @@ int BtOwnerForPair(const char* asked, const char* obdAddr)
     return !*a && !*b ? BTO_OBD : BTO_PHONE;
 }
 
-int BtOwnerStep(const BtOwnerIn& in)
+// No adapter chosen or its tries used up, its link closed, nothing on its way: Bluetooth back to the phone
+static bool ObdGiveUp(const BtOwnerIn& in)
 {
-    if (in.owner != BTO_OBD)
-        return PhoneStep(in);
     bool busy = in.obdBusy || !in.obdGone;
-    if (!in.hold && !busy && (!in.obdAddr || in.tries >= kBtoObdTries))
+    return !in.hold && !busy && (!in.obdAddr || in.tries >= kBtoObdTries);
+}
+
+// The adapter's way cleared first: the phone stuck connecting - Bluetooth restarted; the adapter's key lost - paired
+// anew. BTA_NONE: nothing to clear (or not now)
+static int ObdClear(const BtOwnerIn& in)
+{
+    if (!ObdFree(in))
+        return BTA_NONE;
+    if (PhoneStuck(in))
+        return BTA_BT_RESTART;
+    return in.keyLost && !in.repaired && in.lastAct == BTA_OBD_CONNECT ? BTA_OBD_PAIR : BTA_NONE;
+}
+
+static int ObdStep(const BtOwnerIn& in)
+{
+    if (ObdGiveUp(in))
         return BTA_PHONE_BACK;
     if (PhoneToLetGo(in))
         return BTA_PHONE_OFF;
+    int clear = ObdClear(in);
+    if (clear != BTA_NONE)
+        return clear;
     return ObdToConnect(in) ? BTA_OBD_CONNECT : BTA_NONE;
+}
+
+int BtOwnerStep(const BtOwnerIn& in)
+{
+    return in.owner == BTO_OBD ? ObdStep(in) : PhoneStep(in);
 }

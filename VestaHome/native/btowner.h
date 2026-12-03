@@ -16,14 +16,21 @@ enum { kObdOn = 1 };
 // breaks the phone until a reboot" - we had let the phone go and turned the stack's own connects off, and our one
 // connect came while the adapter's link was still closing): BTA_PHONE_CONNECT the last phone once the adapter's link
 // is fully closed and settled, again while it does not come, BTA_PHONE_GIVEUP after its tries.
-enum { BTA_NONE, BTA_PHONE_OFF, BTA_OBD_CONNECT, BTA_OBD_STOP, BTA_PHONE_BACK, BTA_PHONE_CONNECT, BTA_PHONE_GIVEUP };
+// BTA_BT_RESTART (HU 2026-12-02, VestaLogs vhcan13): Bluetooth off and on once (the stack's Deinit ends every link,
+// its Init connects the last phone by itself, as at a boot) - the phone's handsfree stuck "connecting" after we let it
+// go (Hf_Disconnect refused it for minutes, the adapter never had its turn), or the phone not back after the adapter.
+// BTA_OBD_PAIR: the adapter asks a pairing at each connect and refuses after it (its key lost; paired anew with the
+// PIN it connected) - paired anew once.
+enum { BTA_NONE, BTA_PHONE_OFF, BTA_OBD_CONNECT, BTA_OBD_STOP, BTA_PHONE_BACK, BTA_PHONE_CONNECT, BTA_PHONE_GIVEUP,
+       BTA_BT_RESTART, BTA_OBD_PAIR };
 enum { kBtoPhoneOffMs = 10000,   // the phone back while the adapter has Bluetooth: let go again after that long
        kBtoObdWaitMs = 5000,     // the phone let go: the adapter connected after that long
        kBtoObdRetryMs = 30000,   // a connect failed: the next one after that long (since the last one began)
        kBtoObdTries = 3,         // connects in a row without success, then none until asked again
        kBtoSettleMs = 3000,      // the adapter's link closed: the phone connected after that long
        kBtoPhoneRetryMs = 10000, // the phone not come: connected again after that long
-       kBtoPhoneTries = 3 };     // the phone's connects, then given up (the user connects it by hand)
+       kBtoPhoneTries = 3,       // the phone's connects, then given up (the user connects it by hand)
+       kBtoStuckMs = 15000 };    // the phone's handsfree "connecting" that long with no link: stuck
 
 struct BtOwnerIn {
     int   owner;     // BTO_*
@@ -37,7 +44,14 @@ struct BtOwnerIn {
     int   lastAct;   // the last step taken for this owner (BTA_*), BTA_NONE none yet
     DWORD sinceAct;  // ms since it
     int   tries;     // the owner's connects since it was set (the adapter's: since it last connected)
+    DWORD hfStuckMs; // ms the phone's handsfree has been "connecting" with no link (0: not)
+    bool  restarted; // Bluetooth restarted (BTA_BT_RESTART) since the owner was set
+    bool  keyLost;   // the adapter asked a pairing during our connect (its key lost)
+    bool  repaired;  // paired anew (BTA_OBD_PAIR) since the owner was set
 };
+
+// The phone connected (handsfree 0x11 == 2, music 0x2B >= 1, the BT modem up); the handsfree's 1 is "connecting"
+bool BtPhoneLinked(int hf, int av, bool panUp);
 
 int BtOwnerStep(const BtOwnerIn& in);   // BTA_*
 // A pairing request accepted (HU 2026-11-30: the OBD adapter asks one on each connect, and giving Bluetooth to the

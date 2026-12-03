@@ -129,6 +129,7 @@ struct Cfg {
     int     netOp;                     // the modem's operator: 0 by the SIM (the driver's APN), 1.. MdmOps, then own
     wchar_t netApn[64], netUser[32], netPass[32];   // its APN, login, password (own, or the preset's)
     bool    netAuto;                   // dial when the modem is in, again after the link drops
+    int     netMode;                   // the internet over the air (netmode.h): NM_WIFI / NM_PAN; -1 not in the ini
     bool    phoneUsb;                  // the phone by cable: VestaTether.dll registered at the start (Android Auto, modem)
     bool    phoneAny;                  // ... "Режим совместимости": any USB device too (makers not in its list)
 };
@@ -156,6 +157,7 @@ static void CfgDefaults()
     s_cfg.wifiCoex = true;
     s_cfg.btPower = true;
     s_cfg.netAuto = true;   // (the user 2026-10-30: the modem in - online)
+    s_cfg.netMode = -1;     // (not in the ini: by the Wi-Fi's switch - LoadCfg)
     s_cfg.phoneUsb = true;  // (the user 2026-11-15, sheet 38: Android Auto and the modem by cable work - built in)
     s_cfg.nmeaCom = 6;
     s_cfg.saverMin = 5;
@@ -380,6 +382,15 @@ static void HomeWidgetsText(wchar_t* out, int cap)
     s_cfg.homeRaw[399] = 0;
 }
 
+// One internet over the air (the user 2026-12-03): an ini of before - the Wi-Fi's switch tells which; the OBD adapter's
+// Bluetooth leaves the Wi-Fi; the BT modem's mode keeps the Wi-Fi's radio off
+static void CfgNetMode()
+{
+    s_cfg.netMode = NetModeForOwner(s_cfg.btOwner, s_cfg.netMode < 0 ? (s_cfg.wifiOn ? NM_WIFI : NM_PAN) : s_cfg.netMode);
+    if (s_cfg.netMode == NM_PAN)
+        s_cfg.wifiOn = false;
+}
+
 static void LoadCfg()
 {
     CfgDefaults();
@@ -388,8 +399,10 @@ static void LoadCfg()
     CfgPath(path);
     DWORD size;
     char* buf = ReadAll(path, &size);
-    if (!buf)
+    if (!buf) {
+        CfgNetMode();
         return;
+    }
     char* p = Utf8Text(buf);
     wchar_t line[400];
     while (NextUtf8Line(&p, line, 400)) {
@@ -612,6 +625,8 @@ static void LoadCfg()
             wcsncpy(s_cfg.netPass, v, 31);
         } else if (!wcscmp(k, L"net.auto")) {
             s_cfg.netAuto = CfgBool(v);
+        } else if (!wcscmp(k, L"net.mode")) {
+            s_cfg.netMode = !wcscmp(v, L"pan") ? NM_PAN : NM_WIFI;
         } else if (!wcscmp(k, L"net.phoneusb")) {
             s_cfg.phoneUsb = CfgBool(v);
         } else if (!wcscmp(k, L"net.phoneany")) {
@@ -669,6 +684,7 @@ static void LoadCfg()
         }
     }
     free(buf);
+    CfgNetMode();
     if (resave)
         SaveCfg();
     // the old default next to the exe: the file moves into the speedcam folder, the setting with it
@@ -794,6 +810,10 @@ static void SaveCfg()
         k = _snwprintf(text + n, 12000 - n, L"# wifi.coex: the Wi-Fi driver's coexistence with Bluetooth, CoexEnable "
                        L"(Diagnostics; 1 as the firmware, 0 - the driver reloaded without it at each start)\r\n"
                        L"wifi.coex=%d\r\n", s_cfg.wifiCoex ? 1 : 0);
+        n += k > 0 ? k : 0;
+        k = _snwprintf(text + n, 12000 - n, L"# net.mode: the internet over the air, wifi or pan (the BT modem: the "
+                       L"Wi-Fi's radio kept off; Settings -> Network)\r\nnet.mode=%s\r\n",
+                       s_cfg.netMode == NM_PAN ? L"pan" : L"wifi");
         n += k > 0 ? k : 0;
         k = _snwprintf(text + n, 12000 - n, L"# rvc.lines: the camera's guide lines - 0 classic, 1 as the stock shell, "
                        L"2 modern, 3 modern with the wheels' tracks\r\nrvc.lines=%d\r\n", s_cfg.rvcLines);

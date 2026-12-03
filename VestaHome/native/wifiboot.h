@@ -40,18 +40,6 @@ static bool WifiHungNow(bool busy, unsigned since, unsigned now)
     return busy && now - since >= (unsigned)kHungMs;
 }
 
-// The BT modem (PAN) started by itself now? Not while the Wi-Fi joins a network, nor in the first kPanWaitWifiMs after
-// a saved network came in sight (the Wi-Fi's join first: a PAN with no answer hangs WZC; at the boot it came at ~27 s,
-// before the Wi-Fi's first join at 30-60 s). The Wi-Fi off or hung - the modem free (the only internet left).
-enum { kPanWaitWifiMs = 90000 };
-
-static bool PanMayStart(bool wifiOn, bool wifiHung, bool joining, bool savedSeen, unsigned sinceSavedMs)
-{
-    if (!wifiOn || wifiHung)
-        return true;
-    return !joining && (!savedSeen || sinceSavedMs >= (unsigned)kPanWaitWifiMs);
-}
-
 // The known networks' auto join (the poll): `last` the last try (0 none), `unlisted` - it found the network not yet in
 // the SDK's list (WZC sees a hotspot seconds before the SDK does, HU 2026-11-26: the boot's one try failed so, then a
 // minute's wait): again in 10 s, else in a minute (a refusal, or the join under way).

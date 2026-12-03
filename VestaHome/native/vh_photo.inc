@@ -684,6 +684,10 @@ static void DoActionOn(const Btn& b)
             ControlsToCfg();
         if (b.arg / 16 == G_CAMSND && b.arg % 16 > 0)
             Beep2();   // a sample: how it sounds over the radio
+        if (b.arg / 16 == G_NETMODE)   // (Settings -> Network: one internet over the air)
+            NetModeSet(b.arg % 16 ? NM_PAN : NM_WIFI, L"выбран в настройках");
+        if (b.arg / 16 == G_BTOWNER)   // (Settings -> Bluetooth: the phone or the OBD adapter)
+            BtOwnerChoose(b.arg % 16 ? BTO_OBD : BTO_PHONE);
         break;
     case A_KEYS:     OpenCfgKeys(b.arg); break;
     case A_HOMEGPS:  HomeFromGps(); break;
@@ -1043,17 +1047,12 @@ static void DoActionOn(const Btn& b)
         Redraw();
         break;
     }
-    case A_OBDPAIR: {
-        wchar_t t[40];
-        _snwprintf(t, 40, L"%s %S", s_obdAddr, kObdPins[s_obdPin]);
-        t[39] = 0;
-        VLog(L"obd: сопряжение %s", t);
+    case A_OBDPAIR:
         s_obdPairTick = GetTickCount();   // (first: no connect from the tick meanwhile)
         BtOwnerSet(BTO_OBD);
         BtOwnerTick();
-        BtCmdText(BT_CMD_PAIR, t);
+        ObdPairNow();
         break;
-    }
     case A_OBDCONN: {
         ObdInfo o;
         ObdGet(&o);
