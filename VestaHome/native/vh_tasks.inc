@@ -1132,6 +1132,33 @@ static void StockBack()
 #endif
 }
 
+static bool ProcRunning(const wchar_t* exe)   // a process of this file name runs
+{
+    TaskInfo* t = (TaskInfo*)calloc(1, sizeof(TaskInfo));
+    bool running = false;
+    if (t) {
+        TaskSample(t, s_wnd);
+        for (int i = 0; i < t->procCount; i++)
+            running = running || !_wcsicmp(t->proc[i].name, exe);
+        free(t);
+    }
+    return running;
+}
+
+// VestaHome started by hand while the stub's stock shell runs (G3NavHMI_orig.exe: the stub gave up - VestaHome fell
+// 3 times or 10 boots ended in its first minute - or the stock flag): the stub's give-up counter deleted, as the
+// installer does (the user 2026-12-03: VestaHome back from the next boot without reinstalling). Under the stub the
+// stock shell never runs, so its counter is left alone there.
+static void StubCntReset()
+{
+#ifdef UNDER_CE
+    static const wchar_t* kStubCnt = L"\\ResidentFlash\\navigation\\app\\VestaStub.cnt";
+    if (GetFileAttributes(kStubCnt) != 0xFFFFFFFF && ProcRunning(L"G3NavHMI_orig.exe"))
+        VLog(L"загрузчик: VestaHome запущен вручную при штатной оболочке - счётчик VestaStub.cnt %s, со следующей "
+             L"загрузки снова VestaHome", DeleteFile(kStubCnt) ? L"сброшен" : L"НЕ СБРОШЕН");
+#endif
+}
+
 // "ШТАТНАЯ" (the user 2026-10-22): the stock shell instead of VestaHome. Under VestaStub (G3NavHMI_orig.exe beside
 // it) - through the next boot (the user 2026-11-13: started on the fly the shell hung the unit - its Bluetooth does not
 // come up after ours is stopped): the flag \SDMMC\VestaStub.stock (the stub starts the shell at each boot while it is
@@ -1207,14 +1234,7 @@ static bool ShellStart()
         UpdateWindow(s_wnd);
         return false;
     }
-    TaskInfo* t = (TaskInfo*)calloc(1, sizeof(TaskInfo));
-    bool running = false;
-    if (t) {
-        TaskSample(t, s_wnd);
-        for (int i = 0; i < t->procCount; i++)
-            running = running || !_wcsicmp(t->proc[i].name, L"G3NavHMI.exe");
-        free(t);
-    }
+    bool running = ProcRunning(L"G3NavHMI.exe");
     if (!running) {
         PROCESS_INFORMATION pi;
         memset(&pi, 0, sizeof(pi));
