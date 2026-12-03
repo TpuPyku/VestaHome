@@ -9,6 +9,8 @@
 #ifndef PANSTATE_H
 #define PANSTATE_H
 
+#include <string.h>
+
 enum { PAN_ST_DEINIT, PAN_ST_CONNECTING, PAN_ST_CONNECTED, PAN_ST_DISCONNECTING, PAN_ST_READY };
 enum { kPanConnectRva = 0x17CF4, kPanStateRva = 0x2110C, kPanStuckMs = 15000 };
 
@@ -67,6 +69,30 @@ inline bool PanAddr(const char* text, unsigned char out[6])
             return false;
     }
     return true;
+}
+
+enum { kBtNoLink = 0x11 };   // btapi's BT_STATUS_NO_CONNECTION: #215 XCBM_GetLinkInfo's answer with no link
+
+// #215's answer in words, for the log
+inline const char* PanLinkWord(int r)
+{
+    return r == 0 ? "held" : r == kBtNoLink ? "none" : "?";
+}
+
+// LINKDROP: the link's end still awaited - the drop went out (#219: 0, or 2 pending) and the link is still there
+inline bool PanDropWaiting(int dropResult, int linkResult)
+{
+    return (dropResult == 0 || dropResult == 2) && linkResult != kBtNoLink;
+}
+
+// The phone among the stack's links (btapi #214 XCBM_GetConnections: count BD_ADDRs of 6 bytes, as PanAddr's); only
+// the room's worth looked at (room: the list's capacity in addresses)
+inline bool PanPhoneAmong(const unsigned char* list, unsigned long count, unsigned long room, const unsigned char bd[6])
+{
+    for (unsigned long i = 0; i < count && i < room; i++)
+        if (!memcmp(list + i * 6, bd, 6))
+            return true;
+    return false;
 }
 
 #endif

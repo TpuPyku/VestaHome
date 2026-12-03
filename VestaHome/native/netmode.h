@@ -65,4 +65,90 @@ inline bool PanStuck(int unanswered, int refusedAfter)
     return unanswered > 0 && refusedAfter > 0;
 }
 
+// The rescue (Ghidra 2026-12-03, PROJECT.md "the BT modem's hang"): the PAN flag lives in the kernel driver
+// xbtprot.dll and comes back only when the link to the phone goes - so the link is dropped (the proxy's
+// BT_CMD_LINKDROP: HCI Disconnect; music and calls fall for seconds - never in a call), the phone connected again and
+// the BT modem asked once more. Refused at once after that - the stack is stuck (PanStuck). Once till it is online.
+enum { PRS_IDLE, PRS_WAIT_CALL, PRS_DROPPED, PRS_RETRIED, PRS_USED };
+enum { PRA_NONE, PRA_DROP, PRA_CONNECT, PRA_PAN, PRA_STUCK };
+enum { kPanGoneMs = 5000,      // the phone gone that long: connected by us (the stack's own connect first)
+       kPanNoGoneMs = 10000,   // the phone never seen gone: the BT modem asked anyway
+       kPanBackMs = 60000 };   // the phone not back: given up
+
+struct PanRescue {
+    int      stage;   // PRS_*
+    unsigned since;   // the stage's start, ms
+    bool     gone;    // dropped: the phone seen gone
+    bool     asked;   // dropped: the phone's connect asked
+};
+
+struct PanRescueIn {
+    unsigned now;
+    bool     unanswered;   // this second: a connect left unanswered 20 s
+    bool     refused;      // this second: a connect refused
+    bool     online;
+    bool     call;         // a call or its sound on the phone
+    bool     phone;        // the phone's handsfree connected
+    bool     want;         // the BT modem still wanted (its mode, not switched off by hand)
+};
+
+inline int PanRescueTo(PanRescue* r, int stage, unsigned now, int act)
+{
+    PanRescue n = { stage, now, false, false };
+    *r = n;
+    return act;
+}
+
+inline int PanRescueAsk(PanRescue* r, bool phone, unsigned el)   // dropped, the phone not back: connected, once
+{
+    r->gone = r->gone || !phone;
+    if (phone || r->asked || el < (unsigned)kPanGoneMs)
+        return PRA_NONE;
+    r->asked = true;
+    return PRA_CONNECT;
+}
+
+inline int PanRescueBack(PanRescue* r, const PanRescueIn& in)   // dropped: the phone gone and back
+{
+    unsigned el = in.now - r->since;
+    if (!in.want)
+        return PanRescueTo(r, PRS_IDLE, in.now, PRA_NONE);
+    if (in.phone && (r->gone || el >= (unsigned)kPanNoGoneMs))
+        return PanRescueTo(r, PRS_RETRIED, in.now, PRA_PAN);
+    if (el >= (unsigned)kPanBackMs)
+        return PanRescueTo(r, PRS_USED, in.now, PRA_NONE);
+    return PanRescueAsk(r, in.phone, el);
+}
+
+inline int PanRescueRetried(PanRescue* r, const PanRescueIn& in)   // the BT modem asked once more
+{
+    if (in.refused)
+        return PanRescueTo(r, PRS_USED, in.now, PRA_STUCK);
+    if (in.unanswered)
+        return PanRescueTo(r, PRS_USED, in.now, PRA_NONE);
+    return PRA_NONE;
+}
+
+inline int PanRescueWait(PanRescue* r, const PanRescueIn& in)   // left unanswered: dropped once no call
+{
+    if (!in.want)
+        return PanRescueTo(r, PRS_IDLE, in.now, PRA_NONE);
+    return in.call ? PRA_NONE : PanRescueTo(r, PRS_DROPPED, in.now, PRA_DROP);
+}
+
+// Once a second. PRA_* to do.
+inline int PanRescueStep(PanRescue* r, const PanRescueIn& in)
+{
+    if (in.online)
+        return PanRescueTo(r, PRS_IDLE, in.now, PRA_NONE);
+    if (r->stage == PRS_IDLE && in.unanswered)
+        PanRescueTo(r, PRS_WAIT_CALL, in.now, PRA_NONE);
+    switch (r->stage) {
+    case PRS_WAIT_CALL: return PanRescueWait(r, in);
+    case PRS_DROPPED:   return PanRescueBack(r, in);
+    case PRS_RETRIED:   return PanRescueRetried(r, in);
+    }
+    return PRA_NONE;
+}
+
 #endif

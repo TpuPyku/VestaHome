@@ -844,6 +844,7 @@ typedef int (*BtFn1)(int);
 typedef void (*BtCbFn)(int* ev);
 extern "C" void BtProxyAttach(HMODULE real);   // bt_proxy.cpp (BT_HOST): the BT proxy's work in our process
 extern "C" int BtProxyInit(BtCbFn cb);
+extern "C" void BtProxyStop();               // (the stack's user of its BT_CMD_LINKDROP given back)
 static BtFn0 s_btDeinit;
 static int BtDeinitNow() { return ((BtFn0)g_real[IDX_Flc_Bluetooth_Deinit])(); }
 extern "C" int proxy_Flc_Bluetooth_Av_Play(unsigned, unsigned, unsigned, unsigned);    // (bt_proxy.cpp: the call
@@ -1027,6 +1028,7 @@ static void BtHostStart()
 static void BtHostStop()
 {
     if (s_btUp && s_btDeinit) {
+        BtProxyStop();
         s_btDeinit();
         Log(L"bt: стек остановлен");
     }

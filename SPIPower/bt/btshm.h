@@ -85,7 +85,13 @@ enum { BT_CMD_NONE, BT_CMD_PLAYPAUSE, BT_CMD_PLAY, BT_CMD_PAUSE, BT_CMD_NEXT, BT
                      the proxy puts it back after Bluetooth's on */,
        BT_CMD_AUDIOKICK /* Av_Mute(1), ~200 ms, Av_Mute(0): the phone's music sink stopped and started again (field
                            log VL6 2026-12-02: no sound till a reboot after a start in reverse; the SDK's Av_Mute acts
-                           only on a live sink - VestaHome sends it once the stream is live, btkick.h) */ };
+                           only on a live sink - VestaHome sends it once the stream is live, btkick.h) */,
+       BT_CMD_LINKDROP /* no text: the link to the phone last asked for PAN (BT_CMD_PAN) dropped - btapi #181
+                          XCBM_RegisterUser (once) + #219 XCBM_ForceDisconnect(BD_ADDR, 0x13): HCI Disconnect, every
+                          profile told "link lost", so the kernel driver's PAN flag comes back (Ghidra 2026-12-03: a
+                          connect the phone never answered holds it till a reboot otherwise); then #215
+                          XCBM_GetLinkInfo up to 5 s till 0x11 (no link). cmdResult: #219's, 3 no PAN phone known,
+                          -1 no btapi. Music and calls fall for seconds - VestaHome never sends it in a call */ };
 enum { BT_POW_ON, BT_POW_GOING_OFF, BT_POW_OFF, BT_POW_GOING_ON };   // (0: a proxy older than it - on)
 enum { BT_PAN_IDLE, BT_PAN_CONNECTING, BT_PAN_ONLINE, BT_PAN_FAILED };
 enum { BT_CALL_NONE, BT_CALL_INCOMING, BT_CALL_DIALING, BT_CALL_ALERTING, BT_CALL_ACTIVE, BT_CALL_HELD, BT_CALL_WAITING };

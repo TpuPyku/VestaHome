@@ -46,7 +46,7 @@ static const unsigned int kDrillSize = 357u;
 
 // the Bluetooth proxy (bt\) and the factory SDK it replaces (official package); a FLC_BLUETOOTH_SDK.dll
 // that is neither is left alone
-static const char* kBtProxyMd5 = "0b8236ef860ea5acdf80018ead6d8027";   // out\FLC_BLUETOOTH_SDK.dll
+static const char* kBtProxyMd5 = "47017446ab5b0634ef60032ad00faf04";   // out\FLC_BLUETOOTH_SDK.dll
 static const char* kBtFactoryMd5 = "7ebcbf0e6dbc7e6243fc022e7b02efd7";
 static const unsigned int kBtFactorySize = 134144u;
 

@@ -113,9 +113,36 @@ static void TestAddr()
     Check(PanAddr("00:00:00:00:00:09", a) && a[0] == 9 && a[5] == 0, "address: zeros kept");
 }
 
+static void TestAmong()
+{
+    unsigned char bd[6] = { 4, 3, 2, 1, 0xE2, 0xA4 };
+    unsigned char list[3 * 6] = { 9, 9, 9, 9, 9, 9, 4, 3, 2, 1, 0xE2, 0xA4, 1, 1, 1, 1, 1, 1 };
+    Check(PanPhoneAmong(list, 3, 3, bd), "connections: the phone second of three");
+    Check(!PanPhoneAmong(list, 1, 3, bd), "connections: only the first counted - not there");
+    Check(!PanPhoneAmong(list, 0, 3, bd), "connections: none");
+    Check(PanPhoneAmong(list, 7, 3, bd), "connections: a count over the room - only the room looked at");
+    unsigned char other[6] = { 4, 3, 2, 1, 0xE2, 0xA5 };
+    Check(!PanPhoneAmong(list, 3, 3, other), "connections: one byte off - another device");
+    Check(PanPhoneAmong(list + 6, 1, 1, bd), "connections: the phone first");
+    unsigned char four[4 * 6] = { 0 };
+    memcpy(four + 3 * 6, bd, 6);
+    Check(!PanPhoneAmong(four, 4, 3, bd), "connections: the phone past the room - not looked at");
+}
+
+static void TestLink()
+{
+    Check(!strcmp(PanLinkWord(0), "held") && !strcmp(PanLinkWord(kBtNoLink), "none") && !strcmp(PanLinkWord(1), "?"),
+          "link info in words");
+    Check(PanDropWaiting(0, 0) && PanDropWaiting(2, 0), "drop sent (done / pending), link still there - wait");
+    Check(!PanDropWaiting(0, kBtNoLink) && !PanDropWaiting(2, kBtNoLink), "drop sent, link gone - done");
+    Check(!PanDropWaiting(1, 0) && !PanDropWaiting(0x12, 0), "drop refused - no wait");
+}
+
 int main(int argc, char** argv)
 {
     TestAddr();
+    TestAmong();
+    TestLink();
     TestStates();
     TestMadeUp();
     if (argc > 1)

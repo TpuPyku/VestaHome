@@ -1186,11 +1186,17 @@ static int   s_panMiss;
 // the BT modem's stack stuck (netmode.h PanStuck): connects left unanswered 20 s and refusals after them, this boot
 // (the stack keeps it over the phone's comings and goings and Bluetooth's off / on)
 static int   s_panNoAnswer, s_panRefused;
+// ... and its rescue (netmode.h PanRescueStep): the link to the phone dropped, the phone and the BT modem again
+static PanRescue s_panRescue;          // (zero: PRS_IDLE)
+static bool      s_panUnanswered;      // PanAuto: a connect left unanswered 20 s this second
+static wchar_t   s_panRescueAddr[20];  // the phone whose link was dropped
 
 static void NetPanLabel(const BtState& bt, bool phone, wchar_t* s, int cap)   // (40 characters at most: the button)
 {
     if (s_cfg.netMode != NM_PAN)
         wcsncpy(s, L"выключен: выбран интернет через Wi-Fi", cap);
+    else if (s_panRescue.stage == PRS_DROPPED)
+        wcsncpy(s, L"нет ответа: переподключаю телефон…", cap);
     else if (!phone)
         wcsncpy(s, L"телефон не подключён по Bluetooth", cap);
     else if (bt.pan != BT_PAN_ONLINE && PanStuck(s_panNoAnswer, s_panRefused))
@@ -1332,6 +1338,7 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
     if (bt.pan == BT_PAN_CONNECTING && s_panConn && now - s_panConn > 20000) {   // no answer: let it go
         s_panMiss++;
         s_panNoAnswer++;
+        s_panUnanswered = true;
         PanSend(bt, false);
         s_panNext = now + s_panWait;
         return;
@@ -1349,6 +1356,7 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
     WifiInfo w;
     WifiGet(&w);
     if (!s_cfg.netAuto || s_panHeld || s_panMiss >= 2 || PanStuck(s_panNoAnswer, s_panRefused) ||
+        s_panRescue.stage == PRS_DROPPED ||
         !PanModeAllows(s_cfg.netMode, s_cfg.btOwner, w.state, WifiHung()) || bt.pan == BT_PAN_CONNECTING ||
         bt.av < 1 || bt.call[0] != BT_CALL_NONE ||
         now - s_panPhone < 10000 || (LONG)(now - s_panNext) < 0 || NetOther())
@@ -1416,6 +1424,43 @@ static void NetModeTick()   // every second
     }
 }
 
+// Every second: the BT modem's rescue (netmode.h PanRescueStep) - the drop not in a call, the phone connected again if
+// the stack does not, the BT modem once more; refused at once after it - stuck (PanStuck)
+static void PanRescueTick(const BtState& bt, bool refused)
+{
+    PanRescueIn in;
+    in.now = GetTickCount();
+    in.unanswered = s_panUnanswered;
+    s_panUnanswered = false;
+    in.refused = refused;
+    in.online = bt.pan == BT_PAN_ONLINE;
+    in.call = bt.call[0] != BT_CALL_NONE || bt.call[1] != BT_CALL_NONE || bt.hfAudio == 1;
+    in.phone = bt.hf == 2;
+    in.want = s_cfg.netMode == NM_PAN && !s_panHeld;
+    switch (PanRescueStep(&s_panRescue, in)) {
+    case PRA_DROP:
+        VLog(L"BT-модем: телефон не ответил - разрываю связь и подключаю заново");
+        MultiByteToWideChar(CP_ACP, 0, bt.devAddr, -1, s_panRescueAddr, 20);
+        s_panRescueAddr[19] = 0;
+        s_panNoAnswer = s_panRefused = 0;   // (the drop frees the stack's PAN: not stuck unless the retry says so)
+        BtCmd(BT_CMD_LINKDROP);
+        break;
+    case PRA_CONNECT:
+        VLog(L"BT-модем: телефон не вернулся сам - подключаю");
+        BtCmdText(BT_CMD_CONNECT, s_panRescueAddr[0] ? s_panRescueAddr : s_cfg.btLast);
+        break;
+    case PRA_PAN:
+        VLog(L"BT-модем: телефон снова подключён - запрашиваю BT-модем ещё раз");
+        s_panNext = in.now + s_panWait;   // (PanAuto not at the same time)
+        PanSend(bt, true);
+        break;
+    case PRA_STUCK:
+        VLog(L"BT-модем: и после разрыва связи стек отказывает сразу - поможет только перезагрузка ГУ");
+        s_panNoAnswer = s_panRefused = 1;   // PanStuck: no more tries this boot
+        break;
+    }
+}
+
 // Every second: the state's changes logged; online - the adapter's address, asked till it has one
 static void NetPanWatch()
 {
@@ -1424,7 +1469,8 @@ static void NetPanWatch()
     BtState bt;
     if (!BtGet(&bt, NULL))
         return;
-    if (bt.pan != s_last || (bt.pan == BT_PAN_FAILED && bt.panTick != s_lastTick)) {   // (each refusal: they come
+    bool refused = bt.pan == BT_PAN_FAILED && (bt.pan != s_last || bt.panTick != s_lastTick);
+    if (bt.pan != s_last || refused) {   // (each refusal: they come
         static const wchar_t* kNames[4] = { L"нет", L"подключение", L"в сети", L"не вышло" };     //  one after another)
         VLog(L"BT-модем: %s", bt.pan >= 0 && bt.pan < 4 ? kNames[bt.pan] : L"?");
         if (bt.pan == BT_PAN_FAILED && s_panNoAnswer && !s_panRefused++)
@@ -1452,6 +1498,7 @@ static void NetPanWatch()
         s_panMiss = 0;
         s_panWait = 60000;   // (HU 2026-11-30: the waits doubled over three phone returns, after OBD the next try was 5 min off)
     }
+    PanRescueTick(bt, refused);
 }
 
 static void ScrSetNet(HDC dc)

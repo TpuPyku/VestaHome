@@ -103,6 +103,120 @@ static void Stuck()
     Check(PanStuck(1, 1), "stuck: a refusal after one left unanswered");
 }
 
+static PanRescue Fresh()   // as VestaHome's: zero - idle
+{
+    PanRescue r = { PRS_IDLE };
+    return r;
+}
+
+// the BT modem's rescue: a second with nothing new, the phone connected, no call, the modem wanted
+static PanRescueIn Sec(unsigned now)
+{
+    PanRescueIn in;
+    in.now = now;
+    in.unanswered = in.refused = in.online = in.call = false;
+    in.phone = in.want = true;
+    return in;
+}
+
+static int Step(PanRescue* r, PanRescueIn in)
+{
+    return PanRescueStep(r, in);
+}
+
+static PanRescue Dropped()   // the link dropped at 1000 ms
+{
+    PanRescue r = Fresh();
+    PanRescueIn in = Sec(1000);
+    in.unanswered = true;
+    Step(&r, in);
+    return r;
+}
+
+static void RescueDrop()
+{
+    PanRescue r = Fresh();
+    Check(Step(&r, Sec(0)) == PRA_NONE && r.stage == PRS_IDLE, "rescue: nothing happened - nothing");
+    PanRescueIn in = Sec(1000);
+    in.unanswered = true;
+    Check(Step(&r, in) == PRA_DROP && r.stage == PRS_DROPPED, "rescue: left unanswered, no call - the link dropped");
+    r = Fresh();
+    in.call = true;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_WAIT_CALL, "rescue: unanswered in a call - waits for its end");
+    in = Sec(5000);
+    in.call = true;
+    Check(Step(&r, in) == PRA_NONE, "rescue: the call goes on - still waiting");
+    Check(Step(&r, Sec(9000)) == PRA_DROP && r.stage == PRS_DROPPED && r.since == 9000,
+          "rescue: the call over - the link dropped then");
+    r = Fresh();
+    in = Sec(1000);
+    in.call = true;
+    in.unanswered = true;
+    Step(&r, in);
+    in = Sec(2000);
+    in.want = false;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_IDLE, "rescue: waiting for a call's end, the modem not wanted - given up");
+}
+
+static void RescueBack()
+{
+    PanRescue r = Dropped();
+    Check(Step(&r, Sec(2000)) == PRA_NONE, "rescue: the phone not seen gone yet - waits");
+    Check(Step(&r, Sec(3000)) == PRA_NONE && !r.gone, "rescue: the phone still there - not taken as gone and back");
+    PanRescueIn in = Sec(2500);
+    in.phone = false;
+    Check(Step(&r, in) == PRA_NONE && r.gone, "rescue: the phone gone");
+    in.now = 1000 + kPanGoneMs - 1;
+    Check(Step(&r, in) == PRA_NONE, "rescue: gone, the stack's own connect given its time");
+    in.now = 1000 + kPanGoneMs;
+    Check(Step(&r, in) == PRA_CONNECT, "rescue: gone 5 s - the phone connected");
+    in.now += 1000;
+    Check(Step(&r, in) == PRA_NONE, "rescue: the connect asked once");
+    Check(Step(&r, Sec(9000)) == PRA_PAN && r.stage == PRS_RETRIED, "rescue: the phone back - the BT modem once more");
+
+    r = Dropped();
+    Check(Step(&r, Sec(1000 + kPanNoGoneMs - 1)) == PRA_NONE, "rescue: never seen gone - waits a while");
+    Check(Step(&r, Sec(1000 + kPanNoGoneMs)) == PRA_PAN, "rescue: never seen gone - the BT modem once more anyway");
+
+    r = Dropped();
+    in = Sec(1000 + kPanBackMs);
+    in.phone = false;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_USED, "rescue: the phone not back in a minute - given up");
+    r = Dropped();
+    in = Sec(3000);
+    in.want = false;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_IDLE, "rescue: dropped, the modem no longer wanted - no retry");
+}
+
+static void RescueEnd()
+{
+    PanRescue r = Dropped();
+    Step(&r, Sec(1000 + kPanNoGoneMs));   // retried
+    PanRescueIn in = Sec(20000);
+    in.refused = true;
+    Check(Step(&r, in) == PRA_STUCK && r.stage == PRS_USED, "rescue: the retry refused at once - the stack is stuck");
+    in = Sec(30000);
+    in.unanswered = true;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_USED, "rescue: used - no second drop");
+    in = Sec(31000);
+    in.online = true;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_IDLE, "rescue: online - ready for the next time");
+
+    r = Dropped();
+    Step(&r, Sec(1000 + kPanNoGoneMs));
+    in = Sec(40000);
+    in.unanswered = true;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_USED, "rescue: the retry unanswered too - no more drops");
+    r = Dropped();
+    in = Sec(1500);
+    in.refused = true;
+    in.phone = false;
+    Check(Step(&r, in) == PRA_NONE && r.stage == PRS_DROPPED, "rescue: a refusal from the drop itself - not counted");
+    r = Dropped();
+    Step(&r, Sec(1000 + kPanNoGoneMs));
+    Check(Step(&r, Sec(25000)) == PRA_NONE && r.stage == PRS_RETRIED, "rescue: the retry under way - waits");
+}
+
 int main()
 {
     Pair();
@@ -110,6 +224,9 @@ int main()
     WifiModeSteps();
     PanAllowed();
     Stuck();
+    RescueDrop();
+    RescueBack();
+    RescueEnd();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }
