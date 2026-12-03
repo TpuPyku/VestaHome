@@ -658,10 +658,12 @@ static void WRadio(HDC dc, int x, int y)
 }
 
 // The weather's sign in a 64 x 64 box: sun, sun and cloud, cloud, and the cloud with rain, snow or lightning; fog.
+// The weather's picture on the saver, all of it in the text's colour fg (the user 2026-12-03: at night it dims with
+// the text - the sun was orange, bright)
 static void WxIcon(HDC dc, int kind, int x, int y, COLORREF fg)
 {
     if (kind == WX_SUN) {
-        Ico(dc, IC_SUN, x + 4, y + 4, 56, kOrange);
+        Ico(dc, IC_SUN, x + 4, y + 4, 56, fg);
         return;
     }
     if (kind == WX_FOG) {
@@ -670,11 +672,11 @@ static void WxIcon(HDC dc, int kind, int x, int y, COLORREF fg)
         return;
     }
     if (kind == WX_PART)
-        Ico(dc, IC_SUN, x - 2, y - 2, 42, kOrange);
+        Ico(dc, IC_SUN, x - 2, y - 2, 42, fg);
     Ico(dc, IC_CLOUD, x + 12, y + 6, 50, fg);
     for (int i = 0; i < 3; i++) {
         if (kind == WX_RAIN || kind == WX_STORM)
-            Line(dc, x + 26 + i * 11, y + 46, x + 22 + i * 11, y + 58, 3, kind == WX_STORM && i == 1 ? kOrange : kMuted);
+            Line(dc, x + 26 + i * 11, y + 46, x + 22 + i * 11, y + 58, 3, kind == WX_STORM && i == 1 ? fg : kMuted);
         else if (kind == WX_SNOW)
             Disc(dc, x + 26 + i * 11, y + 52, 3, fg);
     }
