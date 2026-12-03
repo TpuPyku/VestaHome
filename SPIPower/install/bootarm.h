@@ -1,6 +1,7 @@
 // bootarm.h - the boot job's decisions (the installer, BOOT MODE in spipower_install.cpp), kept apart to be tested
 // on the PC (test_bootarm.bat).
 #pragma once
+#include <stdio.h>
 #include <string.h>
 
 // Arming a boot job while \ResidentFlash\SwUpdate.flag is there already (user 2026-11-26, AppLauncher removed): 0x02 is
@@ -105,4 +106,52 @@ inline int SessionStartWhat(bool initExists, bool canrecJob)
 inline bool InitFallbackPanel(bool panelExists, bool updateFlag)
 {
     return panelExists && !updateFlag;
+}
+
+// The boot run's outcome (the user 2026-12-03: our SwDnl.exe stayed on the card after an update and got in the way of
+// the next one): BootRun deletes \SDMemory\SPIPower_boot\result.txt at its start and, after a job's parts, writes
+// "ok" or "fail" + CRLF + the job. Read by VestaStub (the cleanup below). Anything else, or no file - none.
+enum { BOOTRES_NONE, BOOTRES_FAIL, BOOTRES_OK };
+
+inline bool BootResultWord(const char* t, int n, const char* w)   // the first line is exactly w
+{
+    int len = (int)strlen(w);
+    return n >= len && !memcmp(t, w, len) && (n == len || t[len] == '\r' || t[len] == '\n' || t[len] == ' ');
+}
+
+inline int BootResultParse(const char* t, int n)
+{
+    if (BootResultWord(t, n, "ok"))
+        return BOOTRES_OK;
+    return BootResultWord(t, n, "fail") ? BOOTRES_FAIL : BOOTRES_NONE;
+}
+
+inline void BootResultText(char* out, int cap, bool ok, const char* job)   // what BootRun writes
+{
+    _snprintf(out, cap, "%s\r\n%s", ok ? "ok" : "fail", job);
+    out[cap - 1] = 0;
+}
+
+// Our SwDnl.exe left on the card after a boot job: removed (by VestaStub, once VestaHome has lived its minute) only
+// when nothing waits for it - no job, no SwUpdate.flag (whoever armed it: ours, Main.exe after failed shells, a
+// factory update) - and the last run succeeded. A failed run keeps it (and the job's files, boot.log) for a retry; no
+// result (an installer older than the result file, a reset in the middle) - kept too. CLEAN_REMOVE then still needs
+// our installer's mark in the file (BootCleanOurs): never a file by its name alone.
+enum { CLEAN_REMOVE, CLEAN_NONE, CLEAN_PENDING, CLEAN_FAILED, CLEAN_NO_RESULT, CLEAN_FOREIGN };
+
+inline int BootCleanVerdict(bool exeThere, bool jobPending, bool flagSet, int result)
+{
+    if (!exeThere)
+        return CLEAN_NONE;
+    if (jobPending || flagSet)
+        return CLEAN_PENDING;
+    if (result == BOOTRES_FAIL)
+        return CLEAN_FAILED;
+    return result == BOOTRES_OK ? CLEAN_REMOVE : CLEAN_NO_RESULT;
+}
+
+// The mark (VHINSTVER:, read through BootMarkScan) checked last: the file is read only when everything else says remove.
+inline int BootCleanOurs(int verdict, bool marked)
+{
+    return verdict == CLEAN_REMOVE && !marked ? CLEAN_FOREIGN : verdict;
 }

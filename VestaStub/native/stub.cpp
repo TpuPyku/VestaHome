@@ -43,6 +43,8 @@
 #include "../../SPIPower/native/mcushm.h"   // VestaHome's ring of MCU messages (ShmPut)
 #include "../../SPIPower/native/mcucmd.h"   // VestaHome's MCU calls (CmdThread)
 #include "../../SPIPower/bt/g_btproxy.h"   // the SDK's functions (g_real[], bt_proxy.cpp built in with BT_HOST)
+#include "../../SPIPower/install/bootarm.h"   // the installer's boot job: its result, our SwDnl.exe's cleanup
+#include "../../SPIPower/install/ourinst.h"   // IsOurInstaller (its mark)
 #include "stb_image.h"
 #include "vupdate.h"   // VestaCore: the update asked from VestaHome (its boot job)
 #include "vtheme.h"    // VestaCore: the accents' table (kVAccents)
@@ -1263,6 +1265,63 @@ static bool FindVesta(wchar_t* exe)
     return false;
 }
 
+// ---- our installer's copy left on the SD card by its boot job (the user 2026-12-03: \SDMemory\SwDnl.exe stayed after
+// an update and got in the way of the next one; bootarm.h BootCleanVerdict). Looked at once per boot, when VestaHome
+// has lived its minute (the install works; the installer's boot run ended long ago, its exe is free): removed when no
+// job waits, SwUpdate.flag is not there (only looked at, never written), the run's result.txt says ok and the file has
+// the installer's mark. The job's staged files go with it; boot.log (and VestaHome's canrec.now) stay.
+static int BootResultRead(const wchar_t* path)
+{
+    char t[16];
+    DWORD got = 0;
+    HANDLE h = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return BOOTRES_NONE;
+    if (!ReadFile(h, t, sizeof(t), &got, NULL))
+        got = 0;
+    CloseHandle(h);
+    return BootResultParse(t, (int)got);
+}
+
+static void BootPath(wchar_t* out, const wchar_t* name)   // in \SDMemory\SPIPower_boot
+{
+    wchar_t p[MAX_PATH];
+    _snwprintf(p, MAX_PATH - 1, L"\\SDMemory\\SPIPower_boot\\%s", name);
+    p[MAX_PATH - 1] = 0;
+    HuPath(out, p);
+}
+
+static void BootClean()
+{
+    static const wchar_t* const kWhy[] = { L"", L"", L"задание ждёт загрузки или заряжен SwUpdate.flag",
+        L"последнее задание не удалось - оставлен для повтора", L"нет итога задания (старый установщик или сброс)",
+        L"не наш установщик (нет метки)" };
+    static const wchar_t* const kStaged[] = { L"VestaStub.exe", L"SPIPowerMgr.dll", L"FLC_BLUETOOTH_SDK.dll",
+                                              L"result.txt" };   // (the result last: a stop halfway leaves no "ok")
+    wchar_t exe[MAX_PATH], job[MAX_PATH], flag[MAX_PATH], res[MAX_PATH], p[MAX_PATH];
+    HuPath(exe, L"\\SDMemory\\SwDnl.exe");
+    HuPath(flag, L"\\ResidentFlash\\SwUpdate.flag");
+    BootPath(job, L"job.txt");
+    BootPath(res, L"result.txt");
+    int v = BootCleanVerdict(There(exe), There(job), There(flag), BootResultRead(res));
+    v = BootCleanOurs(v, v == CLEAN_REMOVE && IsOurInstaller(exe));
+    if (v == CLEAN_NONE)
+        return;
+    if (v != CLEAN_REMOVE) {
+        Log(L"SwDnl.exe на SD оставлен: %s", kWhy[v]);
+        return;
+    }
+    if (!DeleteFile(exe)) {
+        Log(L"SwDnl.exe на SD не удалился (%u) - попробую при следующей загрузке", GetLastError());
+        return;
+    }
+    for (int i = 0; i < (int)(sizeof(kStaged) / sizeof(kStaged[0])); i++) {
+        BootPath(p, kStaged[i]);
+        DeleteFile(p);
+    }
+    Log(L"убран SwDnl.exe с SD: наш установщик, задание выполнено успешно; файлы задания убраны, boot.log оставлен");
+}
+
 #ifdef UNDER_CE
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
 #else
@@ -1341,6 +1400,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
     GetModuleFileName(NULL, self, MAX_PATH);
     WatchdogStart();   // (only when VestaHome goes in place of the shell: the shell starts its own)
     HostStart(self);
+    bool cleaned = false;   // our SwDnl.exe looked at (BootClean)
 
     for (;;) {
         if (StubCntVerdict(sc) != STUB_GO) {
@@ -1386,6 +1446,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
                 StubCntLived(&sc);
                 CntSave(sc);
                 Log(L"VestaHome работает %u с: счётчики сброшены", okMs / 1000);
+                if (!cleaned) {   // (once per boot: VestaHome may live its minute again after a later fall)
+                    cleaned = true;
+                    BootClean();
+                }
             } else if (r == WAIT_OBJECT_0 + 1) {
                 DWORD hc = 0;
                 GetExitCodeProcess(s_mcuHost, &hc);
