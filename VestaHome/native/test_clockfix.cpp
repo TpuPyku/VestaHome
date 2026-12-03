@@ -89,10 +89,165 @@ static void TestHttp()
     Check(HttpDate("Fri, 20 Nov 2026 10:00:00 GMT", &t) && t.wMilliseconds == 0 && t.wDayOfWeek == 0, "the rest 0");
 }
 
+// GPS time t (s) seen at tick k, the clock off by d (s): what the check says
+static int Step(GpsClock* c, __int64 t, DWORD k, __int64 d)
+{
+    return GpsClockStep(c, t, k, d);
+}
+
+static void TestGpsSteady()
+{
+    GpsClock c;
+    memset(&c, 0, sizeof(c));
+    Check(Step(&c, 1000, 5000, 100) == GCLK_WAIT, "the first fix - nothing yet");
+    Check(Step(&c, 1000, 5000, 100) == GCLK_WAIT, "the same fix again - nothing");
+    Check(Step(&c, 1002, 7000, 100) == GCLK_WAIT, "2 s later - too soon to tell it runs");
+    Check(Step(&c, 1003, 8000, 100) == GCLK_SET, "3 s later, ran as the ticks - set");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 0);
+    Check(Step(&c, 1003, 8000, 0) == GCLK_FIRST, "ran, the clock right - right (said)");
+    // canpanel 2026-12-02 (VestaHome_0007): an 'A' RMC with the module's old time; one frozen, repeated - never taken
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, -1191);
+    Check(Step(&c, 1000, 8000, -1191) == GCLK_WAIT, "a frozen time - not taken");
+    Check(Step(&c, 1000, 11000, -1191) == GCLK_WAIT, "still frozen - not taken");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 100);
+    Check(Step(&c, 1005, 8000, 100) == GCLK_WAIT, "2 s too fast - not taken");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 100);
+    Check(Step(&c, 1004, 8000, 100) == GCLK_SET, "a second's rounding - taken");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 100);
+    Check(Step(&c, 1002, 8000, 100) == GCLK_SET, "a second's rounding the other way - taken");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 100);
+    Check(Step(&c, 1001, 8000, 100) == GCLK_WAIT, "2 s too slow - not taken");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 0xFFFFFC18, 100);   // 1 s before the tick wraps
+    Check(Step(&c, 1003, 2000, 100) == GCLK_SET, "the tick wrapped (49 days) - still runs");
+}
+
+static void TestGpsBounds()
+{
+    GpsClock c;
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 30);
+    Check(Step(&c, 1003, 8000, 30) == GCLK_FIRST, "+30 s - right");
+    Check(Step(&c, 1006, 11000, -30) == GCLK_RIGHT, "-30 s - right");
+    Check(Step(&c, 1009, 14000, -31) == GCLK_SET, "-31 s - set");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 31);
+    Check(Step(&c, 1003, 8000, 31) == GCLK_SET, "+31 s - set");
+}
+
+static void TestGpsAgain()
+{
+    GpsClock c;
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 600);
+    Check(Step(&c, 1003, 8000, 600) == GCLK_SET, "set");
+    // someone put the clock back (Navitel, by hand): GPS the same - set again only after 5 min
+    Check(Step(&c, 1006, 11000, 600) == GCLK_HOLD, "off again at once, GPS the same - held");
+    Check(Step(&c, 1003 + 299, 307999, 600) == GCLK_HOLD, "4:59 after - held");
+    Check(Step(&c, 1003 + 303, 311000, 600) == GCLK_SET, "5 min after - set again");
+    Check(Step(&c, 1003 + 306, 314000, 0) == GCLK_FIRST, "then right");
+}
+
+static void TestGpsMoved()
+{
+    // canpanel 2026-12-02 (VestaHome_0003/0007): set from the module's old time, then the real fix came (the cluster
+    // took it) - VestaHome held the wrong time for an hour. The GPS time moving by more than 30 s - set at once.
+    GpsClock c;
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, -1191);
+    Check(Step(&c, 1003, 8000, -1191) == GCLK_SET, "the old time - set (it runs, nothing better yet)");
+    Check(Step(&c, 1003 + 1191 + 60, 68000, 1191) == GCLK_WAIT, "the real fix: the jump - not steady yet");
+    Check(Step(&c, 1003 + 1191 + 63, 71000, 1191) == GCLK_SET, "the real one runs - set at once");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 100);
+    Step(&c, 1003, 8000, 100);
+    Step(&c, 1006 + 30, 11000, 100);
+    Check(Step(&c, 1009 + 30, 14000, 100) == GCLK_HOLD, "the GPS 30 s elsewhere - held");
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 100);
+    Step(&c, 1003, 8000, 100);
+    Step(&c, 1006 - 31, 11000, 100);
+    Check(Step(&c, 1009 - 31, 14000, 100) == GCLK_SET, "the GPS 31 s back - set");
+}
+
+static SYSTEMTIME At(int y, int mo, int d, int h, int mi, int s)
+{
+    SYSTEMTIME t;
+    memset(&t, 0, sizeof(t));
+    t.wYear = (WORD)y;
+    t.wMonth = (WORD)mo;
+    t.wDay = (WORD)d;
+    t.wHour = (WORD)h;
+    t.wMinute = (WORD)mi;
+    t.wSecond = (WORD)s;
+    return t;
+}
+
+static void TestGpsCheck()
+{
+    GpsClock c;
+    SYSTEMTIME gt;
+    __int64 d = 7;
+    memset(&c, 0, sizeof(c));
+    Check(GpsClockCheck(&c, 0, 0, 180, 5000, At(2026, 12, 3, 2, 25, 0), &gt, &d) == GCLK_WAIT && d == 7 && !c.have,
+          "no GPS date yet - nothing");
+    Check(GpsClockCheck(&c, 20261302, 232500, 180, 5000, At(2026, 12, 3, 2, 25, 0), &gt, &d) == GCLK_WAIT && !c.have,
+          "month 13 - nothing");
+    // 02.12 23:25:00 UTC at UTC+3 = 03.12 02:25:00
+    Check(GpsClockCheck(&c, 20261202, 232500, 180, 5000, At(2026, 12, 3, 2, 25, 0), &gt, &d) == GCLK_WAIT && c.have,
+          "the first fix - nothing yet");
+    Check(Is(gt, 2026, 12, 3, 2, 25, 0) && d == 0, "the zone: the next day, the same time");
+    Check(GpsClockCheck(&c, 20261202, 232503, 180, 8000, At(2026, 12, 3, 2, 25, 3), &gt, &d) == GCLK_FIRST,
+          "the clock right - said once");
+    Check(GpsClockCheck(&c, 20261202, 232506, 180, 11000, At(2026, 12, 3, 2, 25, 6), &gt, &d) == GCLK_RIGHT,
+          "right again - not said");
+    Check(GpsClockCheck(&c, 20261202, 232509, 180, 14000, At(2026, 12, 3, 2, 24, 0), &gt, &d) == GCLK_SET,
+          "the clock 69 s back - set");
+    Check(Is(gt, 2026, 12, 3, 2, 25, 9) && d == 69, "set to the GPS time in the zone");
+    memset(&c, 0, sizeof(c));
+    GpsClockCheck(&c, 20260101, 20000, -300, 5000, At(2026, 1, 1, 2, 0, 0), &gt, &d);
+    Check(Is(gt, 2025, 12, 31, 21, 0, 0) && d == -5 * 3600, "UTC-5: the day before");
+}
+
+static void TestGpsEdges()   // the limits to the millisecond
+{
+    GpsClock c;
+    static const DWORD kSteady[4] = { 4500, 4501, 4500, 4499 };   // 3 s by GPS: 1.5 s slow / over / fast / over
+    static const __int64 kSec[4] = { 3, 3, 6, 6 };
+    for (int i = 0; i < 4; i++) {
+        memset(&c, 0, sizeof(c));
+        Step(&c, 1000, 5000, 100);
+        Check((Step(&c, 1000 + kSec[i], 5000 + kSteady[i], 100) == GCLK_SET) == (i % 2 == 0), "1.5 s off the ticks");
+    }
+    memset(&c, 0, sizeof(c));
+    Step(&c, 1000, 5000, 600);
+    Step(&c, 1003, 8000, 600);
+    Check(Step(&c, 1003 + 300, 308000, 600) == GCLK_SET, "just 5 min after the set - set");
+    for (int i = 0; i < 2; i++) {   // the GPS 30.001 s / 30 s elsewhere since the set
+        memset(&c, 0, sizeof(c));
+        Step(&c, 1000, 5000, 100);
+        Step(&c, 1003, 8000, 100);
+        Step(&c, 1046, 21000, 100);
+        Check(Step(&c, 1050, 24999 + i, 100) == (i ? GCLK_HOLD : GCLK_SET), "the GPS moved by 30 s");
+    }
+}
+
 int main()
 {
     TestMcu();
     TestHttp();
+    TestGpsSteady();
+    TestGpsBounds();
+    TestGpsAgain();
+    TestGpsMoved();
+    TestGpsCheck();
+    TestGpsEdges();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

@@ -950,11 +950,10 @@ static bool AddMinutes(SYSTEMTIME* t, int minutes)
     return FileTimeToSystemTime(&ft, t) != 0;
 }
 
-// The clock from GPS (RMC is UTC): when it is off by more than 30 s, at most once an hour.
+// The clock from GPS (RMC is UTC): when it is off by more than 30 s (when and how often: GpsClockStep, clockfix.h).
 // Set as local time = UTC + time.tz: the unit's own time zone comes back to the CE default (Pacific, UTC-8)
 // with the registry on every boot, so SetSystemTime(UTC) showed 22:00 for 09:00 Moscow.
-static DWORD s_timeSyncTick;
-static bool  s_timeSynced;
+static GpsClock s_gpsClock;
 
 static bool McuSend6(const char* name, int a, int b, int c, int d, int e, int f);
 
@@ -967,34 +966,32 @@ static void ClockSet(const SYSTEMTIME& t)
     McuSend6("SPApi_SetClockTime", t.wHour, t.wMinute, t.wSecond, t.wYear % 100, t.wMonth, t.wDay);
 }
 
-static void GpsTimeSync(const Gps& g)
+static void GpsTimeRight(int how, __int64 d)   // once a start (and after a zone change): the GPS found it right
 {
-    if (!s_cfg.gpsTime || !GpsFresh(g, 2000) || !g.date || (s_timeSynced && GetTickCount() - s_timeSyncTick < 3600000))
+    if (how == GCLK_FIRST)
+        VLog(L"часы: по GPS верны (сдвиг %+d с)", (int)d);
+}
+
+static void GpsTimeSet(int how, const SYSTEMTIME& gt, const SYSTEMTIME& now, __int64 d)
+{
+    if (how != GCLK_SET)
         return;
+    VLog(L"часы: по GPS %02u:%02u:%02u (UTC%+d мин), было %02u:%02u:%02u, сдвиг %+d с", gt.wHour, gt.wMinute,
+         gt.wSecond, s_cfg.tzMin, now.wHour, now.wMinute, now.wSecond, (int)d);
+    ClockSet(gt);
+    VLog(L"часы: выставлены");
+    _snwprintf(s_status, 96, L"время по GPS (было %+d с)", (int)-d);
+}
+
+static void GpsTimeSync(const Gps& g)   // (each fix; one not fresh does not run - GCLK_WAIT)
+{
     SYSTEMTIME gt, now;
-    memset(&gt, 0, sizeof(gt));
-    gt.wYear = (WORD)(g.date / 10000);
-    gt.wMonth = (WORD)(g.date / 100 % 100);
-    gt.wDay = (WORD)(g.date % 100);
-    gt.wHour = (WORD)(g.time / 10000);
-    gt.wMinute = (WORD)(g.time / 100 % 100);
-    gt.wSecond = (WORD)(g.time % 100);
-    if (!AddMinutes(&gt, s_cfg.tzMin))
-        return;
+    __int64 d = 0;
     GetLocalTime(&now);
-    FILETIME a, b;
-    if (!SystemTimeToFileTime(&gt, &a) || !SystemTimeToFileTime(&now, &b))
-        return;
-    __int64 d = (*(__int64*)&a - *(__int64*)&b) / 10000000;
-    s_timeSynced = true;
-    s_timeSyncTick = GetTickCount();
-    if (d > 30 || d < -30) {
-        VLog(L"часы: по GPS %02u:%02u:%02u (UTC%+d мин), было %02u:%02u:%02u, сдвиг %+d с", gt.wHour, gt.wMinute,
-             gt.wSecond, s_cfg.tzMin, now.wHour, now.wMinute, now.wSecond, (int)d);
-        ClockSet(gt);
-        VLog(L"часы: выставлены");
-        _snwprintf(s_status, 96, L"время по GPS (было %+d с)", (int)-d);
-    }
+    int how = s_cfg.gpsTime ? GpsClockCheck(&s_gpsClock, g.date, g.time, s_cfg.tzMin, g.fixTick, now, &gt, &d)
+                            : GCLK_WAIT;
+    GpsTimeRight(how, d);
+    GpsTimeSet(how, gt, now, d);
 }
 
 // The clock watched (sheet 22: twice 2007-03-21 at the same time of day - 1024 weeks back, the GPS week's rollover,
@@ -1112,7 +1109,7 @@ static void TzStep(int dir)
         ClockSet(t);
     VLog(L"часовой пояс: %+d -> %+d мин", s_cfg.tzMin, m);
     s_cfg.tzMin = m;
-    s_timeSynced = false;
+    memset(&s_gpsClock, 0, sizeof(s_gpsClock));
     SaveCfg();
 }
 
