@@ -21,6 +21,10 @@ set BR=/I"..\..\third_party\bearssl-0.6\inc" /I"..\..\third_party\compat" /I"%CO
 set BRLIB=..\..\VestaHome\native\obj
 if not exist "%BRLIB%\bearssl_arm.lib" echo === BearSSL: build VestaHome first (its native\build.bat) & goto fail
 
+echo === test: the give-up counters (stubcount.h)
+call "%~dp0test_stubcount.bat"
+if errorlevel 1 goto fail
+
 echo === ARM (Windows CE)
 rem bt_proxy.cpp with BT_HOST: the BT proxy's work built in (variant B, 2026-11-20 - no proxy DLLs)
 "%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c stub.cpp ..\..\SPIPower\bt\bt_proxy.cpp "%CORE%\vupdate.cpp" ^
