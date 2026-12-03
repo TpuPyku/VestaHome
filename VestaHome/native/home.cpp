@@ -58,8 +58,8 @@
 #include "trackend.h"  // a track ended: the next one only while the sound is ours
 #include "vidseek.h"   // where a video seek goes: the bar, the wheel's +-10 s
 #include "srcwatch.h"   // a source change: ours or the user's (MODE)
-#include "numpad.h"    // the digits' keyboard (km, coordinates, a date)
-#include "service.h"   // the car service (ТО) due by km or a year
+#include "vnumpad.h"   // (VestaCore) the digits' keyboard (km, coordinates, a date)
+#include "vservice.h"  // (VestaCore) the car service (ТО) due by km or a year
 #include "presetpos.h"  // the preset playing: the MCU names its place on a page only
 #include "zonepart.h"  // a partial frame's buttons against the full frame's
 #include "vsecret.h"
