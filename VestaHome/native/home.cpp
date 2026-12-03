@@ -620,19 +620,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         ApplyAccent();
         CfgToControls();
         s_bootTick = GetTickCount();
+        {   // the network before any thread that fetches: UserWidgetsScan starts the widgets' one (a url widget), its
+            // first request 1 s later - PluginsStart took longer on the PC (an add-on's start), HttpInit not yet
+            // done: its lock not made, a crash in ntdll (2026-12-03)
+            WSADATA wsa;
+            WSAStartup(MAKEWORD(2, 2), &wsa);
+            static const HttpSetup http = { "VestaHome/0.5", "*/*", 3 * 1024 * 1024, NULL };   // (no log: as before)
+            HttpInit(&http);
+        }
         UserWidgetsScan();   // (after the ini: their places in the order)
         PluginsStart();      // the add-ons (VHContent\VHPlugins): they say hello when ready
         ResumeScreen();
         WaveDevsLog();
-        {
-            WSADATA wsa;
-            WSAStartup(MAKEWORD(2, 2), &wsa);
-        }
         InitializeCriticalSection(&s_wxCs);
         WxLoad();
         NetInit();
-        static const HttpSetup http = { "VestaHome/0.5", "*/*", 3 * 1024 * 1024, NULL };   // (no log: as before)
-        HttpInit(&http);
 #ifndef UNDER_CE
         DemoStart();   // the PC: the head unit's MCU, Bluetooth, GPS made up (vh_demo.inc)
 #endif
