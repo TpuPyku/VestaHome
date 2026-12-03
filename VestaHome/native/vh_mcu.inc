@@ -417,7 +417,7 @@ static void McuTake(const McuMsg& m)
         for (int k = 0; k < 4 && p[1] + k <= p[2] && p[1] + k < kTunList; k++)
             McuText(p + 4 + k * 8, 8, s_tun.listName[p[1] + k], true);
         break;
-    case 0x0907: s_tun.cur = PresetPlaying(p[2] == 0xFF ? -1 : p[2], s_presetSent); break;   // (a place 0..7)
+    case 0x0907: s_tun.cur = PresetPlaying(p[2] == 0xFF ? -1 : p[2], s_presetSent, s_tun.preset); break;   // (a place 0..7)
     case 0x0908:
         if (p[1] == 0 && p[3] < kTunList && p[4] <= kTunList) {   // the station list
             s_tun.listCount = p[4];

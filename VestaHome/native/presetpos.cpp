@@ -3,10 +3,24 @@
 #include <wchar.h>
 #include "presetpos.h"
 
-int PresetPlaying(int pos, int sent)
+// The place pos on some page holds the frequency of the preset asked for (the MCU named its first copy)
+static bool CopyOfSent(int pos, int sent, const int* preset)
 {
-    if (pos < 0)
+    if (sent < 0 || !preset[sent])
+        return false;
+    for (int page = 0; page < 24; page += 8) {
+        if (preset[page + pos] == preset[sent])
+            return true;
+    }
+    return false;
+}
+
+int PresetPlaying(int pos, int sent, const int* preset)
+{
+    if (pos < 0 || pos > 7)   // (the MCU's byte: 0..7)
         return -1;
+    if (CopyOfSent(pos, sent, preset))
+        return sent;
     return sent / 8 * 8 + pos;   // (-1 / 8 is 0 in C++: nothing asked - the first page)
 }
 

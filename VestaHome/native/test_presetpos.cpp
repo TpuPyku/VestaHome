@@ -15,16 +15,35 @@ static void Check(bool ok, const char* what)
     }
 }
 
+static const int kNone[24] = { 0 };
+static const int kDup[24] = { 8750, 8830, 8910, 9030, 9520, 10120, 10170, 10620,      // FM1
+                              10340, 10370, 10170, 10340, 10370, 10620, 8750, 8830,   // FM2: FM1's again
+                              0, 0, 0, 0, 0, 0, 8750, 0 };                            // FM3
+
 int main()
 {
-    Check(PresetPlaying(1, 9) == 9, "FM2's second asked, the MCU says place 1: 9");
-    Check(PresetPlaying(3, 9) == 11, "another place (the wheel, the MCU itself): the same page's");
-    Check(PresetPlaying(7, 7) == 7, "FM1's last: 7");
-    Check(PresetPlaying(4, 20) == 20, "FM3: 20");
-    Check(PresetPlaying(2, -1) == 2, "nothing asked yet: the first page");
-    Check(PresetPlaying(-1, 9) == -1, "none playing (seek): none");
-    Check(PresetPlaying(0, 8) == 8, "FM2's first: 8");
-    Check(PresetPlaying(1, 17) == 17, "FM3's second: 17");
+    Check(PresetPlaying(1, 9, kNone) == 9, "FM2's second asked, the MCU says place 1: 9");
+    Check(PresetPlaying(3, 9, kNone) == 11, "another place (the wheel, the MCU itself): the same page's");
+    Check(PresetPlaying(7, 7, kNone) == 7, "FM1's last: 7");
+    Check(PresetPlaying(4, 20, kNone) == 20, "FM3: 20");
+    Check(PresetPlaying(2, -1, kNone) == 2, "nothing asked yet: the first page");
+    Check(PresetPlaying(-1, 9, kNone) == -1, "none playing (seek): none");
+    Check(PresetPlaying(0, 8, kNone) == 8, "FM2's first: 8");
+    Check(PresetPlaying(1, 17, kNone) == 17, "FM3's second: 17");
+    // FM2 filled with FM1's stations (the user 2026-12-03, the PC demo: a tap on FM2 lit another preset): the MCU
+    // names the place of the frequency's first copy - the preset asked for holds it: that one plays
+    Check(PresetPlaying(1, 12, kDup) == 12, "FM2's 103.7 (12), the MCU names FM2's first 103.7 (place 1): 12");
+    Check(PresetPlaying(7, 13, kDup) == 13, "FM2's 106.2 (13), the MCU names FM1's (place 7): 13, not 15");
+    Check(PresetPlaying(0, 14, kDup) == 14, "FM2's 87.5 (14), the MCU names FM1's first (place 0): 14, not 8");
+    Check(PresetPlaying(6, 10, kDup) == 10, "FM2's 101.7 (10), FM1's place 6: 10");
+    Check(PresetPlaying(3, 12, kDup) == 11, "a place on no page holding the asked one's 103.7 (seek, the wheel): the page's");
+    Check(PresetPlaying(5, 0, kDup) == 5, "FM1 asked, another place: FM1's");
+    Check(PresetPlaying(6, 0, kDup) == 0, "FM1's first (87.5) asked, the MCU names FM2's copy (place 6): 0");
+    Check(PresetPlaying(0, 22, kDup) == 22, "FM3's 87.5 (22) - FM1's place 0 holds it: 22");
+    Check(PresetPlaying(2, -1, kDup) == 2, "nothing asked yet: the first page");
+    Check(PresetPlaying(-1, 12, kDup) == -1, "none playing: none");
+    Check(PresetPlaying(8, 12, kDup) == -1 && PresetPlaying(0xFE, 0, kDup) == -1, "a place past 7 (the MCU's byte): none");
+    Check(PresetPlaying(1, 16, kDup) == 17, "the asked one empty (0) - an empty place is no copy: the page's");
     Check(PresetNext(7, 1, 8) == 0, "FM1's last, next: its first (round)");
     Check(PresetNext(9, 1, 8) == 10, "FM2: 9 -> 10");
     Check(PresetNext(8, -1, 8) == 15, "FM2's first, back: its last");
