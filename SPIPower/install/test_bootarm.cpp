@@ -98,8 +98,47 @@ static void SessionChecks()
     Check(!InitFallbackPanel(true, true), "SwUpdate.flag there: no panel (as Init.exe)");
 }
 
+static void ResultChecks()
+{
+    Check(BootResultParse("ok\r\nstub on\r\n", 13) == BOOTRES_OK, "ok and the job: success");
+    Check(BootResultParse("ok", 2) == BOOTRES_OK, "ok alone (no line end): success");
+    Check(BootResultParse("fail\r\nstub on rollback\r\n", 24) == BOOTRES_FAIL, "fail: a failed job");
+    Check(BootResultParse("okay\r\n", 6) == BOOTRES_NONE, "not the word ok: none");
+    Check(BootResultParse("", 0) == BOOTRES_NONE, "empty (cut by a reset): none");
+    Check(BootResultParse("o", 1) == BOOTRES_NONE, "a piece of ok: none");
+    Check(BootResultParse("ok\r\n", 1) == BOOTRES_NONE, "only n bytes are read");
+    Check(BootResultParse("faile", 5) == BOOTRES_NONE, "not the word fail: none");
+    Check(BootResultParse("fail", 4) == BOOTRES_FAIL, "fail alone: a failed job");
+    Check(BootResultParse("ok job", 6) == BOOTRES_OK, "ok then a space: success");
+    Check(BootResultParse("ok\njob", 6) == BOOTRES_OK, "ok then LF: success");
+    char t[16];
+    BootResultText(t, sizeof(t), true, "stub on\r\n");
+    Check(!strcmp(t, "ok\r\nstub on\r\n") && BootResultParse(t, (int)strlen(t)) == BOOTRES_OK, "written ok: read ok");
+    BootResultText(t, sizeof(t), false, "vh stub on rollback\r\n");
+    Check(!strcmp(t, "fail\r\nvh stub o") &&BootResultParse(t, (int)strlen(t)) == BOOTRES_FAIL,
+          "written fail, a long job cut to the buffer: read fail");
+}
+
+static void CleanChecks()
+{
+    Check(BootCleanVerdict(false, false, false, BOOTRES_OK) == CLEAN_NONE, "no SwDnl.exe on the card: nothing");
+    Check(BootCleanVerdict(true, true, false, BOOTRES_OK) == CLEAN_PENDING, "a job waits: kept");
+    Check(BootCleanVerdict(true, false, true, BOOTRES_OK) == CLEAN_PENDING,
+          "SwUpdate.flag there (a job, Main.exe's after failed shells, a factory update): kept");
+    Check(BootCleanVerdict(true, false, false, BOOTRES_FAIL) == CLEAN_FAILED, "the job failed: kept for a retry");
+    Check(BootCleanVerdict(true, false, false, BOOTRES_NONE) == CLEAN_NO_RESULT,
+          "no result (an installer older than the result file, a reset mid-job): kept");
+    Check(BootCleanVerdict(true, false, false, BOOTRES_OK) == CLEAN_REMOVE, "done, nothing pending: removed (ours?)");
+    Check(BootCleanVerdict(false, true, true, BOOTRES_FAIL) == CLEAN_NONE, "no exe wins over everything");
+    Check(BootCleanOurs(CLEAN_REMOVE, true) == CLEAN_REMOVE, "our installer's mark in it: removed");
+    Check(BootCleanOurs(CLEAN_REMOVE, false) == CLEAN_FOREIGN, "no mark (a factory updater, any other file): kept");
+    Check(BootCleanOurs(CLEAN_PENDING, true) == CLEAN_PENDING, "the mark never turns a keep into a remove");
+}
+
 int main()
 {
+    ResultChecks();
+    CleanChecks();
     SessionChecks();
     ArmChecks();
     NoJobChecks();
