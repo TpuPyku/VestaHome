@@ -2093,71 +2093,124 @@ static int IsStubFile(const wchar_t* path)
     return ours;
 }
 
+// Where the stub goes: the shell's exe, or the CAN panel's (the user 2026-12-04: the same exe as can_panel.exe starts
+// the panel or not by VestaHome's switch - VestaStub panelstub.h); the original renamed *_orig.exe beside it.
+struct StubPlace {
+    const wchar_t* exe;    // the path Main.exe / Init.exe starts
+    const wchar_t* orig;   // the original renamed
+    const wchar_t* dir;    // their folder (the stub's copy goes there first)
+    const wchar_t* name;   // in the messages
+};
+static const StubPlace kShellPlace = { kShellPath, kShellOrig, kAppDir, L"G3NavHMI.exe" };
+static const StubPlace kPanelPlace = { kPanelPath, L"\\ResidentFlash\\CAN\\can_panel_orig.exe", L"\\ResidentFlash\\CAN",
+                                       L"can_panel.exe" };
+
+static int StubSwapOn(const StubPlace& s)   // the boot run: the original is not running
+{
+    int update = IsStubFile(s.exe);
+    int v = StubOnVerdict(update != 0, FileExists(s.orig) != 0, SameFile(s.exe, s.orig) != 0);
+    if (v == STUBON_REFUSE) {   // two different originals: do not guess
+        _snwprintf(g_status, 512, L"stub: отказ — у %s уже есть _orig.exe (другой), а %s не загрузчик", s.name, s.name);
+        return 0;
+    }
+    if (v == STUBON_DROP_COPY) {   // the same original twice (put back by hand): the copy goes
+        DeleteFile(s.orig);
+        LogMsg(L"stub: the _orig.exe was a copy - removed");
+    }
+    if (!update && !MoveFile(s.exe, s.orig)) {
+        _snwprintf(g_status, 512, L"stub: %s не переименован (%u)", s.name, (unsigned)GetLastError());
+        return 0;
+    }
+    wchar_t tmp[MAX_PATH];
+    Join(tmp, s.dir, L"VestaStub.new");
+    DeleteFile(tmp);
+    if (!MyCopyFile(g_stubSrc, tmp) || !SameFile(g_stubSrc, tmp) || (update && !DeleteFile(s.exe))
+        || !MoveFile(tmp, s.exe)) {
+        DeleteFile(tmp);
+        if (!update)
+            MoveFile(s.orig, s.exe);   // the original back where it was
+        _snwprintf(g_status, 512, L"stub: копия загрузчика не встала — %s оставлен как был", s.name);
+        return 0;
+    }
+    _snwprintf(g_status, 512, update ? L"stub: загрузчик на месте %s обновлён" : L"stub: загрузчик поставлен на место %s",
+               s.name);
+    return 1;
+}
+
+static int StubSwapOff(const StubPlace& s)   // the boot run (or the rescue): the original back in place
+{
+    if (!IsStubFile(s.exe)) {
+        if (!FileExists(s.exe) && FileExists(s.orig) && MoveFile(s.orig, s.exe)) {
+            _snwprintf(g_status, 512, L"stub: %s возвращён (загрузчика не было)", s.name);
+            return 1;
+        }
+        _snwprintf(g_status, 512, L"stub: на месте %s загрузчика нет — делать нечего", s.name);
+        return 1;
+    }
+    if (!FileExists(s.orig)) {   // without the original the HU would be left with nothing
+        _snwprintf(g_status, 512, L"stub: отказ — нет _orig.exe у %s, загрузчик оставлен", s.name);
+        return 0;
+    }
+    wchar_t old[MAX_PATH];
+    Join(old, s.dir, L"VestaStub.old");
+    DeleteFile(old);
+    if (!MoveFile(s.exe, old) || !MoveFile(s.orig, s.exe)) {
+        if (!FileExists(s.exe))
+            MoveFile(old, s.exe);
+        _snwprintf(g_status, 512, L"stub: %s не возвращён (%u)", s.name, (unsigned)GetLastError());
+        return 0;
+    }
+    DeleteFile(old);
+    _snwprintf(g_status, 512, L"stub: загрузчик снят, %s на месте", s.name);
+    return 1;
+}
+
+// The CAN panel's part after the shell's (its firmware only; not fatal: the panel then starts as before): both
+// results in g_status
+static void StubPanel(bool on)
+{
+    if (!FileExists(kPanelPlace.exe) && !FileExists(kPanelPlace.orig))
+        return;
+    wchar_t shell[512];
+    wcsncpy(shell, g_status, 511);
+    shell[511] = 0;
+    if (on ? StubSwapOn(kPanelPlace) : StubSwapOff(kPanelPlace))
+        LogMsg(g_status);
+    else
+        LogMsg(L"stub: the CAN panel's part failed - it starts as before");
+    wchar_t panel[512];
+    wcsncpy(panel, g_status, 511);
+    panel[511] = 0;
+    _snwprintf(g_status, 512, L"%s; %s", shell, panel);
+    g_status[511] = 0;
+}
+
+// The CAN panel's stub to put in or to update (its firmware: can_panel.exe there and not this installer's stub)
+static int PanelStubDue()
+{
+    return FileExists(kPanelPlace.exe) && !SameFile(kPanelPlace.exe, g_stubSrc);
+}
+
 static int DoStubOn()   // the boot run: the shell is not running
 {
     if (!FileExists(g_stubSrc)) {
         _snwprintf(g_status, 512, L"stub: нет %s — загрузчик не поставлен", g_stubSrc);
         return 0;
     }
-    int update = IsStubFile(kShellPath);
-    int v = StubOnVerdict(update != 0, FileExists(kShellOrig) != 0, SameFile(kShellPath, kShellOrig) != 0);
-    if (v == STUBON_REFUSE) {   // two different shells: do not guess
-        wcscpy(g_status, L"stub: отказ — G3NavHMI_orig.exe уже есть (другой), а G3NavHMI.exe не загрузчик");
+    if (!StubSwapOn(kShellPlace))
         return 0;
-    }
-    if (v == STUBON_DROP_COPY) {   // the same shell twice (put back by hand): the copy goes
-        DeleteFile(kShellOrig);
-        LogMsg(L"stub: G3NavHMI_orig.exe was a copy of G3NavHMI.exe - removed");
-    }
-    if (!update) {
-        if (!MoveFile(kShellPath, kShellOrig)) {
-            _snwprintf(g_status, 512, L"stub: G3NavHMI.exe не переименован (%u)", (unsigned)GetLastError());
-            return 0;
-        }
-    }
-    wchar_t tmp[MAX_PATH];
-    Join(tmp, kAppDir, L"VestaStub.new");
-    DeleteFile(tmp);
-    if (!MyCopyFile(g_stubSrc, tmp) || !SameFile(g_stubSrc, tmp) || (update && !DeleteFile(kShellPath))
-        || !MoveFile(tmp, kShellPath)) {
-        DeleteFile(tmp);
-        if (!update)
-            MoveFile(kShellOrig, kShellPath);   // the shell back where it was
-        wcscpy(g_status, L"stub: копия загрузчика не встала — оболочка оставлена как была");
-        return 0;
-    }
     DeleteFile(kStubCnt);   // a fresh start
-    wcscpy(g_status, update ? L"stub: загрузчик обновлён" : L"stub: загрузчик поставлен, оболочка — G3NavHMI_orig.exe");
+    StubPanel(true);
     return 1;
 }
 
-static int DoStubOff()   // the boot run (or the rescue): the shell back in place
+static int DoStubOff()   // the boot run (or the rescue): the shell (and the CAN panel) back in place
 {
-    if (!IsStubFile(kShellPath)) {
-        if (!FileExists(kShellPath) && FileExists(kShellOrig) && MoveFile(kShellOrig, kShellPath)) {
-            wcscpy(g_status, L"stub: оболочка возвращена (загрузчика не было)");
-            return 1;
-        }
-        wcscpy(g_status, L"stub: загрузчика нет — делать нечего");
-        return 1;
-    }
-    if (!FileExists(kShellOrig)) {   // without the shell the HU would be left with nothing
-        wcscpy(g_status, L"stub: отказ — нет G3NavHMI_orig.exe, загрузчик оставлен");
-        return 0;
-    }
-    wchar_t old[MAX_PATH];
-    Join(old, kAppDir, L"VestaStub.old");
-    DeleteFile(old);
-    if (!MoveFile(kShellPath, old) || !MoveFile(kShellOrig, kShellPath)) {
-        if (!FileExists(kShellPath))
-            MoveFile(old, kShellPath);
-        _snwprintf(g_status, 512, L"stub: оболочка не возвращена (%u)", (unsigned)GetLastError());
-        return 0;
-    }
-    DeleteFile(old);
-    DeleteFile(kStubCnt);
-    wcscpy(g_status, L"stub: загрузчик снят, оболочка G3NavHMI.exe на месте");
-    return 1;
+    int rc = StubSwapOff(kShellPlace);
+    if (rc)
+        DeleteFile(kStubCnt);
+    StubPanel(false);
+    return rc;
 }
 
 // A factory package on the card (the factory updater's work): SwDnl.cfg, update.pkg, RdDnl.upg, CANUpdate.s19, *.upg.
@@ -2192,7 +2245,7 @@ static int DoBootArm(const char* verb, int force)
     int isStub = strstr(verb, "stub") != NULL, stubOn = strstr(verb, "stub on") != NULL;
     if ((isInstall || stubOn) && ForeignFirmware())
         return 0;
-    if (isStub && !stubOn && !isRollback && !isInstall && !IsStubFile(kShellPath)) {
+    if (isStub && !stubOn && !isRollback && !isInstall && !IsStubFile(kShellPath) && !IsStubFile(kPanelPlace.exe)) {
         wcscpy(g_status, L"Загрузчик VestaHome не установлен — на месте G3NavHMI.exe штатная оболочка.");
         return 0;
     }
@@ -2723,7 +2776,8 @@ static void RunAction(int id)
         SetPaths();
         int stub = IsStubFile(kShellPath);
         // the stub's part only when it changes something: the same stub in place - VestaHome alone, no reboot
-        int stubJob = id == B_SETUP ? !(stub && SameFile(kShellPath, g_stubSrc)) : stub;
+        int stubJob = id == B_SETUP ? !(stub && SameFile(kShellPath, g_stubSrc)) || PanelStubDue()
+                                    : stub || IsStubFile(kPanelPlace.exe);   // (the CAN panel's too, 2026-12-04)
         int proxyJob = 1;   // (old proxies: always taken off where they are)
         if (id == B_SETUP && proxyJob) {   // variant B (the user 2026-11-20): no proxy DLLs - the stub does their
             char md5[33];                  // work; a unit with them gets the factory DLLs back, none - nothing to do
@@ -2754,10 +2808,10 @@ static void RunAction(int id)
         }
         wchar_t msg[1024];
         if (id == B_SETUP)
-            _snwprintf(msg, 1024, L"Установить / обновить?\n%s%s%s%s%s%s",
+            _snwprintf(msg, 1024, L"Установить / обновить?\n%s%s%s%s%s%s%s",
                        problems & GATE_CANPANEL_EXP ?
                            L"ЭКСПЕРИМЕНТАЛЬНО: прошивка с CAN-панелью. Данные машины (климат, двери, скорость по CAN) "
-                           L"работать не будут; окно панели сверните или отключите её запуск. Если что-то не так — "
+                           L"работать не будут; запуск панели выключается в VestaHome («Автомобиль»). Если что-то не так — "
                            L"VestaHome сам вернёт штатную оболочку после 3 неудачных запусков; удаление — «УДАЛИТЬ».\n" : L"",
                        problems & ~GATE_CANPANEL_EXP ?
                            L"Внимание: проверка ГУ нашла, что часть функций работать не будет (Bluetooth или "
@@ -2766,6 +2820,8 @@ static void RunAction(int id)
                        L"запущенный будет закрыт и запустится снова).\n",
                        stubJob ? L"• Загрузчик VestaHome вместо штатной оболочки — при следующей загрузке (оболочка остаётся "
                                  L"рядом и вернётся сама, если VestaHome 3 раза подряд не проработает 1 мин).\n" : L"",
+                       stubJob && FileExists(kPanelPath) ? L"• Он же — вместо can_panel.exe: запускает CAN-панель, если "
+                                                           L"она не выключена в VestaHome.\n" : L"",
                        proxyJob ? L"• Прежние proxy MCU и Bluetooth убираются, заводские DLL возвращаются — при "
                                   L"следующей загрузке (их работу теперь делает загрузчик).\n" : L"",
                        stubJob || proxyJob ? L"Потом выключите и включите ГУ кнопкой громкости, НЕ вынимая SD-карту." : L"");

@@ -215,7 +215,7 @@ struct Btn {
 // in VestaHome.ini (T_GPS_TIME, T_W_GPS .. T_CAM_ALERT, G_WPROV, G_CAMDIST, G_CAMSND: see CfgToControls).
 enum { T_GPS_TIME, T_NOISE, T_MW, T_RDS, T_AF, T_CT, T_TA, T_BT, T_AUTOCONNECT, T_AUTOANSWER,
        T_WIFI, T_VIDEO_MOVING, T_SLIDES_OPEN, T_AUTOROTATE,
-       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_NAVI_MIX, T_COEX, T_COUNT };
+       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_NAVI_MIX, T_COEX, T_CANPANEL, T_COUNT };
 static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, true, true, false,
                               true, false, false, true };
 enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
@@ -297,20 +297,27 @@ static void LogsOnPath(wchar_t* p)
 
 void VLog(const wchar_t* fmt, ...);
 
+// A flag file (its being there says it), flushed: the unit writes lazily - the knob's reset 18 s after switching on
+// lost the flag and the switch was off again after the restart (the tester 2026-11-27, vhcan5; VestaStub's counter
+// 2026-11-08 the same). false - not written.
+static bool FlagWrite(const wchar_t* p)
+{
+    HANDLE h = CreateFile(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    bool kept = false;
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD w = 0;
+        kept = WriteFile(h, "1", 1, &w, NULL) && w == 1 && FlushFileBuffers(h);
+        CloseHandle(h);
+    }
+    return kept;
+}
+
 static void LogsSet(bool on)
 {
     wchar_t p[MAX_PATH];
     LogsOnPath(p);
     if (on) {
-        // flushed: the unit writes lazily - the knob's reset 18 s after switching on lost the flag and the switch was
-        // off again after the restart (the tester 2026-11-27, vhcan5; VestaStub's counter 2026-11-08 the same)
-        HANDLE h = CreateFile(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        bool kept = false;
-        if (h != INVALID_HANDLE_VALUE) {
-            DWORD w = 0;
-            kept = WriteFile(h, "1", 1, &w, NULL) && w == 1 && FlushFileBuffers(h);
-            CloseHandle(h);
-        }
+        bool kept = FlagWrite(p);
         s_logsOn = true;
         VLog(kept ? L"журналы включены" : L"журналы включены, но флаг %s не записан (%u) - после перезапуска выключатся",
              p, (unsigned)GetLastError());
@@ -675,6 +682,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             WeatherRefresh();
         BuildButtons();
         CanPanelOwnOff();
+        s_on[T_CANPANEL] = CanPanelAutoOn();
         SetTimer(hwnd, 1, 1000, NULL);
         CanRecAtStart();   // (branch canrec: this boot left the CAN panel off for its COM3)
         return 0;

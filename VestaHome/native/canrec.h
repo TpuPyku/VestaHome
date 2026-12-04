@@ -12,11 +12,12 @@
 #include "vcan3.h"   // VestaCore: the frames decoded (the live values)
 #include "vcan3shm.h"   // VestaCore: COM3 one program's, its state shared (VestaTrip reads it too)
 
-// the panel among the processes (their exe names), -1 none
+// the panel among the processes (their exe names), -1 none; our loader in place of can_panel.exe (2026-12-04) starts
+// it as can_panel_orig.exe (VestaStub panelstub.h)
 inline int CanRecPanelAt(const wchar_t (*procs)[40], int n)
 {
     for (int i = 0; i < n; i++)
-        if (!_wcsicmp(procs[i], L"can_panel.exe"))
+        if (!_wcsicmp(procs[i], L"can_panel.exe") || !_wcsicmp(procs[i], L"can_panel_orig.exe"))
             return i;
     return -1;
 }

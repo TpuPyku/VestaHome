@@ -211,13 +211,18 @@ static void ScrSetCar(HDC dc)
     GpsStatusText(gps, 160, true);
     CanStatusText(can, 64);
     Settings(dc, S_SET_CAR);
-    int y = SetScrollBegin(dc, 7);   // (seven rows with the camera's lines, 2026-11-25: scrolled)
+    bool panel = CanPanelHere();
+    int y = SetScrollBegin(dc, panel ? 8 : 7);   // (seven rows with the camera's lines, 2026-11-25: scrolled)
     SetRowS(dc, y, L"Порт GPS · CAN", gps);
     Stepper(dc, 464, y + 6 + kSetPad, 248, port, 44, 19, A_GPSPORT);
     SetRowS(dc, y += kSetHS, L"Скорость порта", L"по умолчанию 115200");
     Stepper(dc, 464, y + 6 + kSetPad, 248, baud, 44, 19, A_GPSBAUD);
     SetRowS(dc, y += kSetHS, L"Данные CAN", can, false, A_SCREEN, S_TEST_CAN);
     Chevron(dc, 680, y + 12 + kSetPad);
+    if (panel) {   // (the user 2026-12-04: on by default)
+        SetRowS(dc, y += kSetHS, L"CAN-панель при запуске", L"со следующего включения ГУ");
+        Toggle(dc, 640, y + 10 + kSetPad, T_CANPANEL);
+    }
     wchar_t mcu[80];
     LONG attach, wraps;
     int st = McuState(&attach, &wraps);

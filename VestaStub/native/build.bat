@@ -24,6 +24,9 @@ if not exist "%BRLIB%\bearssl_arm.lib" echo === BearSSL: build VestaHome first (
 echo === test: the give-up counters (stubcount.h)
 call "%~dp0test_stubcount.bat"
 if errorlevel 1 goto fail
+echo === test: in place of the CAN panel (panelstub.h)
+call "%~dp0test_panelstub.bat"
+if errorlevel 1 goto fail
 
 echo === ARM (Windows CE)
 rem bt_proxy.cpp with BT_HOST: the BT proxy's work built in (variant B, 2026-11-20 - no proxy DLLs)

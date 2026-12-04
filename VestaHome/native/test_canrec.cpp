@@ -21,6 +21,8 @@ int main()
     Check(CanRecPanelAt(procs, 1) == -1, "no panel: -1");
     wcscpy(procs[1], L"can_panel.exe.bak");
     Check(CanRecPanelAt(procs, 3) == -1, "another name is not the panel");
+    wcscpy(procs[1], L"Can_Panel_Orig.exe");
+    Check(CanRecPanelAt(procs, 3) == 1, "under our loader: can_panel_orig.exe");
 
     unsigned char out[64];
     const unsigned char data[3] = { 0x00, 0xA2, 0xFF };

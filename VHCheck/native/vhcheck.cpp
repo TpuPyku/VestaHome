@@ -200,7 +200,7 @@ static unsigned char* FileFacts(const wchar_t* path, int* outLen, bool keep)
         _snwprintf(ver, 48, L", версия %u.%u.%u.%u", v[0], v[1], v[2], v[3]);
     Log(L"  %s: %d Б, md5 %s%s%s%s, экспортов %d", path, len, md, when[0] ? L", сборка " : L"", when, ver,
         f.pe ? f.exports : 0);
-    if (ver[0] && wcsstr(path, L"can_panel.exe"))
+    if (ver[0] && wcsstr(path, L"can_panel"))   // (or can_panel_orig.exe under VestaHome's loader, 2026-12-04)
         Sum(L"CAN-панель:%s", ver + 1);
     if (!keep) {
         free(b);
@@ -217,7 +217,8 @@ static void Files()
         L"\\ResidentFlash\\navigation\\app\\G3NavHMI.exe", L"\\ResidentFlash\\navigation\\app\\G3NavHMI_orig.exe",
         L"\\ResidentFlash\\navigation\\app\\NCL_BT.DLL", L"\\ResidentFlash\\navigation\\app\\NCL_BaseCom.dll",
         L"\\Windows\\SPIPowerMgr_OS.dll", L"\\Windows\\pic.dll", L"\\Windows\\vsp.dll", L"\\Windows\\virtualserial.dll",
-        L"\\ResidentFlash\\CAN\\can_panel.exe", L"\\ResidentFlash\\dll\\xBtProt.dll",
+        L"\\ResidentFlash\\CAN\\can_panel.exe", L"\\ResidentFlash\\CAN\\can_panel_orig.exe",
+        L"\\ResidentFlash\\dll\\xBtProt.dll",
         L"\\ResidentFlash\\navigation\\app\\Config\\ExternNavi.cfg", L"\\ResidentFlash\\SwUpdate.flag",
         L"\\ResidentFlash\\CreateProcessFail.flag",
     };
@@ -942,6 +943,8 @@ static void CanPanel()
     CanWin c;
     memset(&c, 0, sizeof(c));
     c.pid = PidOf(L"can_panel.exe");
+    if (!c.pid)
+        c.pid = PidOf(L"can_panel_orig.exe");   // (started by VestaHome's loader in its place, 2026-12-04)
     if (!c.pid) {
         Sum(L"can_panel.exe: не запущен");
         return;

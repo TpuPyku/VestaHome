@@ -39,6 +39,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "callroute.h"
 #include "stubcount.h"   // when VestaHome is given up for the stock shell
+#include "panelstub.h"   // in place of the CAN panel's can_panel.exe
 #include "clockfix.h"   // (VestaHome's native\: the MCU's clock without its date)
 #include "../../SPIPower/native/mcushm.h"   // VestaHome's ring of MCU messages (ShmPut)
 #include "../../SPIPower/native/mcucmd.h"   // VestaHome's MCU calls (CmdThread)
@@ -294,6 +295,7 @@ static DWORD WINAPI SplashThread(LPVOID)
 }
 
 static bool s_logFlushed;   // the RAM log copied to the card
+static const wchar_t* s_logName = L"VestaStub";   // its name (in place of the CAN panel: VestaPanel - its own file)
 
 static void Append(const wchar_t* path, const char* b, DWORD n)
 {
@@ -327,12 +329,15 @@ static void Log(const wchar_t* fmt, ...)
     int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof(b), NULL, NULL);
     if (n <= 1)
         return;
-    HuPath(ram, L"\\Temp\\VestaStub.log");
+    wchar_t tmp[MAX_PATH];
+    _snwprintf(tmp, MAX_PATH - 1, L"\\Temp\\%s.log", s_logName);
+    tmp[MAX_PATH - 1] = 0;
+    HuPath(ram, tmp);
     HuPath(dir, L"\\SDMemory\\VestaLogs");
     if (!s_logFlushed) {
         Append(ram, b, n - 1);
         CreateDirectory(dir, NULL);   // fails without the card: the lines wait in RAM
-        if (!There(dir) || !VLogPath(dir, L"VestaStub", path))
+        if (!There(dir) || !VLogPath(dir, s_logName, path))
             return;
         HANDLE f = CreateFile(ram, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         if (f != INVALID_HANDLE_VALUE) {   // everything so far, this line included
@@ -1322,6 +1327,31 @@ static void BootClean()
     Log(L"убран SwDnl.exe с SD: наш установщик, задание выполнено успешно; файлы задания убраны, boot.log оставлен");
 }
 
+// In place of the CAN panel (panelstub.h): \Windows\Init.exe started us as can_panel.exe after the shell. VestaHome's
+// switch off - the flag on the built-in card (it comes up a little after us) - nothing; else the panel itself.
+static int PanelRun(const wchar_t* self, const wchar_t* args)
+{
+    s_logName = L"VestaPanel";
+    wchar_t card[MAX_PATH], flag[MAX_PATH], orig[MAX_PATH];
+    HuPath(card, L"\\SDMMC");
+    DWORD t0 = GetTickCount();
+    while (!There(card) && GetTickCount() - t0 < 5000)
+        Sleep(250);
+    HuPath(flag, L"\\SDMMC\\CanPanel.off");
+    PanelStubOrig(self, orig, MAX_PATH);
+    int v = PanelStubVerdict(self, There(flag), There(orig));
+    if (v != PANEL_START) {
+        Log(v == PANEL_OFF ? L"CAN-панель не запущена: выключена в VestaHome (%s)"
+                           : L"CAN-панель не запущена: нет %s", v == PANEL_OFF ? flag : orig);
+        return 0;
+    }
+    HANDLE h = Start(orig, args);
+    Log(L"CAN-панель (%s): %s", orig, h ? L"запущена" : L"НЕ ЗАПУЩЕНА");
+    if (h)
+        CloseHandle(h);
+    return 0;
+}
+
 #ifdef UNDER_CE
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
 #else
@@ -1332,6 +1362,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
     wchar_t* slash = wcsrchr(s_dir, L'\\');
     if (slash)
         slash[1] = 0;
+    {   // the same exe in place of the CAN panel: only that
+        wchar_t self[MAX_PATH];
+        GetModuleFileName(NULL, self, MAX_PATH);
+        if (PanelStubVerdict(self, false, true) != PANEL_NOT)
+            return PanelRun(self, args);
+    }
     // VestaHome alive this long: not a failed start (the user 2026-11-20: was 3 min - three trips shorter than
     // that, the engine off before it, turned the stub off; a fall at the start comes in the first seconds)
     DWORD okMs = 60000;

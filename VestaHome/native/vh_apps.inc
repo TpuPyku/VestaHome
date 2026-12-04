@@ -430,6 +430,44 @@ static void CanPanelOwnOff()
         }
 }
 
+// "CAN-панель при запуске" (Settings -> Car; the user 2026-12-04: on by default): off - the flag \SDMMC\CanPanel.off,
+// read at the boot by our loader in place of can_panel.exe (VestaStub panelstub.h; the installer puts it there) - from
+// the next start of the unit. PC: the flag in the exe's folder, the row always shown.
+static void CanPanelFlagPath(wchar_t* p)
+{
+#ifdef UNDER_CE
+    wcscpy(p, L"\\SDMMC\\CanPanel.off");
+#else
+    _snwprintf(p, MAX_PATH - 1, L"%sCanPanel.off", s_dir);
+    p[MAX_PATH - 1] = 0;
+#endif
+}
+
+static bool CanPanelHere()   // the firmware with the CAN panel
+{
+#ifdef UNDER_CE
+    return Exists(L"\\ResidentFlash\\CAN\\can_panel.exe");
+#else
+    return true;
+#endif
+}
+
+static bool CanPanelAutoOn()
+{
+    wchar_t p[MAX_PATH];
+    CanPanelFlagPath(p);
+    return !Exists(p);
+}
+
+static void CanPanelAutoSet(bool on)
+{
+    wchar_t p[MAX_PATH];
+    CanPanelFlagPath(p);
+    bool ok = on ? DeleteFile(p) || !Exists(p) : FlagWrite(p);
+    VLog(L"CAN-панель при запуске: %s%s", on ? L"загружать" : L"не загружать",
+         ok ? L" (со следующего включения ГУ)" : L" - флаг не записан / не удалён");
+}
+
 // Navitel sets the system clock from its GPS time (Ghidra 2026-11-05: settings FixupClock, on by default, at most
 // each 10 s) and dates that time in its GPSEpoch, 1 by default = 1999-2019: on 05.11.2026 the unit's clock went to
 // 22.03.2007 every 10 s while Navitel ran. Its settings get GPSEpoch = 2 (2019-2038) before it starts (it reads
