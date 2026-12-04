@@ -125,6 +125,59 @@ int main()
         RemoveDirectory(p);
     }
     RemoveDirectory(s_dir);
+
+    // "Повтор всего" (DirStepWith): the next / previous folder with music of its own, in the paths' order under the
+    // top, round. The tree: (root) r.mp3, A\a.mp3, A\A1\ (none), A\A1\deep\d.mp3, B\ (none), B\B1\b.mp3, C\c.mp3
+    wchar_t top[MAX_PATH], d[MAX_PATH], out[MAX_PATH];
+    _snwprintf(top, MAX_PATH, L"%stest_musstep_%u\\", tmp, GetCurrentProcessId());
+    wcscpy(s_dir, top);
+    CreateDirectory(top, NULL);
+    Make(L"r.mp3", false);
+    Make(L"A", true);
+    Make(L"A\\a.mp3", false);
+    Make(L"A\\A1", true);
+    Make(L"A\\A1\\deep", true);
+    Make(L"A\\A1\\deep\\d.mp3", false);
+    Make(L"B", true);
+    Make(L"B\\B1", true);
+    Make(L"B\\B1\\b.mp3", false);
+    Make(L"C", true);
+    Make(L"C\\c.mp3", false);
+    struct { const wchar_t* from; bool tree; int step; const wchar_t* to; const char* what; } st[] = {
+        { L"A\\", false, 1, L"A\\A1\\deep\\", "A -> its music down the tree (A1 has none)" },
+        { L"A\\", true, 1, L"B\\B1\\", "A played with its subfolders: past them - B has none, its B1" },
+        { L"A\\A1\\deep\\", false, 1, L"B\\B1\\", "deep -> up and on: B's B1" },
+        { L"B\\", true, 1, L"C\\", "B with its subfolders: C" },
+        { L"", false, 1, L"A\\", "the top -> its first folder: A" },
+        { L"C\\", false, 1, L"", "the last -> round: the top's own" },
+        { L"C\\", false, -1, L"B\\B1\\", "back from C: B's last, B1" },
+        { L"B\\B1\\", false, -1, L"A\\A1\\deep\\", "back from B1: past B (none) - A's last, deep" },
+        { L"A\\A1\\deep\\", false, -1, L"A\\", "back from deep: A" },
+        { L"A\\", false, -1, L"", "back from A: the top" },
+        { L"", false, -1, L"C\\", "back from the top: round to the last, C" },
+        { L"", true, 1, L"", "the top with all under it: itself again" },
+    };
+    for (int i = 0; i < (int)(sizeof(st) / sizeof(st[0])); i++) {
+        _snwprintf(d, MAX_PATH, L"%s%s", top, st[i].from);
+        _snwprintf(p, MAX_PATH, L"%s%s", top, st[i].to);
+        out[0] = 0;
+        bool ok = DirStepWith(top, d, st[i].tree, st[i].step, Mp3, out);
+        Check(ok && !_wcsicmp(out, p), st[i].what);
+    }
+    Check(!DirStepWith(top, L"Z:\\no_such_dir\\", false, 1, Mp3, out), "no folder: none");
+    Check(!DirStepWith(top, tmp, false, 1, Mp3, out), "a folder not under the top: none");
+    _snwprintf(d, MAX_PATH, L"%sA\\A1\\", top);
+    Check(DirStepWith(d, d, true, 1, Mp3, out) && !_wcsicmp(out, d), "the only one, its music below it: itself");
+    const wchar_t* sf[] = { L"r.mp3", L"A\\a.mp3", L"A\\A1\\deep\\d.mp3", L"C\\c.mp3", L"B\\B1\\b.mp3" };
+    for (int i = 0; i < 5; i++) {
+        _snwprintf(p, MAX_PATH, L"%s%s", top, sf[i]);
+        DeleteFile(p);
+    }
+    const wchar_t* sd[] = { L"A\\A1\\deep", L"A\\A1", L"A", L"B\\B1", L"B", L"C", L"" };
+    for (int i = 0; i < 7; i++) {
+        _snwprintf(p, MAX_PATH, L"%s%s", top, sd[i]);
+        RemoveDirectory(p);
+    }
     printf("test_musdir: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

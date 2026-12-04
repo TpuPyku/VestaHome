@@ -42,7 +42,18 @@ int main()
     Check(PresetPlaying(0, 22, kDup) == 22, "FM3's 87.5 (22) - FM1's place 0 holds it: 22");
     Check(PresetPlaying(2, -1, kDup) == 2, "nothing asked yet: the first page");
     Check(PresetPlaying(-1, 12, kDup) == -1, "none playing: none");
-    Check(PresetPlaying(8, 12, kDup) == -1 && PresetPlaying(0xFE, 0, kDup) == -1, "a place past 7 (the MCU's byte): none");
+    // FM2 / FM3 asked: the MCU echoes the number itself, 8..23 (HU 2026-11-21: (1, 12) -> 0C, (1, 15) -> 0F; tester
+    // 27.11: (1, 8) -> 08) - the widget's arrows took it for none and both went to the first (the user 2026-12-04)
+    Check(PresetPlaying(12, 12, kNone) == 12, "FM2's 12 asked, the MCU says 0C: 12");
+    Check(PresetPlaying(8, 12, kDup) == 8, "the MCU says 8 (the wheel): FM2's first, not none");
+    Check(PresetPlaying(23, -1, kNone) == 23, "FM3's last: 23");
+    Check(PresetPlaying(24, 12, kDup) == -1 && PresetPlaying(0xFE, 0, kDup) == -1, "past 23: none");
+    {   // the message 0x0907 00 <list> <n>: 1 the presets, 0 the station list's line (00 00 1C, HU 2026-11-27)
+        unsigned char pr[4] = { 0, 1, 0x0C, 0 }, li[4] = { 0, 0, 0x1C, 0 }, none[4] = { 0, 1, 0xFF, 0 };
+        Check(PresetFromMcu(pr, 3, 12, kNone) == 12, "a preset's message: its number");
+        Check(PresetFromMcu(li, 13, 12, kNone) == 13, "the station list's line: the preset playing kept");
+        Check(PresetFromMcu(none, 13, 12, kNone) == -1, "FF (seek): none");
+    }
     Check(PresetPlaying(1, 16, kDup) == 17, "the asked one empty (0) - an empty place is no copy: the page's");
     Check(PresetNext(7, 1, 8) == 0, "FM1's last, next: its first (round)");
     Check(PresetNext(9, 1, 8) == 10, "FM2: 9 -> 10");

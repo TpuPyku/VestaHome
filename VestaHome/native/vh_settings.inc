@@ -75,7 +75,8 @@ struct Cfg {
     int     balance, fader;            // -8..8, 0 = centre (CAudioFieldDlg)
     wchar_t musicDir[MAX_PATH];        // the player's folder and track, to come back to
     wchar_t musicFile[MAX_PATH];
-    bool    shuffle, repeat;
+    bool    shuffle;
+    int     repeat;                    // RPT_* (playorder.h): off, the folder, the track, everything
     bool    musicTree;                 // the playlist takes the subfolders too ("ИГРАТЬ ВСЁ")
     wchar_t videoDir[MAX_PATH];        // the video player's folder and file
     wchar_t videoFile[MAX_PATH];
@@ -513,7 +514,7 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"music.shuffle")) {
             s_cfg.shuffle = CfgBool(v);
         } else if (!wcscmp(k, L"music.repeat")) {
-            s_cfg.repeat = CfgBool(v);
+            s_cfg.repeat = _wtoi(v) & 3;   // (0 / 1 of the old switch: off / the folder)
         } else if (!wcscmp(k, L"video.dir")) {
             wcsncpy(s_cfg.videoDir, v, MAX_PATH - 1);
             s_cfg.videoDir[MAX_PATH - 1] = 0;
@@ -730,7 +731,8 @@ static void SaveCfg()
         L"cam.countries=%s\r\ncam.types=%d\r\ncam.weekly=%d\r\ncam.updated=%d\r\n"
         L"# audio: equalizer low,mid,high -6..6; balance/fader -8..8 (sent to the MCU when changed)\r\n"
         L"audio.eq=%d,%d,%d\r\naudio.balance=%d\r\naudio.fader=%d\r\n"
-        L"# music.tree: the playlist is music.dir with all its subfolders (music.file a path inside it)\r\n"
+        L"# music.tree: the playlist is music.dir with all its subfolders (music.file a path inside it);\r\n"
+        L"# music.repeat: 0 off, 1 the folder, 2 the track, 3 everything (the next folder at the end)\r\n"
         L"music.dir=%s\r\nmusic.file=%s\r\nmusic.shuffle=%d\r\nmusic.repeat=%d\r\nmusic.tree=%d\r\n"
         L"# video.moving: the video also while the car moves (0: paused)\r\n"
         L"video.dir=%s\r\nvideo.file=%s\r\nvideo.stretch=%d\r\nvideo.moving=%d\r\nradio.station=%s\r\n"

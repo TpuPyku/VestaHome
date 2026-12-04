@@ -596,7 +596,7 @@ static int HerePlace(DWORD freshMs, double* lat, double* lon)
     return PlacePick(fix, g.lat, g.lon, s_cfg.lastLat, s_cfg.lastLon, s_cfg.homeLat, s_cfg.homeLon, lat, lon);
 }
 
-static void CfgSoon();   // (vh_mcu.inc)
+static void CfgSoon(DWORD wait = 60000);   // (vh_mcu.inc)
 // Each second: a fresh fix 2 km and more from the place kept - kept (the ini written within a minute).
 static void PlaceRemember()
 {

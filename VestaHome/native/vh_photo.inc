@@ -773,8 +773,8 @@ static void DoActionOn(const Btn& b)
     case A_PREVTRK:  PlayerPrev(); break;
     case A_NEXTTRK:  PlayerStep(1, false); break;
     case A_SEEK:     PlayerSeek(b.arg); break;
-    case A_SHUFFLE:  s_cfg.shuffle = !s_cfg.shuffle; SaveCfg(); break;
-    case A_REPEAT:   s_cfg.repeat = !s_cfg.repeat; SaveCfg(); break;
+    case A_SHUFFLE:  s_cfg.shuffle = !s_cfg.shuffle; PlayerReorder(); SaveCfg(); break;
+    case A_REPEAT:   s_cfg.repeat = RepeatNext(s_cfg.repeat); SaveCfg(); break;
     case A_AVTEST:   Beep2(); break;
     case A_AVDEV:    AvDevNext(); break;
     case A_PRESET:   RadioOn(); RadioPreset(b.arg); break;

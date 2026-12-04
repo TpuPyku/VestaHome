@@ -17,8 +17,10 @@ static bool CopyOfSent(int pos, int sent, const int* preset)
 
 int PresetPlaying(int pos, int sent, const int* preset)
 {
-    if (pos < 0 || pos > 7)   // (the MCU's byte: 0..7)
+    if (pos < 0 || pos > 23)
         return -1;
+    if (pos > 7)   // (FM2 / FM3: the MCU echoes the number asked)
+        return pos;
     if (CopyOfSent(pos, sent, preset))
         return sent;
     return sent / 8 * 8 + pos;   // (-1 / 8 is 0 in C++: nothing asked - the first page)
@@ -48,4 +50,11 @@ int PresetChanges(const int* was, const int* now, int from, int n, wchar_t* out,
         out[k] = 0;
     }
     return count;
+}
+
+int PresetFromMcu(const unsigned char* p, int cur, int sent, const int* preset)
+{
+    if (p[1] != 1)   // (the station list's line)
+        return cur;
+    return PresetPlaying(p[2], sent, preset);   // (FF: past 23 - none)
 }

@@ -56,6 +56,7 @@ static DWORD    s_chan;                    // the stream playing (0 = none)
 static wchar_t  s_plDir[MAX_PATH];         // the playlist's folder
 static wchar_t* s_pl[kPlMax];              // its audio files (names), sorted
 static int      s_plCount, s_plCur = -1;
+static int      s_order[kPlMax], s_plPos;  // the playing order (shuffled or as they are) and s_plCur's place in it
 static wchar_t  s_tTitle[96], s_tArtist[96], s_tAlbum[96];
 // the folder browser of "Media -> list": "" = the volumes
 static wchar_t  s_musDir[MAX_PATH];
@@ -324,6 +325,9 @@ static bool PlayerPlay(int i)
     wchar_t path[MAX_PATH];
     _snwprintf(path, MAX_PATH, L"%s%s", s_plDir, s_pl[i]);
     s_plCur = i;
+    s_plPos = PlayOrderFind(s_order, s_plCount, i);
+    if (s_plPos < 0)
+        s_plPos = 0;
     s_chan = s_bass.streamFile(FALSE, path, 0, 0, BASS_UNICODE_F);
     if (s_chan)
         EqAttach(s_chan, 0);   // the fine equalizer (flat when off)
@@ -341,12 +345,20 @@ static bool PlayerPlay(int i)
     wcscpy(s_cfg.musicDir, s_plDir);
     wcsncpy(s_cfg.musicFile, s_pl[i], MAX_PATH - 1);
     s_cfg.musicFile[MAX_PATH - 1] = 0;
-    CfgSoon();   // (not at once: every track would write the flash)
+    CfgSoon(5000);   // (5 s: a run of "next" written once; the power goes without a word - the user 2026-12-04)
     return true;
 }
 
-// The playlist = the audio files of `dir` (tree: with all its subfolders), starting with `file` (or the first).
-static bool PlayerLoadDir(const wchar_t* dir, const wchar_t* file, bool tree = false)
+// The playing order anew, the track playing first (the shuffle switched, a playlist loaded).
+static void PlayerReorder()
+{
+    PlayOrderMake(s_order, s_plCount, s_plCur >= 0 ? s_plCur : 0, s_cfg.shuffle, GetTickCount());
+    s_plPos = 0;
+}
+
+// The playlist = the audio files of `dir` (tree: with all its subfolders), starting with `file` (or the first; last:
+// the last - "everything" going back a folder).
+static bool PlayerLoadDir(const wchar_t* dir, const wchar_t* file, bool tree = false, bool last = false)
 {
     FreeNames(s_pl, &s_plCount);
     wcsncpy(s_plDir, dir, MAX_PATH - 1);
@@ -359,10 +371,12 @@ static bool PlayerLoadDir(const wchar_t* dir, const wchar_t* file, bool tree = f
     s_plCur = -1;
     if (!s_plCount)
         return false;
-    int start = 0;
+    int start = last && !s_cfg.shuffle ? s_plCount - 1 : 0;
     for (int i = 0; file && i < s_plCount; i++)
         if (!_wcsicmp(s_pl[i], file))
             start = i;
+    s_plCur = start;
+    PlayerReorder();
     return PlayerPlay(start);
 }
 
@@ -371,27 +385,44 @@ static bool PlayerPlaying()
     return s_chan && s_bass.active(s_chan) == BASS_ACTIVE_PLAYING_F;
 }
 
-// Next / previous: shuffle picks any other track; past the end repeat goes round, otherwise it stops.
+// The volume's root of a folder: "\SDMemory\" (CE), "C:\" (PC).
+static void VolumeTop(const wchar_t* dir, wchar_t* top)
+{
+    int l = dir[0] == L'\\' ? 1 : 0;
+    while (dir[l] && dir[l] != L'\\')
+        l++;
+    if (dir[l])
+        l++;
+    wcsncpy(top, dir, l);
+    top[l] = 0;
+}
+
+// "Повтор всего": the next / previous folder of the volume with music (musdir.cpp DirStepWith), from its first / last.
+static void PlayerOtherDir(int step)
+{
+    wchar_t top[MAX_PATH], next[MAX_PATH];
+    VolumeTop(s_plDir, top);
+    if (!DirStepWith(top, s_plDir, s_cfg.musicTree, step, IsAudioName, next) || !PlayerLoadDir(next, NULL, false, step < 0)) {
+        VLog(L"плеер: «повтор всего» - другой папки с музыкой нет (%s)", s_plDir);
+        PlayerStopStream();
+        return;
+    }
+    VLog(L"плеер: «повтор всего» - папка %s", next);
+}
+
+// Next / previous along the playing order (the shuffle's: each track once round); past the ends as the repeat says
+// (playorder.cpp PlayStepOf).
 static void PlayerStep(int dir, bool automatic)
 {
     if (!s_plCount)
         return;
-    int i;
-    if (s_cfg.shuffle && s_plCount > 1) {
-        do {
-            i = rand() % s_plCount;
-        } while (i == s_plCur);
-    } else {
-        i = s_plCur + dir;
-        if (i >= s_plCount || i < 0) {
-            if (!s_cfg.repeat && automatic) {
-                PlayerStopStream();
-                return;
-            }
-            i = (i + s_plCount) % s_plCount;
-        }
-    }
-    PlayerPlay(i);
+    int k = PlayStepOf(s_plPos, s_plCount, dir, automatic, s_cfg.repeat);
+    if (k == STEP_STOP)
+        PlayerStopStream();
+    else if (k < 0)
+        PlayerOtherDir(k == STEP_NEXT_DIR ? 1 : -1);
+    else
+        PlayerPlay(s_order[k]);
 }
 
 static void PlayerPrev()
@@ -478,6 +509,21 @@ static void PlayDisc(HDC dc, int cx, int cy, int r, int isz, Action a, bool play
 
 static bool CoverArt(int x, int y, int s, int rad);             // (vh_cover.inc)
 
+// The repeat's one button (the user 2026-12-04): dim - off; lit - everything; lit with a badge "1" - the track, with a
+// folder - the folder. A tap: the next mode (RepeatNext).
+static void RepeatBtn(HDC dc, int x, int y, int size)
+{
+    IconBtn(dc, IC_REPEAT, x, y, size, s_cfg.repeat ? kOrange : kDim, A_REPEAT);
+    if (s_cfg.repeat != RPT_ONE && s_cfg.repeat != RPT_FOLDER)
+        return;
+    int cx = x + size - 2, cy = y + 4;
+    Disc(dc, cx, cy, 12, kOrange);
+    if (s_cfg.repeat == RPT_ONE)
+        T(dc, cx, cy + 6, L"1", 15, kInk, 700, AL_MID);
+    else
+        Ico(dc, IC_FOLDER, cx - 8, cy - 8, 16, kInk);
+}
+
 // Media -> music: the cover, the track, the bar (a tap seeks), shuffle, previous,
 // play/pause, next, repeat.
 static void ScrAudio(HDC dc)
@@ -554,7 +600,7 @@ static void ScrAudio(HDC dc)
     IconBtn(dc, IC_PREV, 392, 312, 48, kText, A_PREVTRK);
     PlayDisc(dc, 528, 336, 42, 48, A_PLAY, PlayerPlaying());
     IconBtn(dc, IC_FWD, 616, 312, 48, kText, A_NEXTTRK);
-    IconBtn(dc, IC_REPEAT, 726, 316, 40, s_cfg.repeat ? kOrange : kDim, A_REPEAT);
+    RepeatBtn(dc, 726, 316, 40);
 }
 
 // The file lists' pages (music, video).

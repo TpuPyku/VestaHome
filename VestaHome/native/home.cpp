@@ -61,6 +61,7 @@
 #include "vnumpad.h"   // (VestaCore) the digits' keyboard (km, coordinates, a date)
 #include "vservice.h"  // (VestaCore) the car service (ТО) due by km or a year
 #include "presetpos.h"  // the preset playing: the MCU names its place on a page only
+#include "playorder.h"  // the music's repeat modes and shuffle
 #include "zonepart.h"  // a partial frame's buttons against the full frame's
 #include "vsecret.h"
 #include "soundlost.h"
@@ -942,7 +943,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (UserWgRead(w) && s_screen == S_HOME && IsWindowVisible(hwnd) && HomeRect(WG_COUNT + u, &wr))
                     RedrawArea(wr.left, wr.top, wr.right, wr.bottom);
             }
-            if (s_cfgSoon && GetTickCount() - s_cfgSoonTick > 60000) {
+            if (s_cfgSoon && (int)(GetTickCount() - s_cfgSoonDue) >= 0) {
                 s_cfgSoon = false;
                 SaveCfg();
             }

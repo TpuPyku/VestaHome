@@ -127,13 +127,16 @@ static struct { int f10; wchar_t name[9]; } s_rnames[kRadioNames];
 static int s_rnameCount;
 static bool s_radioDirty;   // to be written (at most every 30 s)
 static bool  s_cfgSoon;      // the ini to be written a minute after the first change not written (CfgSoon):
-static DWORD s_cfgSoonTick;  // at most once a minute, and only when something changed
+static DWORD s_cfgSoonDue;   // at most once a minute, and only when something changed; sooner when asked (the
+                             // music's track: 5 s - the HU's power goes without a word, the track of the last minute
+                             // was lost, the user 2026-12-04)
 
-static void CfgSoon()
+static void CfgSoon(DWORD wait)
 {
-    if (!s_cfgSoon) {
+    DWORD due = GetTickCount() + wait;
+    if (!s_cfgSoon || (int)(due - s_cfgSoonDue) < 0) {
         s_cfgSoon = true;
-        s_cfgSoonTick = GetTickCount();
+        s_cfgSoonDue = due;
     }
 }
 
@@ -417,7 +420,7 @@ static void McuTake(const McuMsg& m)
         for (int k = 0; k < 4 && p[1] + k <= p[2] && p[1] + k < kTunList; k++)
             McuText(p + 4 + k * 8, 8, s_tun.listName[p[1] + k], true);
         break;
-    case 0x0907: s_tun.cur = PresetPlaying(p[2] == 0xFF ? -1 : p[2], s_presetSent, s_tun.preset); break;   // (a place 0..7)
+    case 0x0907: s_tun.cur = PresetFromMcu(p, s_tun.cur, s_presetSent, s_tun.preset); break;
     case 0x0908:
         if (p[1] == 0 && p[3] < kTunList && p[4] <= kTunList) {   // the station list
             s_tun.listCount = p[4];
