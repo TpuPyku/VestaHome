@@ -97,3 +97,9 @@ VestaTether/tools/adbkey_pc.pem
 VestaLicense.key
 VestaHome/VestaHome/Covers/
 VestaHome/VestaHome/boot.txt
+
+# VestaHome-Setup: the set, PyInstaller's work and output
+tools/vsetup/bundle/
+tools/vsetup/work/
+tools/vsetup/app/
+tools/vsetup/app.ico

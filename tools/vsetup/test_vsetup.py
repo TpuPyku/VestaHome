@@ -1,0 +1,164 @@
+"""VestaSetup's steps without the window (vsetup.py): the parts' rows, the cards, the regions' jobs, the end's steps.
+
+    python -m unittest discover -s VestaHome/tools/vsetup -p "test_*.py"
+"""
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vsetup   # noqa: E402
+
+FILES, DISK, OVERVIEW = vsetup.maps_app.FILES, vsetup.maps_app.DISK, vsetup.maps_app.OVERVIEW
+
+
+def region(name, files=True, disk=True):
+    r = {'name': name, 'title': name.upper(), 'zip': name + '.zip', 'size': 1,
+         'full': {'zip': name + '.zip', 'size': 30 * 10 ** 6, 'files': files}}
+    if disk:
+        r['disk'] = {'size': 20 * 10 ** 6, 'date': '2026-12-02'}
+    return r
+
+
+def catalog(regions, overview=True):
+    cat = {'files': 'http://x/maps/', 'disk': 'https://disk/x', 'regions': regions}
+    if overview:
+        cat['overview'] = {'zip': 'overview.zip', 'size': 60 * 10 ** 6, 'files': True, 'date': '2026-12-02'}
+    return cat
+
+
+class Parts(unittest.TestCase):
+    def test_titled_with_sizes(self):
+        text = 'version=1\npart=osmapsce\nfile=00000001 2500000 x\npart=newone\nfile=00000001 1000 y\n'
+        self.assertEqual(vsetup.part_rows(text), [('osmapsce', 'OSMapsCE — карты (программа)', '2.5 МБ'),
+                                                  ('newone', 'newone', '1 КБ')])
+
+    def test_bytes_said(self):
+        self.assertEqual(vsetup.human(15 * 10 ** 6), '15.0 МБ')
+        self.assertEqual(vsetup.human(2 * 10 ** 9), '2.0 ГБ')
+        self.assertEqual(vsetup.human(10 ** 9 - 1), '1000.0 МБ')
+        self.assertEqual(vsetup.human(10 ** 5), '0.1 МБ')
+        self.assertEqual(vsetup.human(10 ** 5 - 1), '100 КБ')
+        self.assertEqual(vsetup.human(1001), '2 КБ')
+
+
+class Cards(unittest.TestCase):
+    def test_a_row_a_card(self):
+        rows = vsetup.drive_rows(['E:\\', 'F:\\'], lambda d: 3 * 10 ** 9 if d == 'E:\\' else 5 * 10 ** 6,
+                                 lambda d: '261204-33bd' if d == 'F:\\' else None)
+        self.assertEqual(rows, ['E:\\   свободно 3.0 ГБ', 'F:\\   свободно 5.0 МБ   (на ней набор 261204-33bd)'])
+
+
+    def test_no_card_said(self):
+        self.assertIn('Обновить список', vsetup.cards_tip([]))
+        self.assertEqual(vsetup.cards_tip(['E:\\']), '')
+
+
+class Regions(unittest.TestCase):
+    def test_the_own_server_first_the_overview_once(self):
+        cat = catalog([region('a'), region('b')])
+        groups, missing = vsetup.region_jobs(cat, ['a', 'b'], None, None)
+        self.assertEqual([(s, [n for n, _ in jobs]) for s, jobs in groups], [(FILES, ['a', 'b', OVERVIEW])])
+        self.assertEqual(missing, [])
+
+    def test_the_disk_when_not_on_the_server(self):
+        cat = catalog([region('a'), region('b', files=False)])
+        groups, _ = vsetup.region_jobs(cat, ['b', 'a'], None, None)
+        self.assertEqual([(s, [n for n, _ in jobs]) for s, jobs in groups], [(FILES, ['a', OVERVIEW]), (DISK, ['b'])])
+
+    def test_nowhere_said(self):
+        cat = catalog([region('a', files=False, disk=False)])
+        self.assertEqual(vsetup.region_jobs(cat, ['a'], None, None), ([], ['a']))
+
+    def test_the_overview_not_again(self):
+        cat = catalog([region('a')])
+        groups, _ = vsetup.region_jobs(cat, ['a'], '20261202', '2026-12-02')
+        self.assertEqual([n for n, _ in groups[0][1]], ['a'])
+        self.assertEqual(vsetup.region_jobs(cat, [], None, None), ([], []))
+
+    def test_the_overview_on_the_disk_only(self):
+        cat = catalog([region('a')])
+        cat['overview'] = {'zip': 'overview.zip', 'size': 5, 'date': 'd', 'disk': {'size': 7}}
+        groups, _ = vsetup.region_jobs(cat, ['a'], None, None)
+        self.assertEqual([(s, [n for n, _ in jobs]) for s, jobs in groups], [(FILES, ['a']), (DISK, [OVERVIEW])])
+
+    def test_their_bytes(self):
+        cat = catalog([region('a'), region('b', files=False)])
+        groups, _ = vsetup.region_jobs(cat, ['a', 'b'], None, None)
+        self.assertEqual(vsetup.jobs_bytes(groups), (30 + 60 + 20) * 10 ** 6)
+
+    def test_a_rows_text_and_the_chosen_rows(self):
+        cat = catalog([region('a'), region('b', files=False, disk=False)])
+        self.assertEqual(vsetup.region_row(cat, cat['regions'][0]), 'A — 30.0 МБ')
+        self.assertEqual(vsetup.region_row(cat, cat['regions'][1]), 'B — нет архива')
+        self.assertEqual(vsetup.picked_rows(cat['regions'], {'b', 'x'}), [1])
+
+    def test_the_list_by_title_far_last(self):
+        a, b, c = region('a'), region('b'), region('c')
+        a['title'], b['title'], c['title'] = 'Яр', 'Ар', 'Бр'
+        c['far'] = True
+        self.assertEqual([r['name'] for r in vsetup.region_list(catalog([a, b, c]), '')], ['b', 'a', 'c'])
+        self.assertEqual([r['name'] for r in vsetup.region_list(catalog([a, b, c]), 'я')], ['a'])
+
+
+class Steps(unittest.TestCase):
+    def test_the_regions_step_with_osmapsce_only(self):
+        self.assertEqual([vsetup.next_step(s, True) for s in range(5)], [1, 2, 3, 4, 5])
+        self.assertEqual(vsetup.next_step(2, False), 4)
+        self.assertEqual([vsetup.prev_step(s, True) for s in (1, 2, 3, 4)], [0, 1, 2, 3])
+        self.assertEqual(vsetup.prev_step(4, False), 2)
+
+    def test_the_buttons(self):
+        self.assertEqual(vsetup.buttons(0, True), (False, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(1, True), (True, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(2, True), (True, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(2, False), (True, True, 'Записать'))
+        self.assertEqual(vsetup.buttons(3, True), (True, True, 'Записать'))
+        self.assertEqual(vsetup.buttons(4, True)[:2], (False, False))
+        self.assertEqual(vsetup.buttons(5, True)[:2], (False, False))
+
+    def test_a_buttons_state(self):
+        self.assertEqual(vsetup.on_off(True), ['!disabled'])
+        self.assertEqual(vsetup.on_off(False), ['disabled'])
+
+    def test_the_windows_icon(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(vsetup.icon_path(d), '')
+            open(os.path.join(d, 'app.ico'), 'wb').close()
+            self.assertEqual(vsetup.icon_path(d), os.path.join(d, 'app.ico'))
+
+    def test_the_end_tip(self):
+        self.assertEqual(vsetup.done_tip([]), '')
+        self.assertEqual(vsetup.done_tip(['a', 'b']), 'Нет готовых архивов для: a, b')
+
+    def test_the_errors_said(self):
+        self.assertIn('A.exe', vsetup.error_text(vsetup.vbundle.SetError('crc', 'SDMMC\\A.exe')))
+        self.assertIn('1500 МБ', vsetup.error_text(vsetup.vbundle.SetError('room', 1500.2)))
+        self.assertEqual(vsetup.error_text(vsetup.maps_app.Cancelled()), 'Остановлено.')
+        self.assertEqual(vsetup.error_text(OSError('нет сети')), 'Ошибка: нет сети')
+
+    def test_the_room(self):
+        self.assertIsNone(vsetup.space_problem(10, 10))
+        self.assertEqual(vsetup.space_problem(3 * 10 ** 9, 10 ** 9), 'Не хватает места: нужно 3.0 ГБ, свободно 1.0 ГБ')
+
+
+class End(unittest.TestCase):
+    def test_the_stock_shells_way(self):
+        steps = vsetup.hu_steps('ok', False)
+        self.assertIn('«Навигация»', steps[1])
+        self.assertIn('Выключите', steps[2])
+        self.assertIn('Набор программ', steps[4])
+        self.assertFalse(any('OSMapsData' in s for s in steps))
+
+    def test_a_foreign_starter(self):
+        steps = vsetup.hu_steps('foreign', False)
+        self.assertTrue(any('Updater.exe' in s for s in steps))
+        self.assertFalse(any('«Навигация» и ответьте' in s for s in steps))
+
+    def test_maps_said(self):
+        self.assertTrue(any('OSMapsData' in s for s in vsetup.hu_steps('ok', True)))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,424 @@
+"""VestaSetup - VestaHome and its programs onto a memory card, step by step (the user 2026-12-04: a program of its own,
+not the maps loader's): 1) the card, 2) the parts (VestaHome always, the rest ticked), 3) the maps of the regions
+(OSMapsCE ticked: the ready archives, the maps loader's code - OSMapsCE/offline/maps_app.py), 4) the writing, each file
+checked (vbundle.py), 5) what to do on the head unit. The set itself: bundle\\VestaBundle\\ beside it (build.bat:
+make_bundle_payload.py, then PyInstaller).
+
+    python vsetup.py
+"""
+import os
+import queue
+import shutil
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'OSMapsCE', 'offline'))   # (the exe: inside it)
+os.environ['OSMAPS_LANG'] = 'ru'   # the loader's texts in Russian, as this program's
+import maps_app   # noqa: E402
+import vbundle    # noqa: E402
+
+APP = 'VestaHome-Setup'
+RELEASE = '1.0'
+TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Логотипы радиостанций',
+          'vestaauto': 'Android Auto (VestaAuto)', 'vestatrip': 'Бортовой компьютер (VestaTrip)',
+          'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)'}
+STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Карты областей', 'Запись', 'Готово')
+REGIONS = 3
+
+
+def human(n):
+    return '%.1f ГБ' % (n / 1e9) if n >= 1e9 else '%.1f МБ' % (n / 1e6) if n >= 1e5 else '%d КБ' % -(-n // 1000)
+
+
+def part_rows(text):
+    """[(part id, its title, its size)] of the set's bundle.txt."""
+    return [(p, TITLES.get(p, p), human(n)) for p, n in vbundle.parts(text)]
+
+
+def drive_rows(drives, free, on_card):
+    rows = []
+    for d in drives:
+        v = on_card(d)
+        rows.append('%s   свободно %s' % (d, human(free(d))) + ('   (на ней набор %s)' % v if v else ''))
+    return rows
+
+
+def cards_tip(rows):
+    return '' if rows else 'Съёмных дисков нет: вставьте карту и нажмите «Обновить список» (или «Другая папка…»).'
+
+
+def whole_size(entry, source):
+    return entry['disk']['size'] if source == maps_app.DISK else entry.get('full', entry)['size']
+
+
+def source_of(cat, entry):
+    """The own server first, the disk's copy else; None - neither has it."""
+    return next((s for s in (maps_app.FILES, maps_app.DISK) if maps_app.source_ok(cat, entry, s)), None)
+
+
+def region_jobs(cat, names, have_tiles, have_trunk):
+    """([(source, [(folder, entry)])], the names no source has): the chosen regions' ready archives, the overview's pack
+    once when the card needs it (maps_app.pack_needed)."""
+    groups = {}
+    for r in [r for r in cat['regions'] if r['name'] in names]:
+        groups.setdefault(source_of(cat, r), []).append((r['name'], r))
+    missing = [n for n, _ in groups.pop(None, [])]
+    ov = overview_job(cat, have_tiles, have_trunk) if groups else None
+    if ov:
+        groups.setdefault(ov[0], []).append(ov[1])
+    return [(s, groups[s]) for s in (maps_app.FILES, maps_app.DISK) if s in groups], missing
+
+
+def overview_job(cat, have_tiles, have_trunk):
+    """(source, (folder, entry)) of the overview's pack when the card needs it and a source has it; None - not."""
+    ov = cat.get('overview')
+    s = source_of(cat, ov) if ov and maps_app.pack_needed(ov, have_tiles, have_trunk) else None
+    return (s, (maps_app.OVERVIEW, ov)) if s else None
+
+
+def region_row(cat, r):
+    s = source_of(cat, r)
+    return '%s — %s' % (maps_app.row_title(r), human(whole_size(r, s)) if s else 'нет архива')
+
+
+def picked_rows(shown, chosen):
+    return [i for i, r in enumerate(shown) if r['name'] in chosen]
+
+
+def buttons(step, osm):
+    """(back on, next on, next's text) at the step."""
+    return 0 < step < 4, step < 4, 'Записать' if next_step(step, osm) == 4 else 'Далее >'
+
+
+def on_off(on):
+    return ['!disabled' if on else 'disabled']
+
+
+def done_tip(missing):
+    return 'Нет готовых архивов для: %s' % ', '.join(missing) if missing else ''
+
+
+def jobs_bytes(groups):
+    return sum(whole_size(e, s) for s, jobs in groups for _, e in jobs)
+
+
+def region_list(cat, text):
+    return maps_app.matching(cat, text)
+
+
+def next_step(step, osm):
+    return step + 2 if step + 1 == REGIONS and not osm else step + 1
+
+
+def prev_step(step, osm):
+    return step - 2 if step - 1 == REGIONS and not osm else step - 1
+
+
+def error_text(e):
+    if isinstance(e, maps_app.Cancelled):
+        return 'Остановлено.'
+    if isinstance(e, vbundle.SetError) and e.kind == 'room':
+        return 'На карте мало места: нужно %.0f МБ. Набор не записан.' % e.arg
+    if isinstance(e, vbundle.SetError):
+        return 'Файл %s после записи не совпал с исходным: карта неисправна или вынута. Набор не записан.' % e.arg
+    return 'Ошибка: %s' % e
+
+
+def space_problem(need, free):
+    return None if need <= free else 'Не хватает места: нужно %s, свободно %s' % (human(need), human(free))
+
+
+def hu_steps(starter, maps):
+    """What to do on the head unit after the writing ('ok': the card's UPDATE\\Updater.exe is the installer; 'foreign':
+    another program's, kept)."""
+    steps = ['Безопасно извлеките карту из ПК и вставьте её в слот SD-карты ГУ.']
+    if starter == 'ok':
+        steps.append('ГУ со штатной оболочкой: нажмите «Навигация» и ответьте «Да» на вопрос «Установить VestaHome '
+                     'и набор программ с карты?».')
+    else:
+        steps.append('На карте уже был чужой UPDATE\\Updater.exe — он оставлен, и «Навигация» запустит его. Удалите '
+                     'его с карты и запишите набор снова.')
+    steps += ['Выключите и снова включите ГУ кнопкой громкости. При загрузке на чёрном экране «VestaHome: установка с карты» идёт '
+              'установка — не вынимайте карту.',
+              'Затем сам откроется VestaHome с итогом установки; ярлыки программ — в «Программах».',
+              'Если VestaHome уже стоит: «О системе» → «Обновить»; на экране строка «Набор программ … — можно '
+              'установить» → кнопка «Обновить», затем выключите и включите ГУ кнопкой громкости.']
+    if maps:
+        steps.append('Карты областей — в папке OSMapsData в корне карты: OSMapsCE найдёт их сам, карту не вынимайте.')
+    return steps
+
+
+class Maps:
+    """The maps loader's ready-archive download (maps_app.App.fetch_ready) without its window: its queue, its stop."""
+    tell = maps_app.App.tell
+    add_cams = maps_app.App.add_cams
+    fetch_ready = maps_app.App.fetch_ready
+
+    def __init__(self, cat, news, stop):
+        self.cat, self.news, self.stop = cat, news, stop
+
+
+def write_all(src, drive, keep, cat, groups, cams, news, stop):
+    """The writing (its thread): the set, then the regions' archives source by source; ('done', starter) or ('error',
+    text) last."""
+    head = lambda h: lambda part, text: Maps.tell(m, h, part, text)   # noqa: E731
+    m = Maps(cat, news, stop)
+    try:
+        starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep)
+        for source, jobs in groups:
+            m.fetch_ready(jobs, source, drive, cams)
+        news.put(('done', starter))
+    except Exception as e:   # (shown on the writing step: the user goes back and tries again)
+        news.put(('error', error_text(e)))
+
+
+class Wizard:
+    def __init__(self, tk, ttk, src):
+        self.tk, self.ttk, self.src = tk, ttk, src
+        self.root = tk.Tk()
+        self.root.title('%s %s.%s' % (APP, RELEASE, time.strftime('%y%m%d')))
+        self.root.geometry('760x540')
+        self.root.iconbitmap(default=icon_path(bundle_base()))   # (not Tk's feather; '' - none built yet)
+        self.text = vbundle.text_of(src)
+        self.keep = {p: tk.BooleanVar(value=True) for p, _ in vbundle.parts(self.text)}
+        self.cams = tk.BooleanVar(value=True)
+        self.drive, self.cat, self.chosen, self.step = None, None, set(), 0
+        self.news, self.stop = queue.Queue(), threading.Event()
+        self.head = ttk.Label(self.root, font=('Segoe UI', 14, 'bold'))
+        self.head.pack(anchor='w', padx=16, pady=(12, 4))
+        self.body = ttk.Frame(self.root)
+        self.body.pack(fill='both', expand=True, padx=16)
+        bar = ttk.Frame(self.root)
+        bar.pack(fill='x', padx=16, pady=12)
+        self.back = ttk.Button(bar, text='< Назад', command=self.go_back)
+        self.next = ttk.Button(bar, text='Далее >', command=self.go_next)
+        ttk.Button(bar, text='Выход', command=self.root.destroy).pack(side='right')
+        self.next.pack(side='right', padx=6)
+        self.back.pack(side='right')
+        self.show(0)
+        self.root.after(100, self.poll)
+
+    def osm(self):
+        return self.keep.get('osmapsce', self.tk.BooleanVar(value=False)).get()
+
+    def show(self, step):
+        self.step = step
+        for w in self.body.winfo_children():
+            w.destroy()
+        self.head.configure(text='Шаг %d из %d. %s' % (step + 1, len(STEPS), STEPS[step]))
+        back, go, text = buttons(step, self.osm())
+        self.back.state(on_off(back))
+        self.next.state(on_off(go))
+        self.next.configure(text=text)
+        (self.page_start, self.page_card, self.page_parts, self.page_regions, self.page_write, self.page_done)[step]()
+
+    def note(self, text, **kw):
+        lab = self.ttk.Label(self.body, text=text, wraplength=700, justify='left', **kw)
+        lab.pack(anchor='w', pady=4)
+        return lab
+
+    def go_back(self):
+        self.show(prev_step(self.step, self.osm()))
+
+    def go_next(self):
+        problem = self.problem()
+        if problem:
+            self.tip.configure(text=problem, foreground='#b00')
+            return
+        self.show(next_step(self.step, self.osm()))
+
+    def problem(self):
+        """Why the step cannot be left (None: it can)."""
+        return {1: lambda: None if self.drive else 'Выберите карту памяти.',
+                2: lambda: self.room_problem(0), 3: lambda: self.room_problem(self.maps_bytes())}.get(
+            self.step, lambda: None)()
+
+    def room_problem(self, maps):
+        free = shutil.disk_usage(self.drive).free + vbundle.folder_bytes(os.path.join(self.drive, vbundle.SUB))
+        return space_problem(vbundle.size(self.src, self.kept()) + maps, free)
+
+    def kept(self):
+        return {p for p, v in self.keep.items() if v.get()}
+
+    # 1. the start
+    def page_start(self):
+        self.note('Программа запишет на карту памяти VestaHome и программы для него (набор %s). Затем карту вставляют '
+                  'в ГУ — установка идёт сама при включении.' % vbundle.read(self.text)[0])
+        self.note('Понадобится SD-карта (лучше та, что стоит в ГУ) и устройство для чтения карт в ПК. Файлы на карте '
+                  'остаются; набор занимает папки VestaBundle и UPDATE.')
+        self.tip = self.note('')
+
+    # 2. the card
+    def page_card(self):
+        self.note('Выберите карту памяти (съёмные диски этого ПК):')
+        self.cards = self.tk.Listbox(self.body, height=8, font=('Consolas', 11), exportselection=False)
+        self.cards.pack(fill='x')
+        self.cards.bind('<<ListboxSelect>>', self.card_picked)
+        row = self.ttk.Frame(self.body)
+        row.pack(anchor='w', pady=6)
+        self.ttk.Button(row, text='Обновить список', command=self.list_cards).pack(side='left')
+        self.ttk.Button(row, text='Другая папка…', command=self.pick_folder).pack(side='left', padx=6)
+        self.tip = self.note('')
+        self.list_cards()
+
+    def list_cards(self):
+        self.found = maps_app.removable_drives()
+        self.cards.delete(0, 'end')
+        rows = drive_rows(self.found, lambda d: shutil.disk_usage(d).free, vbundle.on_card)
+        for row in rows:
+            self.cards.insert('end', row)
+        self.tip.configure(text=cards_tip(rows), foreground='')
+
+    def card_picked(self, _):
+        sel = self.cards.curselection()
+        self.set_drive(self.found[sel[0]] if sel else self.drive)
+
+    def pick_folder(self):
+        self.set_drive(self.tk.filedialog.askdirectory() or self.drive)
+
+    def set_drive(self, drive):
+        self.drive = drive
+        self.tip.configure(text='Выбрано: %s' % drive if drive else '', foreground='')
+
+    # 3. the parts
+    def page_parts(self):
+        self.note('VestaHome ставится всегда. Отметьте, что поставить вместе с ним:')
+        self.ttk.Checkbutton(self.body, text='VestaHome (оболочка, обязательно)', state='disabled',
+                             variable=self.tk.BooleanVar(value=True)).pack(anchor='w', pady=2)
+        for p, title, size in part_rows(self.text):
+            self.ttk.Checkbutton(self.body, text='%s — %s' % (title, size), variable=self.keep[p],
+                                 command=self.parts_changed).pack(anchor='w', pady=2)
+        self.tip = self.note('')
+        self.parts_changed()
+
+    def parts_changed(self):
+        self.next.configure(text='Далее >' if self.osm() else 'Записать')
+        self.tip.configure(text='Всего: %s, на карте %s' % (human(vbundle.size(self.src, self.kept())), self.drive),
+                           foreground='')
+
+    # 4. the regions
+    def page_regions(self):
+        self.note('Карты для OSMapsCE: отметьте области (можно ни одной — карты потом запишет OSMCE-PC-Downloader). '
+                  'Обзорная карта страны добавится сама.')
+        self.find = self.tk.StringVar()
+        self.ttk.Entry(self.body, textvariable=self.find).pack(fill='x')
+        self.find.trace_add('write', lambda *_: self.fill_regions())
+        self.list = self.tk.Listbox(self.body, height=12, selectmode='multiple', exportselection=False)
+        self.list.pack(fill='both', expand=True, pady=4)
+        self.list.bind('<<ListboxSelect>>', self.regions_picked)
+        self.ttk.Checkbutton(self.body, text='Камеры и опасности в выбранных областях (данные New Navitel)',
+                             variable=self.cams).pack(anchor='w')
+        self.tip = self.note('Загрузка списка областей…')
+        if self.cat:
+            self.fill_regions()
+        else:
+            threading.Thread(target=self.load_catalog, daemon=True).start()
+
+    def load_catalog(self):   # (its thread)
+        try:
+            self.news.put(('catalog', maps_app.load_catalog()))
+        except (OSError, ValueError) as e:
+            self.news.put(('tip', 'Список областей не загружен (%s): можно записать без карт.' % e))
+
+    def fill_regions(self):
+        self.shown = region_list(self.cat, self.find.get())
+        self.list.delete(0, 'end')
+        for r in self.shown:
+            self.list.insert('end', region_row(self.cat, r))
+        for i in picked_rows(self.shown, self.chosen):
+            self.list.selection_set(i)
+        self.regions_said()
+
+    def regions_picked(self, _):
+        sel = set(self.list.curselection())
+        for i, r in enumerate(self.shown):
+            (self.chosen.add if i in sel else self.chosen.discard)(r['name'])
+        self.regions_said()
+
+    def jobs(self):
+        return region_jobs(self.cat, self.chosen, maps_app.overview_date(self.drive), maps_app.trunk_date(self.drive)) \
+            if self.cat else ([], [])
+
+    def maps_bytes(self):
+        return jobs_bytes(self.jobs()[0])
+
+    def regions_said(self):
+        self.tip.configure(text='Выбрано областей: %d, скачать %s' % (len(self.chosen), human(self.maps_bytes())),
+                           foreground='')
+
+    # 5. the writing
+    def page_write(self):
+        self.what = self.note('Запись…')
+        self.bar = self.ttk.Progressbar(self.body, maximum=1.0)
+        self.bar.pack(fill='x', pady=8)
+        self.tip = self.note('')
+        self.stop_button = self.ttk.Button(self.body, text='Остановить', command=self.stop.set)
+        self.stop_button.pack(anchor='w')
+        self.back.state(['disabled'])
+        self.stop.clear()
+        groups, self.missing = self.jobs() if self.osm() else ([], [])
+        self.maps_written = bool(groups)
+        threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.cat, groups, self.cams.get(),
+                                                 self.news, self.stop), daemon=True).start()
+
+    # 6. the end
+    def page_done(self):
+        self.note('Записано на %s. Что дальше:' % self.drive, font=('Segoe UI', 10, 'bold'))
+        for i, s in enumerate(hu_steps(self.starter, self.maps_written), 1):
+            self.note('%d. %s' % (i, s))
+        self.tip = self.note(done_tip(self.missing))
+
+    # the news of the threads
+    def poll(self):
+        while not self.news.empty():
+            kind, arg = self.news.get()
+            getattr(self, 'on_' + kind)(arg)
+        self.root.after(100, self.poll)
+
+    def on_progress(self, part):
+        self.bar['value'] = part
+
+    def on_status(self, text):
+        self.what.configure(text=text)
+
+    def on_tip(self, text):
+        self.tip.configure(text=text)
+
+    def on_catalog(self, cat):
+        self.cat = cat if self.step == REGIONS or not self.cat else self.cat
+        self.fill_regions() if self.step == REGIONS else None
+
+    def on_done(self, starter):
+        self.starter = starter
+        self.show(5)
+
+    def on_error(self, text):
+        self.tip.configure(text=text + ' Нажмите «Назад» и попробуйте снова.', foreground='#b00')
+        self.stop_button.state(['disabled'])
+        self.back.state(['!disabled'])
+
+
+def bundle_base():
+    return getattr(sys, '_MEIPASS', HERE)
+
+
+def icon_path(base):
+    """The window's icon (make_icon.py's app.ico, in the exe beside the set); '' - not there."""
+    p = os.path.join(base, 'app.ico')
+    return p if os.path.isfile(p) else ''
+
+
+if __name__ == '__main__':
+    maps_app.use_bundled_roots()
+    import tkinter
+    import tkinter.filedialog   # noqa: F401 (Wizard.pick_folder)
+    import tkinter.messagebox
+    import tkinter.ttk
+    src = vbundle.here(bundle_base())
+    if not src:
+        tkinter.Tk().withdraw()
+        tkinter.messagebox.showerror(APP, 'Набора нет: соберите программу через build.bat.')
+        sys.exit(1)
+    Wizard(tkinter, tkinter.ttk, src).root.mainloop()
