@@ -696,13 +696,30 @@ static void WWeather(HDC dc, int x, int y)
     }
     bool d = Widget(dc, x, y, 248, 158, cap, IC_CLOUD, A_WXNOW, 0, S_WSET_WEATHER);
     COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
-    if (!w.have) {
+    // The car's outside sensor (the user 2026-12-04): no internet (no weather, or its last try failed) - it is the main
+    // number; with the weather - beside it on the right, smaller.
+    int car;
+    bool haveCar = CarOutside(&car), carMain = haveCar && (!w.have || w.ok < 0);
+    if (!w.have && !carMain) {
         T(dc, x + 16, y + 84, s_wxBusy ? L"Загрузка…" : L"Нет данных", 22, fg, 700, AL_START, 216);
         TWrap(dc, x + 16, y + 108, w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg, 400, 216, 3, 18);
         return;
     }
-    _snwprintf(s, 16, L"%+d°", w.temp);   // one main number (ideas 0.7): the degrees, under them the sky and the wind
+    _snwprintf(s, 16, L"%+d°", carMain ? car : w.temp);   // one main number (ideas 0.7): the degrees, under them the sky and the wind
     T(dc, x + 16, y + 108, s, 64, fg, 700);
+    if (haveCar) {
+        int right = x + 16 + TextWidth(dc, s, 64, 700) + 12;
+        T(dc, right, y + 64, L"за бортом", 12, mg, 400, AL_START, x + 232 - right);
+        if (!carMain) {
+            _snwprintf(s, 16, L"%+d°", car);
+            T(dc, right, y + 96, s, 28, mg, 700, AL_START, x + 232 - right);
+        }
+    }
+    if (!w.have) {
+        TWrap(dc, x + 16, y + 126, s_wxBusy ? L"Загрузка погоды…" : w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg,
+              400, 216, 2, 18);
+        return;
+    }
     _snwprintf(s, 100, L"%s · ветер %d м/с", w.desc, w.wind);
     CharUpperBuff(s, 1);
     TWrap(dc, x + 16, y + 126, s, 14, mg, 400, 216, 1, 0);
