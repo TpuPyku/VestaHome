@@ -110,6 +110,7 @@
 #include "radiodb.h"   // the FM station by the city and the frequency, its logo by its name
 #include "clockfix.h"  // the date from the net's Date header (the MCU's clock: VestaStub)
 #include "btkick.h"    // the phone's music sink shaken once its stream is live
+#include "btcmdlog.h"  // the Bluetooth commands and their outcome in the log
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
 #include "skinline.h"  // a line of skin.ini / user_skin.ini
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
@@ -912,6 +913,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == 1) {   // the screen and the source: back at the start, then remembered
             StartVolumeTick();
             ResumeSourceTick();
+            BtCmdLogTick();
             NetCoverTick();
             PbTick();
             PairTick();

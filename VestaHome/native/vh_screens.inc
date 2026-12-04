@@ -61,15 +61,69 @@ static int BtPowerState()   // BT_POW_* (no proxy, or one older than BT_CMD_POWE
     return b && b->magic == BT_SHM_MAGIC ? (int)b->power : BT_POW_ON;
 }
 
+// The log of the commands (btcmdlog.h; the asks every 2 s left out): sent with the state, then the outcome (BtCmdLogTick)
+static struct { int cmd; LONG seq; DWORD tick; } s_btLog;
+
+static void BtCmdLabel(int cmd, wchar_t* s)
+{
+    const wchar_t* n = BtCmdName(cmd);
+    if (n)
+        _snwprintf(s, 24, L"%d (%s)", cmd, n);
+    else
+        _snwprintf(s, 24, L"%d", cmd);
+    s[23] = 0;
+}
+
+static void BtCmdLogSent(BtShm* b, int cmd, bool overwrote)
+{
+    wchar_t c[24];
+    BtCmdLabel(cmd, c);
+    int vol, mute, src;
+    VolGet(&vol, &mute, &src);
+    const BtState& st = b->st;
+    VLog(L"BT: команда %s%s; A2DP %d, AVRCP %d, HF %d, играет %d, источник MCU %d", c,
+         overwrote ? L" - прокси не взял прошлую, пишу поверх" : L"", st.av, st.avrcp, st.hf, st.playing, src);
+    s_btLog.cmd = cmd;
+    s_btLog.seq = b->cmdSeq;
+    s_btLog.tick = GetTickCount();
+}
+
+static void BtCmdLogTick()   // (the 1 s timer) the outcome of the command logged last
+{
+    BtShm* b = s_btLog.cmd ? BtShmGet() : NULL;
+    if (!b)
+        return;
+    int o = BtCmdOutcome(s_btLog.seq, b->cmdDone, s_btLog.tick, GetTickCount());
+    if (o == BTO_WAIT)
+        return;
+    wchar_t c[24];
+    BtCmdLabel(s_btLog.cmd, c);
+    if (o == BTO_DONE)
+        VLog(L"BT: команда %s -> %d за %u мс", c, b->cmdResult, (unsigned)(GetTickCount() - s_btLog.tick));
+    else if (o == BTO_PASSED)
+        VLog(L"BT: команда %s выполнена (ответ затёрт следующей)", c);
+    else
+        VLog(L"BT: команда %s - прокси не выполнил за %d с (жив ли BT-прокси в оболочке?)", c, kBtCmdLostMs / 1000);
+    s_btLog.cmd = 0;
+}
+
 static void BtCmd(int cmd)
 {
     BtShm* b = BtShmGet();
-    if (!b || b->magic != BT_SHM_MAGIC || (cmd != BT_CMD_POWER && b->power != BT_POW_ON))   // (off: the proxy
-        return;                                                                            // refuses it anyway)
+    bool log = !BtCmdQuiet(cmd);
+    if (!b || b->magic != BT_SHM_MAGIC || (cmd != BT_CMD_POWER && b->power != BT_POW_ON)) {   // (off: the proxy
+        if (log)                                                                             // refuses it anyway)
+            VLog(L"BT: команда %d не послана - %s", cmd, !b || b->magic != BT_SHM_MAGIC ? L"нет BT-прокси"
+                 : L"Bluetooth выключен");
+        return;
+    }
     BtCmdWait(b);
+    bool overwrote = b->cmdDone != b->cmdSeq;
     s_btSent = GetTickCount();
     b->cmd = cmd;
     InterlockedIncrement((LONG*)&b->cmdSeq);
+    if (log)
+        BtCmdLogSent(b, cmd, overwrote);
     static HANDLE s_ev;
     if (!s_ev)
         s_ev = CreateEvent(NULL, FALSE, FALSE, BT_CMD_EVENT);
