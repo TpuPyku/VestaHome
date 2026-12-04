@@ -2073,6 +2073,73 @@ struct Bundle {
 
 struct BundleIter { const char* p; const char* end; bool in; };
 
+// A part's title for the user (the PC program's part ids); an unknown one - its id.
+static const wchar_t* BundlePartTitle(const char* id, wchar_t* buf, int cap)
+{
+    static const struct { const char* id; const wchar_t* title; } k[] = {
+        { "widgets", L"виджеты" }, { "radiologos", L"логотипы радио" }, { "vestaauto", L"Android Auto (VestaAuto)" },
+        { "vestatrip", L"бортовой компьютер (VestaTrip)" }, { "osmapsce", L"карты OSMapsCE" },
+        { "vestafiles", L"файлы и заметки (VestaFiles, VestaNote)" }, { NULL, NULL } };
+    for (int i = 0; k[i].id; i++)
+        if (!strcmp(id, k[i].id))
+            return k[i].title;
+    _snwprintf(buf, cap, L"%S", id);
+    buf[cap - 1] = 0;
+    return buf;
+}
+
+// The installing seen (the user 2026-12-04; at boot no shell yet - a black screen for minutes otherwise): a topmost
+// window over the whole screen, its text painted at once on its DC (the boot run has no message loop).
+static HWND g_prog;
+static HFONT MakeFont(int height, int weight);   // (the GUI's, below)
+
+static void ProgText(HDC dc, int top, int bottom, const wchar_t* s, int h, int weight, COLORREF c)
+{
+    RECT r = { 40, top, GetSystemMetrics(SM_CXSCREEN) - 40, bottom };
+    HFONT f = MakeFont(h, weight), old = (HFONT)SelectObject(dc, f);
+    SetTextColor(dc, c);
+    DrawText(dc, s, -1, &r, DT_CENTER | DT_WORDBREAK);
+    SelectObject(dc, old);
+    DeleteObject(f);
+}
+
+static void ProgShow(const wchar_t* line)
+{
+    MSG msg;
+    if (!g_prog) {
+        WNDCLASS wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.lpfnWndProc = DefWindowProc;
+        wc.hInstance = GetModuleHandle(NULL);
+        wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+        wc.lpszClassName = L"VestaBundleProg";
+        RegisterClass(&wc);
+        g_prog = CreateWindowEx(WS_EX_TOPMOST, wc.lpszClassName, L"", WS_POPUP | WS_VISIBLE, 0, 0,
+                                GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    }
+    if (!g_prog)
+        return;
+    while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))   // (its own erase first, then the text over it)
+        DispatchMessage(&msg);
+    HDC dc = GetDC(g_prog);
+    RECT r;
+    GetClientRect(g_prog, &r);
+    FillRect(dc, &r, (HBRUSH)GetStockObject(BLACK_BRUSH));
+    SetBkMode(dc, TRANSPARENT);
+    ProgText(dc, 120, 170, L"VestaHome: установка с карты", 32, FW_BOLD, RGB(0xff, 0x6b, 0x1a));
+    ProgText(dc, 200, 300, line, 26, FW_NORMAL, RGB(0xf3, 0xf1, 0xec));
+    ProgText(dc, 380, 440, L"Не выключайте ГУ и не вынимайте карту", 20, FW_NORMAL, RGB(0xa3, 0xa8, 0xb0));
+    ReleaseDC(g_prog, dc);
+    LogMsg(line);
+}
+
+static void ProgDone()
+{
+    if (g_prog)
+        DestroyWindow(g_prog);
+    g_prog = NULL;
+}
+
 static void BundleFree(Bundle* b)
 {
     if (b->text)
@@ -2404,6 +2471,20 @@ static int BundleApps(const Bundle* b)
     return ok ? added : -1;
 }
 
+// An outcome for VestaHome to show (VestaUpdate.res, VestaBundle.res): UTF-16 "ok|fail\n<version>\n<what>".
+static void ResWrite(const wchar_t* path, bool ok, const wchar_t* ver, const wchar_t* what)
+{
+    static wchar_t r[4200];
+    _snwprintf(r, 4200, L"%s\n%s\n%s", ok ? L"ok" : L"fail", ver, what);
+    r[4199] = 0;
+    HANDLE f = CreateFile(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return;
+    DWORD w;
+    WriteFile(f, r, (DWORD)wcslen(r) * 2, &w, NULL);
+    CloseHandle(f);
+}
+
 // result.txt: "version=", a line a part, "apps=<added>" (-1: apps.txt not written).
 static void BundleResult(const Bundle* b, const char* lines, int apps)
 {
@@ -2432,7 +2513,14 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
     lines[0] = 0;
     _snwprintf(g_status, 4096, L"Набор с карты %S:", b.version);
     for (int i = 0; i < b.nParts; i++) {
+        wchar_t tb[kBundlePartMax + 1];
+        const wchar_t* title = BundlePartTitle(b.parts[i], tb, kBundlePartMax + 1);
         why[0] = 0;
+        if (vhOk) {
+            _snwprintf(m, 600, L"Установка: %s (%d из %d)…", title, i + 1, b.nParts);
+            m[599] = 0;
+            ProgShow(m);
+        }
         int st = vhOk ? BundlePartRun(&b, b.parts[i], why, kBundleWhy) : BR_SKIP;
         if (!vhOk)
             wcscpy(why, L"VestaHome не установлен");
@@ -2441,20 +2529,44 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
         BundleResultLine(line, sizeof(line), b.parts[i], st, w8);
         strcat(lines, line);
         allOk &= st == BR_OK;
-        _snwprintf(m, 600, L"\n• %S — %s%s%s", b.parts[i], st == BR_OK ? L"установлено" : st == BR_FAIL ? L"ОШИБКА" : L"пропущено",
+        _snwprintf(m, 600, L"\n• %s — %s%s%s", title, st == BR_OK ? L"установлено" : st == BR_FAIL ? L"ОШИБКА" : L"пропущено",
                    why[0] ? L": " : L"", why);
         m[599] = 0;
         AppendStr(g_status, 4096, m);
     }
-    if (vhOk)
+    if (vhOk) {
+        ProgShow(L"Ярлыки в «Программы»…");
         apps = BundleApps(&b);
+    }
     allOk &= apps >= 0;
     _snwprintf(m, 600, apps < 0 ? L"\n• ярлыки — apps.txt не записан" : L"\n• ярлыков добавлено: %d", apps);
     AppendStr(g_status, 4096, m);
     BundleResult(&b, lines, apps);
+    wchar_t wver[MAX_BUNDLE_LINE];
+    Utf8W(b.version, wver, MAX_BUNDLE_LINE);
+    ResWrite(L"\\SDMMC\\VestaBundle.res", allOk != 0, wver, g_status);   // (VestaHome shows it once)
     BundleFree(&b);
     LogMsg(g_status);
     return allOk;
+}
+
+// This exe in a set's folder (<card>\VestaBundle\ with bundle.txt): sd = the card's root.
+static bool BundleHere(wchar_t* sd)
+{
+    wchar_t t[MAX_PATH];
+    if (!GetModuleFileName(NULL, sd, MAX_PATH))
+        return false;
+    sd[MAX_PATH - 1] = 0;
+    wchar_t* cut = wcsrchr(sd, L'\\');
+    if (!cut)
+        return false;
+    *cut = 0;   // the exe's folder
+    Join(t, sd, kBundleTxt);
+    cut = wcsrchr(sd, L'\\');
+    if (!cut || _wcsicmp(cut + 1, kBundleSub) || !FileExists(t))
+        return false;
+    *cut = 0;
+    return true;
 }
 
 // The set on the card checked before the job is armed (the user sees a bad card now, not after the reboot): every
@@ -2879,6 +2991,32 @@ static int DoBundleArm()
     return 1;
 }
 
+// Started by the stock shell as \SDMemory\UPDATE\Updater.exe on "Навигация" (the user 2026-12-04, B; the shell waits
+// for it, the navigator after): asked once - "Нет" leaves at once; "Да" - the set armed for the next boot.
+static void UpdaterRun()
+{
+    Bundle b;
+    wchar_t why[kBundleWhy];
+    static wchar_t q[1600];
+    if (!BundleLoad(&b, L"\\SDMemory", why, kBundleWhy)) {
+        _snwprintf(q, 1600, L"Набор VestaHome на карте не читается: %s.\nЗапишите его на карту заново программой на ПК.", why);
+        MessageBox(NULL, q, L"VestaHome Install", MB_OK | MB_ICONWARNING);
+        return;
+    }
+    _snwprintf(q, 1600, L"Установить VestaHome и набор программ с карты (%S)?\n\nПосле «Да» выключите и включите ГУ: "
+               L"установка пройдёт при загрузке, затем откроется VestaHome. Карты областей остаются на карте.", b.version);
+    q[1599] = 0;
+    BundleFree(&b);
+    AppLauncherWarn(q, 1600);
+    if (MessageBox(NULL, q, L"VestaHome Install", MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
+    int ok = DoBundleArm();
+    LogMsg(g_status);
+    MessageBox(NULL, g_status, L"VestaHome Install", MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+    if (ok)
+        MessageBox(NULL, kBootWarn, L"VestaHome Install", MB_OK | MB_ICONWARNING);
+}
+
 // Start the factory updater the way Main.exe would have without us (../MAIN.md §4:
 // \ResidentFlash\SwDnl.exe, then \Windows\SwDnl.exe, argument "1 0 0"). The flag is left
 // as it is - it belongs to whoever armed it.
@@ -2976,6 +3114,7 @@ static void BootRun()
         rc = 0;
         int bundle = strstr(jb, "bundle") != NULL, vhOk = 1;
         if (bundle && strstr(jb, "vh")) {   // the set (2026-12-04): VestaHome first - no VestaHome, no loader for it
+            ProgShow(L"Установка VestaHome…");
             vhOk = DoVhInstall();
             allOk &= vhOk != 0;
             LogMsg(g_status);
@@ -2991,8 +3130,14 @@ static void BootRun()
             allOk &= rc != 0;
             LogMsg(g_status);
         }
-        if (bundle)   // (before the proxies' part: their rollback starts the shell)
+        if (bundle) {   // (before the proxies' part: their rollback starts the shell)
             allOk &= DoBundle(g_ownDir, vhOk != 0);
+            ProgDone();
+            wchar_t upd[MAX_PATH];   // the stock shell's starter (B) - not needed once VestaHome is in
+            Join(upd, g_ownDir, L"UPDATE\\Updater.exe");
+            if (vhOk && IsOurInstaller(upd))
+                LogMsg(DeleteFile(upd) ? L"bundle: UPDATE\\Updater.exe removed" : L"bundle: UPDATE\\Updater.exe NOT removed");
+        }
         if (strstr(jb, "canrec")) {   // the CAN panel off this boot: VestaHome records its COM3 (canrec.now: this
             canrec = 1;                 // boot's own mark - a mark left from an earlier one would race the panel)
             wchar_t mark[MAX_PATH];
@@ -3503,6 +3648,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmd, int nShow)
     }
     LogsOnFromCard();
     ExtractProxy();   // the embedded proxy becomes the source: no files needed next to this exe
+    {   // started as Updater.exe = by the stock shell's "Навигация" (the set from the card, B)
+        wchar_t self[MAX_PATH];
+        const wchar_t* name = self;
+        if (GetModuleFileName(NULL, self, MAX_PATH)) {
+            self[MAX_PATH - 1] = 0;
+            for (const wchar_t* q = self; *q; q++) if (*q == L'\\') name = q + 1;
+            if (_wcsicmp(name, L"Updater.exe") == 0) { UpdaterRun(); return 0; }
+        }
+    }
 
     if (lpCmd) {
         for (; lpCmd[n] && n < 63; n++)
@@ -3525,20 +3679,20 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmd, int nShow)
         else if (wcsstr(a, L"canrec")) DoBootArm("canrec", 0);   // (VestaHome's diagnostics: the CAN panel's COM3)
         else wcscpy(g_status, L"Способ: VestaHomeInstall.exe boot install [p2|p3] [force] | boot rollback | boot stub-on | boot stub-off | boot-off");
     } else if (wcsstr(a, L"vh-silent")) {   // (VestaStub at boot, the update asked from VestaHome: no window)
+        ProgShow(L"Установка VestaHome…");
         int ok = DoVhInstall();
         LogMsg(g_status);
-        HANDLE f = CreateFile(L"\\SDMMC\\VestaUpdate.res", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-        if (f != INVALID_HANDLE_VALUE) {   // what VestaHome shows after: done or not, and why (UTF-16)
-            wchar_t r[600];
-            _snwprintf(r, 600, L"%s\n%S\n%s", ok ? L"ok" : L"fail", kInstMark + 10, g_status);
-            r[599] = 0;
-            DWORD w;
-            WriteFile(f, r, (DWORD)wcslen(r) * 2, &w, NULL);
-            CloseHandle(f);
-        }
+        wchar_t ver[40], sd[MAX_PATH];
+        _snwprintf(ver, 40, L"%S", kInstMark + 10);
+        ver[39] = 0;
+        ResWrite(L"\\SDMMC\\VestaUpdate.res", ok != 0, ver, g_status);   // what VestaHome shows after
+        if (BundleHere(sd))   // the installer of the set (VestaHome's "Обновить" on \SDMemory\VestaBundle): the set too
+            DoBundle(sd, ok != 0);
+        ProgDone();
         return ok ? 0 : 2;
     } else if (wcsstr(a, L"bundle")) {   // the set's parts at once, VestaHome as it is (the emulator's check)
         DoBundle(L"\\SDMemory", FileExists(L"\\ResidentFlash\\VestaHome\\VestaHome.exe") != 0);
+        ProgDone();
     } else if (wcsstr(a, L"vh-remove")) {
         DoVhUninstall();
     } else if (wcsstr(a, L"vh")) {

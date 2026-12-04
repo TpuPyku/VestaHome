@@ -628,6 +628,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
              L"навигатор поверх радио %d, громкость при запуске до %d", s_cfg.eqMode ? L"точный" : L"MCU", s_cfg.eq[0],
              s_cfg.eq[1], s_cfg.eq[2], s_cfg.keyVol, s_cfg.volAlgo, s_cfg.naviMix, s_cfg.startMax);
         UpdResultLoad();   // the last update's outcome (vh_update.inc)
+        SetResultLoad();   // the set's from the card: the screen once the cards are looked at
         ApplyAccent();
         CfgToControls();
         s_bootTick = GetTickCount();

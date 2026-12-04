@@ -4,16 +4,23 @@
 // the author (VestaHomeInstall.sig; VestaCore vupdate.h); a newer one - a boot job on \SDMMC and a restart: the loader
 // (VestaStub) runs the installer before VestaHome and its add-ons start, if the exe still has the SHA-256 checked here,
 // and leaves its outcome in \SDMMC\VestaUpdate.res, shown here after.
+// The set from the card (the PC program's VestaBundle\, 2026-12-04): its installer is taken first while the set is
+// still to install (VestaCore UpdateSetPending: bundle.txt against its result.txt) - the same boot job puts VestaHome
+// and the set's programs; the set's outcome (\SDMMC\VestaBundle.res) is shown once, the screen opened for it.
 #define WM_APP_UPDATE (WM_APP + 35)
 
-static const wchar_t* const kUpdDirs[2] = { L"\\SDMemory\\VestaHomeInstall\\", L"\\USBDevice\\VestaHomeInstall\\" };
+enum { kUpdDirN = 3 };
+static const wchar_t* const kUpdDirs[kUpdDirN] = { L"\\SDMemory\\VestaBundle\\", L"\\SDMemory\\VestaHomeInstall\\",
+                                                   L"\\USBDevice\\VestaHomeInstall\\" };
 static const wchar_t kUpdJob[] = L"\\SDMMC\\VestaUpdate.job";
 static const wchar_t kUpdRes[] = L"\\SDMMC\\VestaUpdate.res";
+static const wchar_t kSetRes[] = L"\\SDMMC\\VestaBundle.res";
 
 struct UpdState {
     int           state;    // 0 not looked, 1 looking, 2 looked
     int           result;   // UPDATE_*, -1 no installer on the cards
     char          ver[32];
+    char          set[32];  // the set's version when its installer is the one found ("" - a plain installer)
     unsigned char sha[32];
     wchar_t       exe[MAX_PATH];
 };
@@ -21,14 +28,49 @@ static UpdState      s_upd;
 static UpdState      s_updNew;    // the thread's, taken by the window (WM_APP_UPDATE)
 static volatile LONG s_updBusy;
 static wchar_t       s_updLast[200];   // the last update's outcome (VestaUpdate.res), "" none
+static wchar_t       s_setLast[600];   // the set's outcome (VestaBundle.res), "" none
+static bool          s_setShow;        // the screen opened for it once the cards are looked at
+
+// A small file whole, 0-ended (cap with the 0); its length, -1 none.
+static int UpdFileRead(const wchar_t* path, char* t, int cap)
+{
+    DWORD got = 0;
+    HANDLE f = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return -1;
+    ReadFile(f, t, cap - 1, &got, NULL);
+    CloseHandle(f);
+    t[got] = 0;
+    return (int)got;
+}
+
+// The set in dir still to install: its version to set ("" - none, or installed already).
+static void UpdSetLook(const wchar_t* dir, char* set)
+{
+    wchar_t p[MAX_PATH];
+    static char bt[4096], rt[4096];   // (bundle.txt's version line is at its top; one thread looks)
+    _snwprintf(p, MAX_PATH, L"%sbundle.txt", dir);
+    int n = UpdFileRead(p, bt, sizeof(bt));
+    _snwprintf(p, MAX_PATH, L"%sresult.txt", dir);
+    int m = UpdFileRead(p, rt, sizeof(rt));
+    if (n < 0 || !UpdateSetPending(bt, n, m < 0 ? NULL : rt, m, set, 32))
+        set[0] = 0;
+}
 
 static DWORD WINAPI UpdThread(LPVOID)
 {
     UpdState u;
     memset(&u, 0, sizeof(u));
     u.result = -1;
-    for (int i = 0; i < 2 && u.result < 0; i++) {
+    for (int i = 0; i < kUpdDirN && u.result < 0; i++) {
         wchar_t sig[MAX_PATH];
+        if (i == 0) {   // the set's folder: only while its set is still to install
+            UpdSetLook(kUpdDirs[0], u.set);
+            if (!u.set[0])
+                continue;
+        } else {
+            u.set[0] = 0;
+        }
         _snwprintf(u.exe, MAX_PATH, L"%sVestaHomeInstall.exe", kUpdDirs[i]);
         _snwprintf(sig, MAX_PATH, L"%sVestaHomeInstall.sig", kUpdDirs[i]);
         if (GetFileAttributes(u.exe) != 0xFFFFFFFF)
@@ -56,7 +98,13 @@ static void UpdTaken()   // WM_APP_UPDATE: the look is done
 {
     s_upd = s_updNew;
     s_updBusy = 0;
-    VLog(L"обновление: на карте %S, проверка %d", s_upd.ver[0] ? s_upd.ver : "-", s_upd.result);
+    VLog(L"обновление: на карте %S%s%S, проверка %d", s_upd.ver[0] ? s_upd.ver : "-", s_upd.set[0] ? L", набор " : L"",
+         s_upd.set, s_upd.result);
+    if (s_setShow) {   // the set just installed: its outcome on the screen, once
+        s_setShow = false;
+        Go(S_UPDATE, true);
+        Redraw();
+    }
 }
 
 static int UpdVsMine()   // the card's version against ours (>0 newer)
@@ -66,9 +114,12 @@ static int UpdVsMine()   // the card's version against ours (>0 newer)
     return UpdateVersionCmp(s_upd.ver, mine);
 }
 
-static bool UpdReady()   // a signed installer of a newer VestaHome
+static bool UpdReady()   // a signed installer of a newer VestaHome, or of a set still to install (its VestaHome not older)
 {
-    return s_upd.state == 2 && s_upd.result == UPDATE_OK && UpdVsMine() > 0;
+    if (s_upd.state != 2 || s_upd.result != UPDATE_OK)
+        return false;
+    int cmp = UpdVsMine();
+    return cmp > 0 || (s_upd.set[0] && cmp == 0);
 }
 
 // The loader on the unit knows the boot job (stubcan.h): its file read whole (it is ~100 KB)
@@ -129,29 +180,54 @@ static void UpdGo()
     s_status[95] = 0;
 }
 
+// An outcome the installer left (UTF-16 "ok|fail\n<version>\n<what>"): r holds it, ver and why point into it (NULL
+// none); false - no file.
+static bool UpdResRead(const wchar_t* path, wchar_t* r, int cap, wchar_t** ver, wchar_t** why)
+{
+    int n = UpdFileRead(path, (char*)r, (cap - 1) * 2);
+    if (n < 0)
+        return false;
+    r[n / 2] = 0;
+    *ver = wcschr(r, L'\n');
+    *why = *ver ? wcschr(*ver + 1, L'\n') : NULL;
+    if (*ver)
+        *(*ver)++ = 0;
+    if (*why)
+        *(*why)++ = 0;
+    return true;
+}
+
 // The last update's outcome (the installer run by the loader): logged at the start, shown on the screen.
 static void UpdResultLoad()
 {
-    wchar_t r[600];
-    DWORD got = 0;
-    HANDLE f = CreateFile(kUpdRes, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE)
+    static wchar_t r[600];
+    wchar_t *ver, *why;
+    if (!UpdResRead(kUpdRes, r, 600, &ver, &why))
         return;
-    ReadFile(f, r, sizeof(r) - 2, &got, NULL);
-    CloseHandle(f);
-    r[got / 2] = 0;
-    wchar_t* ver = wcschr(r, L'\n');
-    wchar_t* why = ver ? wcschr(ver + 1, L'\n') : NULL;
-    if (ver)
-        *ver++ = 0;
-    if (why)
-        *why++ = 0;
     if (!wcscmp(r, L"ok"))
         _snwprintf(s_updLast, 200, L"Последнее обновление: установлена %s", ver ? ver : L"?");
     else
         _snwprintf(s_updLast, 200, L"Последнее обновление не удалось: %s", why ? why : L"?");
     s_updLast[199] = 0;
     VLog(L"обновление: %s", s_updLast);
+}
+
+// The set's outcome (the boot job or the loader's update): read once - the file deleted, the screen opened for it.
+static void SetResultLoad()
+{
+    static wchar_t r[2100];
+    wchar_t *ver, *why;
+    if (!UpdResRead(kSetRes, r, 2100, &ver, &why))
+        return;
+    DeleteFile(kSetRes);
+    for (wchar_t* c = why; c && *c; c++)   // (its lines as one text: the screen wraps it)
+        if (*c == L'\n')
+            *c = L' ';
+    _snwprintf(s_setLast, 600, L"%s%s", wcscmp(r, L"ok") ? L"Не всё установлено. " : L"", why ? why : L"?");
+    s_setLast[599] = 0;
+    VLog(L"набор с карты: %s", s_setLast);
+    s_setShow = true;
+    UpdCheckStart();
 }
 
 static void ScrUpdate(HDC dc)
@@ -178,6 +254,14 @@ static void ScrUpdate(HDC dc)
                    L"подпись не подходит — файл изменён, не запускаю");
         line = s;
         c = kStop;
+    } else if (s_upd.set[0]) {   // the set from the card
+        wchar_t sv[32];
+        MultiByteToWideChar(CP_ACP, 0, s_upd.set, -1, sv, 32);
+        int cmp = UpdVsMine();
+        _snwprintf(s, 200, L"Набор программ %s (VestaHome %s) — %s", sv, v, cmp >= 0 ? L"можно установить" :
+                   L"VestaHome в нём старее установленного: запишите набор заново программой на ПК");
+        line = s;
+        c = cmp >= 0 ? kOrange : kStop;
     } else {
         int cmp = UpdVsMine();
         _snwprintf(s, 200, L"На карте %s — %s", v, cmp > 0 ? L"новее, можно обновить" :
@@ -187,7 +271,9 @@ static void ScrUpdate(HDC dc)
     }
     T(dc, 40, 160, L"На карте", 17, kMuted, 400);
     TWrap(dc, 40, 196, line, 16, c, 400, 720, 3, 24);
-    if (s_updLast[0])
+    if (s_setLast[0])   // (the set's outcome over the last update's: the same run)
+        TWrap(dc, 40, 250, s_setLast, 13, kMuted, 400, 720, 4, 17);
+    else if (s_updLast[0])
         TWrap(dc, 40, 266, s_updLast, 14, kMuted, 400, 720, 2, 20);
     TWrap(dc, 40, 318, L"После «Обновить» выключите и включите ГУ кнопкой громкости: установка пройдёт до запуска VestaHome.",
           13, kDim, 400, 720, 2, 18);
