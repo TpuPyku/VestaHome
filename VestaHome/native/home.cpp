@@ -114,6 +114,7 @@
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
 #include "skinline.h"  // a line of skin.ini / user_skin.ini
 #include "themelist.h" // the themes: folders in VHContent\Skin
+#include "accentsel.h" // the accent tiles: the theme's own colour after the paints
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
 #include "wglayout.h"  // the main screen's widgets in their places

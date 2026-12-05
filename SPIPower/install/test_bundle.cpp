@@ -156,6 +156,7 @@ static void Sets()
           && Parse("set=screen.accent=12345", &b) == BL_BAD, "set: the accent 1-4 digits");
     Check(Parse("set=screen.accent=1234", &b) == BL_SET, "set: 4 digits");
     Check(Parse("set=screen.accent=7", &b) == BL_SET, "set: 1 digit");
+    Check(Parse("set=screen.accent=0", &b) == BL_SET && !strcmp(b.text, "screen.accent=0"), "set: 0 - the theme's own");
 }
 
 static void IniPut()

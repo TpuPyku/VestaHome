@@ -29,8 +29,10 @@ STEPS = ('Начало', 'Карта памяти', 'Что установить
 LOOK, REGIONS, WRITE, DONE = 3, 4, 5, 6
 HIDDEN = {'themes'}   # parts not offered: always written (the look's step picks one of the themes)
 KEEP = '*'            # the theme as it is on the unit (no folder is named so)
-# VestaHome's accents (VestaCore vtheme kVAccents): paint code, name, colour; 130 Марс - the theme's own colour
-ACCENTS = ((130, 'Марс — или свой цвет темы', '#ff6b1a'), (195, 'Сердолик', '#dc3c3c'), (247, 'Карфаген', '#c3b89c'),
+# VestaHome's accents (VestaCore vtheme kVAccents): paint code, name, colour; the theme's own colour after them - 0
+# (the user 2026-12-05: Марс always the orange)
+KEEP_ACCENT = -1      # the accent as it is on the unit
+ACCENTS = ((130, 'Марс', '#ff6b1a'), (195, 'Сердолик', '#dc3c3c'), (247, 'Карфаген', '#c3b89c'),
            (372, 'Криптон', '#72c059'), (476, 'Дайвинг', '#4f7aca'), (619, 'Булат', '#abbad8'),
            (691, 'Платина', '#eeeeee'))
 
@@ -50,18 +52,18 @@ def theme_rows(themes):
 
 
 def accent_rows():
-    """[(paint code, title, colour)]: 0 - as it is."""
-    return [(0, 'Не менять', None)] + list(ACCENTS)
+    """[(paint code, title, colour)]: as it is, the paints, the theme's own (0)."""
+    return [(KEEP_ACCENT, 'Не менять', None)] + list(ACCENTS) + [(0, 'Как в теме', None)]
 
 
 def sets_of(theme, accent):
     """The set= lines of the choice (VestaHome.ini's screen.skin, screen.accent)."""
-    return (['screen.skin=' + theme] if theme != KEEP else []) + (['screen.accent=%d' % accent] if accent else [])
+    return (['screen.skin=' + theme] if theme != KEEP else []) + (['screen.accent=%d' % accent] if accent != KEEP_ACCENT else [])
 
 
 def look_tip(theme, accent):
     said = (['тема «%s» — с первого запуска VestaHome' % (theme or 'Стандартная')] if theme != KEEP else []) + \
-        (['акцент «%s»' % next(n for c, n, _ in ACCENTS if c == accent)] if accent else [])
+        (['акцент «%s»' % next(n for c, n, _ in accent_rows() if c == accent)] if accent != KEEP_ACCENT else [])
     return 'После установки: %s.' % ', '.join(said) if said else 'Тема и акцент на ГУ останутся как есть.'
 
 
@@ -212,7 +214,7 @@ class Wizard:
         self.text = vbundle.text_of(src)
         self.keep = {p: tk.BooleanVar(value=True) for p, _ in vbundle.parts(self.text)}
         self.cams = tk.BooleanVar(value=True)
-        self.theme, self.accent = tk.StringVar(value=KEEP), tk.IntVar(value=0)
+        self.theme, self.accent = tk.StringVar(value=KEEP), tk.IntVar(value=KEEP_ACCENT)
         self.drive, self.cat, self.chosen, self.step = None, None, set(), 0
         self.news, self.stop = queue.Queue(), threading.Event()
         self.head = ttk.Label(self.root, font=('Segoe UI', 14, 'bold'))

@@ -98,7 +98,7 @@ struct Cfg {
     bool    naviMix;                   // Navitel's voice over the radio (navimix.h): off by default
     int     keyVol;                    // the navigation's / the keys' volume (SendRadioKeyVolData), -1 not set yet
     int     themeMode, lightMode;      // our colours and maps / the unit's backlight: 0 by the sun, 1 day, 2 night
-    int     accent;                    // the accent: kVAccents' index (0 Марс = the skin's own)
+    int     accent;                    // the accent: kVAccents' index, VTHEME_ACCENTS - the theme's own
     wchar_t theme[kThemeName];         // the theme: a folder in VHContent\Skin, "" the standard (shown from the start)
     int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture,
                                        // 2 black with the backlight off (saverdark.h, the user 2026-12-01)
@@ -145,6 +145,7 @@ static const wchar_t* kCamDefault = L"speedcam\\speedcam.txt";
 static void CfgDefaults()
 {
     memset(&s_cfg, 0, sizeof(s_cfg));
+    s_cfg.accent = VTHEME_ACCENTS;   // the theme's own (the standard's: the orange)
     s_cfg.weatherProv = W_OMETEO;
     s_cfg.weatherGps = true;
     wcscpy(s_cfg.gpsPort, L"COM4:");   // the car's GPS (vh_gps.inc GpsPortNow: COM4 without the stock shell, COM5 with it)
@@ -194,8 +195,9 @@ static bool CfgBool(const wchar_t* v) { return v[0] == L'1' || !_wcsicmp(v, L"tr
 static void SaveCfg();
 
 // The accent colours (Settings -> General -> Theme, the user 2026-10-23): Lada Vesta's paints - the one table of every
-// program, VestaCore vtheme kVAccents; 0 Марс is the skin's own accent, the design's orange.
-static COLORREF s_skinAccent = RGB(0xff, 0x6b, 0x1a);   // the skin's (or the built-in) accent, kept for Марс
+// program, VestaCore vtheme kVAccents; 0 Марс is the design's orange; the theme's own colour a tile after them
+// (accentsel.h, the user 2026-12-05).
+static COLORREF s_skinAccent = RGB(0xff, 0x6b, 0x1a);   // the skin's (the theme's, or the built-in) accent
 
 // A file of the settings as a full path: kept relative when inside our folder (the saver's picture, the cameras' file)
 static void OwnPath(const wchar_t* file, wchar_t* out)
@@ -230,8 +232,7 @@ static void ApplyAccent()
     if (s_userFacet && !facet)
         facet = kFacet | 0x01000000;
     // user_skin.ini's accent wins over the one chosen in "Тема" (the user 2026-11-19)
-    COLORREF a = !s_userAccent && s_cfg.accent > 0 && s_cfg.accent < VTHEME_ACCENTS ? kVAccents[s_cfg.accent].c
-                                                                                    : s_skinAccent;
+    COLORREF a = s_userAccent ? s_skinAccent : AccentColorOf(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent);
     kOrange = a;
     kFacet = s_userFacet ? facet & 0xFFFFFF : Scale(a, 76);
     kTriOr[0] = Scale(a, 56);
@@ -242,10 +243,10 @@ static void ApplyAccent()
     SaverFilePath(s_saverFile);
     s_saverFailed[0] = s_saverFailed[1] = false;   // (a new choice: tried again)
 }
-// The accent's name; Марс in a theme of its own accent: "как в теме".
+// The accent's name; the theme's own: "как в теме".
 static const wchar_t* AccentName()
 {
-    return !s_cfg.accent && s_skinAccent != kVAccents[0].c ? L"как в теме" : kVAccents[s_cfg.accent].name;
+    return s_cfg.accent >= 0 && s_cfg.accent < VTHEME_ACCENTS ? kVAccents[s_cfg.accent].name : L"как в теме";
 }
 
 static ThemeList s_themes;   // the themes there are (ThemesFind: as the page "Тема" opens)
@@ -300,12 +301,15 @@ static void ScrSetTheme(HDC dc)
     T(dc, 264, 160, L"Цвет акцента", 19, kText, 700);
     if (s_userAccent)   // (its own colour wins: the choice below does not apply)
         T(dc, 768, 160, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
-    for (int i = 0; i < VTHEME_ACCENTS; i++) {   // 4 + 3 tiles: a circle of the colour, its name; [0] the skin's own
+    // 4 + 3 tiles (a circle of the colour, its name), the theme's own colour the 8th when it is not Марс
+    int tiles = AccentTiles(kVAccents, VTHEME_ACCENTS, s_skinAccent);
+    int shown = AccentShown(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent);
+    for (int i = 0; i < tiles; i++) {
         int x = 256 + (i % 4) * 130, y = 172 + (i / 4) * 90;
-        bool on = i == s_cfg.accent, d = Zone(x, y, 122, 84, A_ACCENT, i);
-        bool own = !i && s_skinAccent != kVAccents[0].c;   // a theme's own accent in Марс's place
+        bool on = i == shown, d = Zone(x, y, 122, 84, A_ACCENT, i);
+        bool own = i == VTHEME_ACCENTS;
         RSel(dc, x, y, 122, 84, 16, on, d);
-        Disc(dc, x + 61, y + 32, 20, own ? s_skinAccent : kVAccents[i].c);
+        Disc(dc, x + 61, y + 32, 20, AccentColorOf(i, kVAccents, VTHEME_ACCENTS, s_skinAccent));
         if (on)
             Disc(dc, x + 61, y + 32, 25, CLR_INVALID, kText);
         T(dc, x + 61, y + 74, own ? L"Как в теме" : kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700,
@@ -649,7 +653,7 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"screen.saverbg")) {
             s_cfg.saverBg = _wtoi(v) == 1 || _wtoi(v) == 2 ? _wtoi(v) : 0;
         } else if (!wcscmp(k, L"screen.accent")) {
-            s_cfg.accent = VThemeAccentIndex(_wtoi(v));
+            s_cfg.accent = AccentPick(_wtoi(v), kVAccents, VTHEME_ACCENTS);
         } else if (!wcscmp(k, L"screen.skin")) {
             wcsncpy(s_cfg.theme, v, kThemeName - 1);
         } else if (!wcscmp(k, L"screen.saver")) {
@@ -827,7 +831,7 @@ static void SaveCfg()
     n += RadioCacheText(text + n, 12000 - n);
     {
         int k = _snwprintf(text + n, 12000 - n, L"# screen.accent: the accent colour, a Lada Vesta paint code (Settings -> "
-                           L"General -> Theme; 130 Марс = the skin's)\r\nscreen.accent=%d\r\n"
+                           L"General -> Theme; 0 = the theme's own)\r\nscreen.accent=%d\r\n"
                            L"# screen.skin: the theme, a folder in VHContent\\Skin with its user_skin.ini (empty - the "
                            L"standard; shown from the next start)\r\nscreen.skin=%s\r\n"
                            L"# screen.saverbg: the saver's background, 0 the mosaic (the accent's light), 1 its own picture "
@@ -835,7 +839,7 @@ static void SaveCfg()
                            L"screen.saverbg=%d\r\nscreen.saverfile=%s\r\n"
                            L"# radio.list / radio.url: the internet radio's list (0 radio.txt, 1 radio_fav.txt, 2 the "
                            L"catalogue, 3 radio_recent.txt) and its station's address\r\nradio.list=%d\r\nradio.url=%s\r\n",
-                           kVAccents[s_cfg.accent].code, s_cfg.theme, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
+                           AccentCodeOf(s_cfg.accent, kVAccents, VTHEME_ACCENTS), s_cfg.theme, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
         n += k > 0 ? k : 0;
     }
     {

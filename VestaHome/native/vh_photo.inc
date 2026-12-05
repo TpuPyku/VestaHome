@@ -510,7 +510,7 @@ static void DoActionOn(const Btn& b)
         ThemeStepTo(b.arg);
         break;
     case A_ACCENT:   // Settings -> General -> Theme: the accent colour
-        s_cfg.accent = b.arg >= 0 && b.arg < VTHEME_ACCENTS ? b.arg : 0;
+        s_cfg.accent = AccentArg(b.arg, VTHEME_ACCENTS);
         ApplyAccent();
         SaveCfg();
         break;

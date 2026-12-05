@@ -108,8 +108,9 @@ class Regions(unittest.TestCase):
 
 class Look(unittest.TestCase):   # the theme and the accent (the user 2026-12-05)
     def test_the_settings_of_the_choice(self):
-        self.assertEqual(vsetup.sets_of(vsetup.KEEP, 0), [])
-        self.assertEqual(vsetup.sets_of('', 0), ['screen.skin='])
+        self.assertEqual(vsetup.sets_of(vsetup.KEEP, vsetup.KEEP_ACCENT), [])
+        self.assertEqual(vsetup.sets_of('', vsetup.KEEP_ACCENT), ['screen.skin='])
+        self.assertEqual(vsetup.sets_of('Blue Mist', 0), ['screen.skin=Blue Mist', 'screen.accent=0'])
         self.assertEqual(vsetup.sets_of('Blue Mist', 476), ['screen.skin=Blue Mist', 'screen.accent=476'])
         self.assertEqual(vsetup.sets_of(vsetup.KEEP, 130), ['screen.accent=130'])
 
@@ -119,18 +120,20 @@ class Look(unittest.TestCase):   # the theme and the accent (the user 2026-12-05
 
     def test_the_accents_offered(self):
         rows = vsetup.accent_rows()
-        self.assertEqual(rows[0], (0, 'Не менять', None))
-        self.assertEqual(rows[1], (130, 'Марс — или свой цвет темы', '#ff6b1a'))
-        self.assertEqual([r[0] for r in rows[2:]], [195, 247, 372, 476, 619, 691])
+        self.assertEqual(rows[0], (vsetup.KEEP_ACCENT, 'Не менять', None))
+        self.assertEqual(rows[1], (130, 'Марс', '#ff6b1a'))
+        self.assertEqual([r[0] for r in rows[2:]], [195, 247, 372, 476, 619, 691, 0])
+        self.assertEqual(rows[-1], (0, 'Как в теме', None))
         self.assertEqual(rows[5], (476, 'Дайвинг', '#4f7aca'))
 
     def test_the_look_said(self):
-        self.assertEqual(vsetup.look_tip(vsetup.KEEP, 0), 'Тема и акцент на ГУ останутся как есть.')
-        self.assertEqual(vsetup.look_tip('Blue Mist', 0),
+        self.assertEqual(vsetup.look_tip(vsetup.KEEP, vsetup.KEEP_ACCENT), 'Тема и акцент на ГУ останутся как есть.')
+        self.assertEqual(vsetup.look_tip('Blue Mist', vsetup.KEEP_ACCENT),
                          'После установки: тема «Blue Mist» — с первого запуска VestaHome.')
         self.assertEqual(vsetup.look_tip('', 476), 'После установки: тема «Стандартная» — с первого запуска '
                          'VestaHome, акцент «Дайвинг».')
-        self.assertEqual(vsetup.look_tip(vsetup.KEEP, 130), 'После установки: акцент «Марс — или свой цвет темы».')
+        self.assertEqual(vsetup.look_tip(vsetup.KEEP, 130), 'После установки: акцент «Марс».')
+        self.assertEqual(vsetup.look_tip(vsetup.KEEP, 0), 'После установки: акцент «Как в теме».')
 
 
 class Steps(unittest.TestCase):
