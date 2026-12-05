@@ -22,7 +22,7 @@ import vbundle    # noqa: E402
 APP = 'VestaHome-Setup'
 RELEASE = '1.0'
 TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Логотипы радиостанций',
-          'vestaauto': 'Android Auto (VestaAuto)', 'vestatrip': 'Бортовой компьютер (VestaTrip)',
+          'vestaauto': 'Android Auto (VestaAuto)', 'vestatrip': 'Бортовой компьютер (VestaTrip, для Соавторов)',
           'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)'}
 STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Карты областей', 'Запись', 'Готово')
 REGIONS = 3
