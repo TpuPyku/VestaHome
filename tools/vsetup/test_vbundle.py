@@ -196,6 +196,31 @@ class Write(unittest.TestCase):
         self.assertEqual(vbundle.size(src), sum(os.path.getsize(os.path.join(r, f))
                                                 for r, _, fs in os.walk(src) for f in fs) + len(INST))
 
+    def test_the_themes_of_the_set(self):
+        text = ('version=1\npart=themes\nfile=00000001 1 ResidentFlash\\VHContent\\Skin\\Mist\\user_skin.ini\n'
+                'file=00000001 1 ResidentFlash\\VHContent\\Skin\\Mist\\a.png\n'
+                'file=00000001 1 ResidentFlash\\VHContent\\Skin\\Blue Mist\\user_skin.ini\n'
+                'file=00000001 1 ResidentFlash\\VHContent\\Skin\\loose.png\n'
+                'part=p\nfile=00000001 1 ResidentFlash\\VHContent\\VHWidgets\\Mist\\x\n')
+        self.assertEqual(vbundle.themes(text), ['Blue Mist', 'Mist'])
+        self.assertEqual(vbundle.themes('version=1\n'), [])
+
+    def test_the_settings_added(self):
+        text = 'version=1\r\npart=a\r\n'
+        self.assertEqual(vbundle.with_sets(text, ['screen.skin=Mist', 'screen.accent=476']),
+                         'version=1\r\npart=a\r\nset=screen.skin=Mist\r\nset=screen.accent=476\r\n')
+        self.assertEqual(vbundle.with_sets(text, []), text)
+
+    def test_the_settings_written(self):
+        src = make_set(self.d, FILES, more=[('q', {'SDMMC\\VestaFiles\\F.exe': b'files'})])
+        self.assertEqual(vbundle.write(src, self.card, lambda p, t: None, keep={'q'}, sets=['screen.skin=']), 'ok')
+        text = open(os.path.join(self.card, 'VestaBundle', 'bundle.txt'), encoding='utf-8').read()
+        self.assertTrue(text.endswith('set=screen.skin=\n'))
+        self.assertNotIn('part=p', text)
+        full = open(os.path.join(src, 'bundle.txt'), encoding='utf-8', newline='').read()
+        self.assertEqual(vbundle.size(src, sets=['screen.skin=']) - vbundle.size(src), len('set=screen.skin=\r\n'))
+        self.assertEqual(vbundle.chosen(src, None, ['screen.accent=1']), full + 'set=screen.accent=1\r\n')
+
 
 if __name__ == '__main__':
     unittest.main()

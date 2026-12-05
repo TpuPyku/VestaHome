@@ -99,6 +99,7 @@ struct Cfg {
     int     keyVol;                    // the navigation's / the keys' volume (SendRadioKeyVolData), -1 not set yet
     int     themeMode, lightMode;      // our colours and maps / the unit's backlight: 0 by the sun, 1 day, 2 night
     int     accent;                    // the accent: kVAccents' index (0 Марс = the skin's own)
+    wchar_t theme[kThemeName];         // the theme: a folder in VHContent\Skin, "" the standard (shown from the start)
     int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture,
                                        // 2 black with the backlight off (saverdark.h, the user 2026-12-01)
     wchar_t saverFile[MAX_PATH];       // that picture (inside our folder relative; the example: the headlights)
@@ -241,9 +242,43 @@ static void ApplyAccent()
     SaverFilePath(s_saverFile);
     s_saverFailed[0] = s_saverFailed[1] = false;   // (a new choice: tried again)
 }
+// The accent's name; Марс in a theme of its own accent: "как в теме".
 static const wchar_t* AccentName()
 {
-    return kVAccents[s_cfg.accent].name;
+    return !s_cfg.accent && s_skinAccent != kVAccents[0].c ? L"как в теме" : kVAccents[s_cfg.accent].name;
+}
+
+static ThemeList s_themes;   // the themes there are (ThemesFind: as the page "Тема" opens)
+static void ThemesFind(ThemeList* l);   // (vh_skin.inc)
+
+// The theme's name for the screen: "" - the standard.
+static const wchar_t* ThemeTitle(const wchar_t* theme)
+{
+    return theme[0] ? theme : L"Стандартная";
+}
+
+// The theme of the page "Тема": its arrows step through the folders of VHContent\Skin (the user 2026-12-05), the
+// choice saved; it shows from the next start (the skin is read once).
+static void ThemeRow(HDC dc)
+{
+    static DWORD s_seen;
+    if (s_seen != s_screenTick) {   // opened: the folders looked at again (a card may have come)
+        s_seen = s_screenTick;
+        ThemesFind(&s_themes);
+    }
+    T(dc, 266, 95, L"Тема", 19, kText, 700);
+    Button(dc, 376, 68, 56, 40, NULL, B_N, IC_BACK, 15, 24, A_SKIN, -1);
+    Button(dc, 440, 68, 264, 40, ThemeTitle(s_cfg.theme), B_N, IC_NONE, 15, 0, A_SKIN, 1);
+    Button(dc, 712, 68, 56, 40, NULL, B_N, IC_NEXT, 15, 24, A_SKIN, 1);
+    if (_wcsicmp(s_cfg.theme, s_themeLoaded))
+        T(dc, 376, 128, L"Новая тема — после перезапуска: выключите и включите ГУ", 13, kMuted, 400, AL_START, 392);
+}
+
+static void ThemeStepTo(int dir)   // A_SKIN: the next theme (1) or the one before (-1)
+{
+    int i = ThemeStep(ThemeListFind(&s_themes, s_cfg.theme), s_themes.n, dir);
+    wcscpy(s_cfg.theme, s_themes.name[i]);
+    SaveCfg();
 }
 
 // General -> Theme: the accent colour among Lada Vesta's paints, 2 x 4 tiles (a circle of the colour, the name, the
@@ -261,17 +296,20 @@ static void ScrSetTheme(HDC dc)
         PhotoOpenDir(s_phPrevDir);
     }
     Settings(dc, S_SET_THEME);
-    T(dc, 264, 96, L"Цвет акцента", 19, kText, 700);
+    ThemeRow(dc);
+    T(dc, 264, 160, L"Цвет акцента", 19, kText, 700);
     if (s_userAccent)   // (its own colour wins: the choice below does not apply)
-        T(dc, 768, 96, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
-    for (int i = 0; i < VTHEME_ACCENTS; i++) {   // 4 + 3 tiles: a circle of the colour, its name
-        int x = 256 + (i % 4) * 130, y = 112 + (i / 4) * 112;
-        bool on = i == s_cfg.accent, d = Zone(x, y, 122, 104, A_ACCENT, i);
-        RSel(dc, x, y, 122, 104, 16, on, d);
-        Disc(dc, x + 61, y + 40, 24, kVAccents[i].c);
+        T(dc, 768, 160, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
+    for (int i = 0; i < VTHEME_ACCENTS; i++) {   // 4 + 3 tiles: a circle of the colour, its name; [0] the skin's own
+        int x = 256 + (i % 4) * 130, y = 172 + (i / 4) * 90;
+        bool on = i == s_cfg.accent, d = Zone(x, y, 122, 84, A_ACCENT, i);
+        bool own = !i && s_skinAccent != kVAccents[0].c;   // a theme's own accent in Марс's place
+        RSel(dc, x, y, 122, 84, 16, on, d);
+        Disc(dc, x + 61, y + 32, 20, own ? s_skinAccent : kVAccents[i].c);
         if (on)
-            Disc(dc, x + 61, y + 40, 29, CLR_INVALID, kText);
-        T(dc, x + 61, y + 90, kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700, AL_MID, 116);
+            Disc(dc, x + 61, y + 32, 25, CLR_INVALID, kText);
+        T(dc, x + 61, y + 74, own ? L"Как в теме" : kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700,
+          AL_MID, 116);
     }
     const wchar_t* fn = wcsrchr(s_cfg.saverFile, L'\\');
     // the label up, the picture's name (or the black's note) under it, both cut before the buttons (a tester
@@ -612,6 +650,8 @@ static void LoadCfg()
             s_cfg.saverBg = _wtoi(v) == 1 || _wtoi(v) == 2 ? _wtoi(v) : 0;
         } else if (!wcscmp(k, L"screen.accent")) {
             s_cfg.accent = VThemeAccentIndex(_wtoi(v));
+        } else if (!wcscmp(k, L"screen.skin")) {
+            wcsncpy(s_cfg.theme, v, kThemeName - 1);
         } else if (!wcscmp(k, L"screen.saver")) {
             s_cfg.saverMin = _wtoi(v) < 0 ? 0 : _wtoi(v) > 60 ? 60 : _wtoi(v);
         } else if (!wcscmp(k, L"wifi.ap.auto")) {
@@ -788,12 +828,14 @@ static void SaveCfg()
     {
         int k = _snwprintf(text + n, 12000 - n, L"# screen.accent: the accent colour, a Lada Vesta paint code (Settings -> "
                            L"General -> Theme; 130 Марс = the skin's)\r\nscreen.accent=%d\r\n"
+                           L"# screen.skin: the theme, a folder in VHContent\\Skin with its user_skin.ini (empty - the "
+                           L"standard; shown from the next start)\r\nscreen.skin=%s\r\n"
                            L"# screen.saverbg: the saver's background, 0 the mosaic (the accent's light), 1 its own picture "
                            L"(screen.saverfile: PNG / JPG / BMP, fitted to the screen), 2 black with the backlight off\r\n"
                            L"screen.saverbg=%d\r\nscreen.saverfile=%s\r\n"
                            L"# radio.list / radio.url: the internet radio's list (0 radio.txt, 1 radio_fav.txt, 2 the "
                            L"catalogue, 3 radio_recent.txt) and its station's address\r\nradio.list=%d\r\nradio.url=%s\r\n",
-                           kVAccents[s_cfg.accent].code, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
+                           kVAccents[s_cfg.accent].code, s_cfg.theme, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
         n += k > 0 ? k : 0;
     }
     {

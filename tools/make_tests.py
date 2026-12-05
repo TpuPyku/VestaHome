@@ -40,6 +40,9 @@ PLAN = (
     # installer - the logos are the stations'; in VestaHome's content, VHContent)
     (os.path.join(V, 'VestaHome', 'VestaHome', 'VHContent'), r'ResidentFlash\VHContent',
         ('RadioLogos',)),
+    # VestaHome's themes, a folder each (the user 2026-12-05; picked in "Настройки -> Экран -> Тема")
+    (os.path.join(V, 'VestaHome', 'themes'), r'ResidentFlash\VHContent\Skin',
+        ('Blue Mist',)),
     # the user widgets' examples and their guide (VestaHome reads \ResidentFlash\VHContent\VHWidgets\*.ini)
     (os.path.join(V, 'VestaHome', 'VestaWidgets'), r'ResidentFlash\VHContent\VHWidgets',
         ('README.txt', 'demo.ini', 'demo.txt', 'navi.ini', 'navi.mscr', 'probki.ini', 'assistant.ini')),

@@ -113,6 +113,7 @@
 #include "btcmdlog.h"  // the Bluetooth commands and their outcome in the log
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
 #include "skinline.h"  // a line of skin.ini / user_skin.ini
+#include "themelist.h" // the themes: folders in VHContent\Skin
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
 #include "wglayout.h"  // the main screen's widgets in their places
@@ -142,6 +143,9 @@ static COLORREF kMargin = RGB(0x08, 0x09, 0x0a);   // around a photo
 // user_skin.ini (VHContent\Skin, the user 2026-11-19): its accent / facet given - they win over "Тема"; its font
 static bool    s_userAccent, s_userFacet;
 static wchar_t s_userFace[48], s_userFont[2][MAX_PATH];   // [fonts] face, regular, bold
+// The theme loaded at the start (screen.skin, a folder in VHContent\Skin; "" the standard): another one chosen in
+// "Тема" shows at the next start.
+static wchar_t s_themeLoaded[kThemeName];
 
 // ---------------------------------------------------------------- layout
 
@@ -182,7 +186,7 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_TASKCLOSE, A_KEYFIELD, A_CLIPCOPY, A_CLIPPASTE, A_CLIPCLEAR,
               A_VFILE, A_VUP, A_VPLAY, A_VPREV, A_VNEXT, A_VSEEK, A_VFULL,
               A_NRPLAY, A_NRSTEP, A_NRPICK, A_WIFINET, A_WIFIFORGET, A_WIFISCAN, A_PAGESTEP, A_WIFIAP,
-              A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
+              A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SKIN, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
               A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN };

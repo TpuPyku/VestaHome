@@ -506,6 +506,9 @@ static void DoActionOn(const Btn& b)
         SaverFree();
         SaveCfg();
         break;
+    case A_SKIN:     // Settings -> Screen -> Theme: the theme, from the next start
+        ThemeStepTo(b.arg);
+        break;
     case A_ACCENT:   // Settings -> General -> Theme: the accent colour
         s_cfg.accent = b.arg >= 0 && b.arg < VTHEME_ACCENTS ? b.arg : 0;
         ApplyAccent();

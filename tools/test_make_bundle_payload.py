@@ -82,6 +82,26 @@ class Text(unittest.TestCase):
                                                      'SDMMC\\VestaFiles\\')), full)
 
 
+    def test_the_themes_a_folder_each(self):   # (the user 2026-12-05: VHContent\Skin\<theme>, picked in "Тема")
+        (src, where, names), = dict(mbp.PARTS)['themes']
+        self.assertEqual(where, 'ResidentFlash\\VHContent\\Skin')
+        self.assertIn('Blue Mist', names)
+        for name in names:
+            self.assertTrue(os.path.isfile(os.path.join(src, name, 'user_skin.ini')), name)
+
+    def test_a_theme_is_a_folder_with_its_skin(self):
+        d = tempfile.mkdtemp()
+        try:
+            self.assertEqual(mbp.theme_names(os.path.join(d, 'none')), ())
+            put(os.path.join(d, 'mist', 'user_skin.ini'), b'')
+            put(os.path.join(d, 'Blue', 'user_skin.ini'), b'')
+            put(os.path.join(d, 'empty', 'a.png'), b'')
+            put(os.path.join(d, 'user_skin.ini'), b'')
+            self.assertEqual(mbp.theme_names(d), ('Blue', 'mist'))
+        finally:
+            shutil.rmtree(d)
+
+
 class Make(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()

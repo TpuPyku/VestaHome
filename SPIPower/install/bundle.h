@@ -7,13 +7,16 @@
 //   file=<crc32, 8 hex> <size> <where>       <where> as on the unit without the first '\': SDMMC\OSMapsCE\OSMapsCE.exe;
 //                                            the file itself on the card: VestaBundle\<where>
 //   app=<name> | <path>                      a shortcut for VestaHome's "Программы" (added when the program is there)
+//   set=screen.skin=<theme> | set=screen.accent=<paint code>
+//                                            VestaHome's theme and accent chosen in the PC program (the user
+//                                            2026-12-05), into its VestaHome.ini; these two keys only
 // Only the set's own folders are written (BundlePathOk): a card cannot put a file anywhere else on the unit.
 #pragma once
 #include <stdio.h>
 #include <string.h>
 
 enum { MAX_BUNDLE_LINE = 300, kBundlePartMax = 30 };
-enum { BL_SKIP, BL_VERSION, BL_PART, BL_FILE, BL_APP, BL_BAD };
+enum { BL_SKIP, BL_VERSION, BL_PART, BL_FILE, BL_APP, BL_SET, BL_BAD };
 
 struct BundleLine {
     unsigned long crc, size;   // BL_FILE
@@ -172,11 +175,33 @@ inline int BundleVersion(const char* v, BundleLine* out)
     return v[0] ? BL_VERSION : BL_BAD;
 }
 
+inline bool BundleSkinName(const char* s)   // a theme: "" (the standard) or one plain folder name, up to 63
+{
+    int n = (int)strlen(s);
+    return !n || (n < 64 && BundleNameOk(s, n) && !strpbrk(s, "\\/:"));
+}
+
+inline bool BundleDigits(const char* s)   // a paint code: 1 to 4 digits
+{
+    int n = (int)strlen(s);
+    return n >= 1 && n <= 4 && (int)strspn(s, "0123456789") == n;
+}
+
+inline int BundleSet(const char* v, BundleLine* out)
+{
+    bool ok = !strncmp(v, "screen.skin=", 12) ? BundleSkinName(v + 12)
+                                              : !strncmp(v, "screen.accent=", 14) && BundleDigits(v + 14);
+    if (!ok)
+        return BL_BAD;
+    strcpy(out->text, v);
+    return BL_SET;
+}
+
 inline int BundleKey(const char* t, BundleLine* out)   // "key=value" to its kind
 {
     static const struct { const char* key; int (*value)(const char*, BundleLine*); } k[] = {
         { "version=", BundleVersion }, { "part=", BundlePart }, { "file=", BundleFile }, { "app=", BundleApp },
-        { NULL, NULL } };
+        { "set=", BundleSet }, { NULL, NULL } };
     for (int i = 0; k[i].key; i++)
         if (!strncmp(t, k[i].key, strlen(k[i].key)))
             return k[i].value(t + strlen(k[i].key), out);
@@ -234,4 +259,55 @@ inline void BundleResultLine(char* out, int cap, const char* part, int st, const
     _snprintf(out, cap - 1, "part=%s %s%s%s\r\n", part, st == BR_OK ? "ok" : st == BR_FAIL ? "fail" : "skip",
               why[0] ? " " : "", why);
     out[cap - 1] = 0;
+}
+
+inline bool BundlePut(char* out, int cap, int* len, const char* s, int n)   // n bytes more, room for the 0 kept
+{
+    if (*len + n >= cap)
+        return false;
+    memcpy(out + *len, s, n);
+    *len += n;
+    out[*len] = 0;
+    return true;
+}
+
+inline int BundleBody(const char* s, int l)   // a line's length without its "\r"
+{
+    return l && s[l - 1] == '\r' ? l - 1 : l;
+}
+
+// One line of the ini (raw bytes with its line end; body without it) out: set in its place when key.
+inline bool BundleIniLine(char* out, int cap, int* len, const char* s, int raw, int body, const char* set, bool key)
+{
+    if (!key)
+        return BundlePut(out, cap, len, s, raw);
+    return BundlePut(out, cap, len, set, (int)strlen(set)) && BundlePut(out, cap, len, s + body, raw - body);
+}
+
+inline bool BundleIniAdd(char* out, int cap, int* len, const char* set)   // set as the last line
+{
+    bool ended = !*len || out[*len - 1] == '\n';
+    return (ended || BundlePut(out, cap, len, "\r\n", 2)) && BundlePut(out, cap, len, set, (int)strlen(set))
+           && BundlePut(out, cap, len, "\r\n", 2);
+}
+
+// VestaHome.ini (ini, n bytes) with set ("key=value") in: the key's first line replaced (its line end kept), its other
+// lines dropped, or set added at the end. out: the new text, 0-terminated; its length, -1 - no room (out not whole).
+inline int BundleIniPut(const char* ini, int n, const char* set, char* out, int cap)
+{
+    int k = (int)(strchr(set, '=') - set) + 1, len = 0, l;
+    bool done = false, ok = true;
+    const char* p = ini;
+    const char* s;
+    while (ok && (s = BundleNextLine(&p, ini + n, &l)) != NULL) {
+        int body = BundleBody(s, l);
+        bool key = body >= k && !strncmp(s, set, k);
+        if (key && done)
+            continue;
+        ok = BundleIniLine(out, cap, &len, s, (int)(p - s), body, set, key);
+        done |= key;
+    }
+    if (ok && !done)
+        ok = BundleIniAdd(out, cap, &len, set);
+    return ok ? len : -1;
 }

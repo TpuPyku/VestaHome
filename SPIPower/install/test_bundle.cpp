@@ -1,4 +1,4 @@
-// bundle.h: the set of programs installed from the card (the user 2026-12-04). Exit code: the failed checks.
+﻿// bundle.h: the set of programs installed from the card (the user 2026-12-04). Exit code: the failed checks.
 #include "bundle.h"
 #include <stdio.h>
 
@@ -134,6 +134,61 @@ static void Result()
     Check(!strcmp(t, "part=conten") && t[12] == 'X', "cut to its room, nothing past it");
 }
 
+// set=: VestaHome's theme and accent chosen in the PC program (the user 2026-12-05), its two keys only.
+static void Sets()
+{
+    BundleLine b;
+    Check(Parse("set=screen.skin=Blue Mist", &b) == BL_SET && !strcmp(b.text, "screen.skin=Blue Mist"), "set: the theme");
+    Check(Parse("set=screen.skin=", &b) == BL_SET && !strcmp(b.text, "screen.skin="), "set: the standard theme");
+    Check(Parse("set=screen.accent=476", &b) == BL_SET && !strcmp(b.text, "screen.accent=476"), "set: the accent");
+    Check(Parse("set=wifi.ap.pass=x", &b) == BL_BAD, "set: no other key");
+    Check(Parse("set=screen.skinx=a", &b) == BL_BAD, "set: the key whole");
+    Check(Parse("set=screen.skin", &b) == BL_BAD, "set: no '='");
+    Check(Parse("set=screen.skin=..", &b) == BL_BAD && Parse("set=screen.skin=.", &b) == BL_BAD, "set: not . or ..");
+    Check(Parse("set=screen.skin=a\\b", &b) == BL_BAD && Parse("set=screen.skin=a/b", &b) == BL_BAD
+          && Parse("set=screen.skin=c:", &b) == BL_BAD, "set: one plain folder name");
+    char longer[96];
+    sprintf(longer, "set=screen.skin=%s", "0123456789012345678901234567890123456789012345678901234567890123");
+    Check(Parse(longer, &b) == BL_BAD, "set: the theme's name up to 63");
+    longer[strlen(longer) - 1] = 0;
+    Check(Parse(longer, &b) == BL_SET, "set: 63 taken");
+    Check(Parse("set=screen.accent=", &b) == BL_BAD && Parse("set=screen.accent=4a", &b) == BL_BAD
+          && Parse("set=screen.accent=12345", &b) == BL_BAD, "set: the accent 1-4 digits");
+    Check(Parse("set=screen.accent=1234", &b) == BL_SET, "set: 4 digits");
+    Check(Parse("set=screen.accent=7", &b) == BL_SET, "set: 1 digit");
+}
+
+static void IniPut()
+{
+    char out[200];
+    const char* ini = "a=1\r\nscreen.accent=130\r\nscreen.theme=0\r\n";
+    int n = BundleIniPut(ini, (int)strlen(ini), "screen.accent=476", out, sizeof(out));
+    Check(n == (int)strlen(out) && !strcmp(out, "a=1\r\nscreen.accent=476\r\nscreen.theme=0\r\n"), "ini: the line replaced");
+    n = BundleIniPut(ini, (int)strlen(ini), "screen.skin=Blue Mist", out, sizeof(out));
+    Check(n == (int)strlen(out) && !strcmp(out,"a=1\r\nscreen.accent=130\r\nscreen.theme=0\r\nscreen.skin=Blue Mist\r\n"), "ini: added at the end");
+    n = BundleIniPut("a=1", 3, "screen.skin=X", out, sizeof(out));
+    Check(!strcmp(out, "a=1\r\nscreen.skin=X\r\n"), "ini: a line end before it");
+    n = BundleIniPut("", 0, "screen.skin=X", out, sizeof(out));
+    Check(!strcmp(out, "screen.skin=X\r\n"), "ini: none before");
+    const char* two = "screen.skin=A\r\nb=2\r\nscreen.skin=B\r\n";
+    BundleIniPut(two, (int)strlen(two), "screen.skin=C", out, sizeof(out));
+    Check(!strcmp(out, "screen.skin=C\r\nb=2\r\n"), "ini: the first line of the key replaced, the others dropped");
+    const char* like = "xscreen.skin=A\r\n# screen.skin=B\r\nscreen.skinny=C\r\n";
+    BundleIniPut(like, (int)strlen(like), "screen.skin=D", out, sizeof(out));
+    Check(!strcmp(out, "xscreen.skin=A\r\n# screen.skin=B\r\nscreen.skinny=C\r\nscreen.skin=D\r\n"), "ini: only the key's own lines");
+    const char* lf = "a=1\nscreen.skin=A\nb=2";
+    BundleIniPut(lf, (int)strlen(lf), "screen.skin=B", out, sizeof(out));
+    Check(!strcmp(out, "a=1\nscreen.skin=B\nb=2"), "ini: LF lines kept");
+    Check(BundleIniPut(ini, (int)strlen(ini), "screen.skin=Blue Mist", out, 50) == -1, "ini: no room - -1");
+    Check(BundleIniPut(ini, (int)strlen(ini), "screen.accent=476", out, (int)strlen(ini) + 1) == (int)strlen(ini),
+          "ini: just the room");
+    Check(BundleIniPut(ini, (int)strlen(ini), "screen.accent=476", out, (int)strlen(ini)) == -1,
+          "ini: one byte short - -1");
+    const char* empty = "screen.skin=\r\nb=2\r\n";
+    BundleIniPut(empty, (int)strlen(empty), "screen.skin=Mist", out, sizeof(out));
+    Check(!strcmp(out, "screen.skin=Mist\r\nb=2\r\n"), "ini: the key's line with no value replaced");
+}
+
 int main()
 {
     Lines();
@@ -141,6 +196,8 @@ int main()
     Crc();
     Apps();
     Result();
+    Sets();
+    IniPut();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

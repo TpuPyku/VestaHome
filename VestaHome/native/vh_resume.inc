@@ -735,8 +735,9 @@ static void ScrSetScreen(HDC dc)
     Seg(dc, 456, 182, 312, 44, saver, 5, G_SAVER, 14);
     SetRow(dc, 232, L"Калибровка экрана", L"системные перекрестья", false, A_CALIBRATE);
     Chevron(dc, 736, 244);
-    wchar_t acc[48];   // the accent and the saver's background (moved here from "General", the user 2026-10-26)
-    _snwprintf(acc, 48, L"акцент: %s · фон заставки", AccentName());
+    wchar_t acc[128];   // the theme, the accent and the saver's background (moved here from "General" 2026-10-26)
+    _snwprintf(acc, 128, L"%s · акцент: %s", ThemeTitle(s_cfg.theme), AccentName());
+    acc[127] = 0;
     SetRow(dc, 288, L"Тема", acc, true, A_SCREEN, S_SET_THEME);
     Disc(dc, 700, 316, 9, kOrange);
     Chevron(dc, 736, 300);

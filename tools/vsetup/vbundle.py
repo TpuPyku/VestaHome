@@ -4,7 +4,8 @@ the chosen ones (bundle.txt cut to them; VestaHome itself always) - into VestaBu
 read back against its CRC-32, then in place of the old set (its result.txt goes with it: the new set is installed anew),
 and the installer as <card>\\UPDATE\\Updater.exe, the file the stock shell's "Навигация" runs (it asks "Установить?" and
 arms the boot job). An Updater.exe not ours (no VestaHome installer's version mark) is kept: VestaHome's own update
-screen offers the set then, or VestaHomeInstall by hand.
+screen offers the set then, or VestaHomeInstall by hand. VestaHome's theme and accent chosen go as set= lines of
+bundle.txt (the installer puts them into VestaHome.ini).
 """
 import os
 import shutil
@@ -14,6 +15,7 @@ SUB = 'VestaBundle'
 MARK = b'VHINSTVER:'
 INSTALLER = 'VestaHomeInstall.exe'
 ALWAYS = (INSTALLER, 'VestaHomeInstall.sig')   # VestaHome: in every set
+SKINS = 'ResidentFlash\\VHContent\\Skin\\'   # the themes: a folder each there
 
 
 class SetError(Exception):
@@ -71,6 +73,18 @@ def parts(text):
     return got
 
 
+def themes(text):
+    """The themes of the set: the folders of VHContent\\Skin its files are in, sorted."""
+    got = {w[len(SKINS):].split('\\', 1)[0] for _, _, w in read(text)[1] if w.startswith(SKINS)
+           and '\\' in w[len(SKINS):]}
+    return sorted(got, key=str.lower)
+
+
+def with_sets(text, sets):
+    """bundle.txt with a set= line for each of sets ("key=value": VestaHome's theme, its accent)."""
+    return text + ''.join('set=%s\r\n' % s for s in sets)
+
+
 def subset(text, keep):
     """bundle.txt with the parts in keep only (each part's lines dropped with it); the rest as it was."""
     out, on = [], True
@@ -84,15 +98,15 @@ def subset(text, keep):
     return ''.join(out)
 
 
-def chosen(src, keep):
-    """The set's bundle.txt as it goes to the card: whole (keep None) or cut to the parts in keep."""
+def chosen(src, keep, sets=()):
+    """The set's bundle.txt as it goes to the card: whole (keep None) or cut to the parts in keep, the sets added."""
     text = text_of(src)
-    return text if keep is None else subset(text, keep)
+    return with_sets(text if keep is None else subset(text, keep), sets)
 
 
-def size(src, keep=None):
+def size(src, keep=None, sets=()):
     """What writing the set takes: its (chosen) files, bundle.txt, VestaHome and the starter (the installer once more)."""
-    text = chosen(src, keep)
+    text = chosen(src, keep, sets)
     files = sum(n for _, n, _ in read(text)[1])
     return files + len(text.encode('utf-8')) + sum(os.path.getsize(os.path.join(src, n)) for n in ALWAYS) + \
         os.path.getsize(os.path.join(src, INSTALLER))
@@ -152,12 +166,13 @@ def room(need, drive, free):
     raise SetError('room', need / 1e6)
 
 
-def write(src, drive, tell, free=lambda path: shutil.disk_usage(path).free, keep=None):
-    """The set (keep: the parts chosen; None - all) onto the card; 'ok', or 'foreign' - the card's UPDATE\\Updater.exe
+def write(src, drive, tell, free=lambda path: shutil.disk_usage(path).free, keep=None, sets=()):
+    """The set (keep: the parts chosen, None - all; sets: VestaHome's settings) onto the card; 'ok', or 'foreign' - the
+    card's UPDATE\\Updater.exe
     is not ours, kept. tell(part 0..1, text). SetError: nothing usable written (the old set kept whenever there was
     room for both)."""
     old, new = os.path.join(drive, SUB), os.path.join(drive, SUB + '.new')
-    text, need = chosen(src, keep), size(src, keep)
+    text, need = chosen(src, keep, sets), size(src, keep, sets)
     shutil.rmtree(new, ignore_errors=True)
     if not room(need, drive, free):
         shutil.rmtree(old, ignore_errors=True)

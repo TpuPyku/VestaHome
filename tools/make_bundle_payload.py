@@ -19,10 +19,20 @@ import zlib
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 VH = os.path.join(ROOT, 'VestaHome', 'VestaHome')
 VHC = 'ResidentFlash\\VHContent\\'
+THEMES = os.path.join(VH, 'themes')   # VestaHome's themes: a folder each (its user_skin.ini and pictures)
+
+
+def theme_names(folder):
+    """The themes there: its folders with a user_skin.ini."""
+    return tuple(sorted((n for n in os.listdir(folder) if os.path.isfile(os.path.join(folder, n, 'user_skin.ini'))),
+                        key=str.lower)) if os.path.isdir(folder) else ()
+
 
 # (part id, ((source folder, where on the unit, (names: files or folders))...)); the ids' titles: the installer's
 # BundlePartTitle
 PARTS = (
+    # the themes (the user 2026-12-05): VHContent\\Skin\\<theme>, picked in the PC program or VestaHome's "Тема"
+    ('themes', ((THEMES, VHC + 'Skin', theme_names(THEMES)),)),
     ('widgets', ((os.path.join(VH, 'VestaWidgets'), VHC + 'VHWidgets',
                   ('README.txt', 'demo.ini', 'demo.txt', 'navi.ini', 'navi.mscr', 'probki.ini', 'assistant.ini')),)),
     ('radiologos', ((os.path.join(VH, 'VestaHome', 'VHContent'), VHC.rstrip('\\'), ('RadioLogos',)),)),

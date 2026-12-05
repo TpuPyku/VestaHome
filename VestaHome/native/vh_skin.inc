@@ -47,10 +47,14 @@ static bool LoadImg(const wchar_t* path, Img* im)
     return true;
 }
 
-// One skin file (skin.ini, or user_skin.ini: user - only its lines, they win; its accent / facet / fonts noted):
-// [colors] name = RRGGBB, [images] name = file in dir, [fonts] face / regular / bold (the user's only).
-static void SkinFile(const wchar_t* path, const wchar_t* dir, bool user)
+// Whose skin file: the installer's skin.ini, a theme's user_skin.ini (as the skin, its fonts taken), the user's own.
+enum { SKF_BASE, SKF_THEME, SKF_USER };
+
+// One skin file (skin.ini, or user_skin.ini: only its lines, they win; the user's accent / facet noted): [colors]
+// name = RRGGBB, [images] name = file in dir, [fonts] face / regular / bold (a theme's or the user's only).
+static void SkinFile(const wchar_t* path, const wchar_t* dir, int kind)
 {
+    bool user = kind == SKF_USER, fonts = kind != SKF_BASE;
     DWORD size;
     char* buf = ReadAll(path, &size);
     if (!buf)
@@ -75,9 +79,9 @@ static void SkinFile(const wchar_t* path, const wchar_t* dir, bool user)
         _snwprintf(file, MAX_PATH, L"%s%s", dir, val);
         file[MAX_PATH - 1] = 0;
         if (section == SKS_FONTS) {
-            if (user && !_wcsicmp(key, L"face"))
+            if (fonts && !_wcsicmp(key, L"face"))
                 wcsncpy(s_userFace, val, 47);
-            else if (user && (!_wcsicmp(key, L"regular") || !_wcsicmp(key, L"bold")))
+            else if (fonts && (!_wcsicmp(key, L"regular") || !_wcsicmp(key, L"bold")))
                 wcscpy(s_userFont[!_wcsicmp(key, L"bold")], file);
             continue;
         }
@@ -115,36 +119,85 @@ static void SkinUserFile(wchar_t* path, const wchar_t* udir)
         wcscpy(path, u);
 }
 
-// Skin\skin.ini (the installer's), then VHContent\Skin\user_skin.ini on top (the partition's wins over the SD
-// card's; the updates never touch it) and the user's pictures of the same names. Read once at start.
+// One folder of skins over what is loaded: its user_skin.ini and the pictures of the same names as the skin's.
+static void SkinDir(const wchar_t* dir, int kind)
+{
+    wchar_t path[MAX_PATH];
+    _snwprintf(path, MAX_PATH, L"%suser_skin.ini", dir);
+    path[MAX_PATH - 1] = 0;
+    if (GetFileAttributes(path) != 0xFFFFFFFF)
+        VLog(L"оформление: %s", path);
+    SkinFile(path, dir, kind);
+    SkinUserFile(s_skinBg, dir);
+    SkinUserFile(s_skinSaver, dir);
+    SkinUserFile(s_skinTile, dir);
+    SkinUserFile(s_skinCard[0], dir);
+    SkinUserFile(s_skinCard[1], dir);
+    for (int ic = 0; ic < IC_COUNT; ic++)
+        for (int d = 0; d < 2; d++)
+            if (s_iconPath[ic][d] && wcslen(s_iconPath[ic][d]) < MAX_PATH - 1) {
+                wchar_t q[MAX_PATH];
+                wcscpy(q, s_iconPath[ic][d]);
+                SkinUserFile(q, dir);
+                if (wcscmp(q, s_iconPath[ic][d])) {
+                    free(s_iconPath[ic][d]);
+                    s_iconPath[ic][d] = _wcsdup(q);
+                }
+            }
+}
+
+// The theme chosen (screen.skin of VestaHome.ini, read here: the skin goes before the settings) into s_themeLoaded.
+static void ThemeChosen()
+{
+    wchar_t path[MAX_PATH];
+    _snwprintf(path, MAX_PATH, L"%sVestaHome.ini", s_dir);
+    path[MAX_PATH - 1] = 0;
+    DWORD size;
+    char* ini = ReadAll(path, &size);
+    if (!ini || !VThemeName(ini, s_themeLoaded, kThemeName))
+        s_themeLoaded[0] = 0;
+    free(ini);
+}
+
+// Skin\skin.ini (the installer's), then the chosen theme's folder VHContent\Skin\<theme>\ as the skin (the user
+// 2026-12-05), then VHContent\Skin\user_skin.ini on top (the updates never touch it) - each the card's, then the
+// partition's over it - with the pictures of the same names. Read once at start.
 static void LoadSkin()
 {
     wchar_t path[MAX_PATH], dir[MAX_PATH], udirs[kContentDirs][MAX_PATH];
     _snwprintf(dir, MAX_PATH, L"%sSkin\\", s_dir);
     _snwprintf(path, MAX_PATH, L"%sskin.ini", dir);
-    SkinFile(path, dir, false);
+    SkinFile(path, dir, SKF_BASE);
+    ThemeChosen();
     int nd = VhContentDirs(L"Skin", udirs);
-    for (int i = nd - 1; i >= 0; i--) {
-        _snwprintf(path, MAX_PATH, L"%suser_skin.ini", udirs[i]);
-        if (GetFileAttributes(path) != 0xFFFFFFFF)
-            VLog(L"оформление: %s", path);
-        SkinFile(path, udirs[i], true);
-        SkinUserFile(s_skinBg, udirs[i]);
-        SkinUserFile(s_skinSaver, udirs[i]);
-        SkinUserFile(s_skinTile, udirs[i]);
-        SkinUserFile(s_skinCard[0], udirs[i]);
-        SkinUserFile(s_skinCard[1], udirs[i]);
-        for (int ic = 0; ic < IC_COUNT; ic++)
-            for (int d = 0; d < 2; d++)
-                if (s_iconPath[ic][d] && wcslen(s_iconPath[ic][d]) < MAX_PATH - 1) {
-                    wchar_t q[MAX_PATH];
-                    wcscpy(q, s_iconPath[ic][d]);
-                    SkinUserFile(q, udirs[i]);
-                    if (wcscmp(q, s_iconPath[ic][d])) {
-                        free(s_iconPath[ic][d]);
-                        s_iconPath[ic][d] = _wcsdup(q);
-                    }
-                }
+    for (int i = nd - 1; s_themeLoaded[0] && i >= 0; i--) {
+        _snwprintf(dir, MAX_PATH, L"%s%s\\", udirs[i], s_themeLoaded);
+        dir[MAX_PATH - 1] = 0;
+        SkinDir(dir, SKF_THEME);
+    }
+    for (int i = nd - 1; i >= 0; i--)
+        SkinDir(udirs[i], SKF_USER);
+}
+
+// The themes there are (the partition's, then the card's): the folders of VHContent\Skin with a user_skin.ini.
+static void ThemesFind(ThemeList* l)
+{
+    ThemeListClear(l);
+    wchar_t udirs[kContentDirs][MAX_PATH], pat[MAX_PATH];
+    int nd = VhContentDirs(L"Skin", udirs);
+    for (int i = 0; i < nd; i++) {
+        _snwprintf(pat, MAX_PATH, L"%s*", udirs[i]);
+        pat[MAX_PATH - 1] = 0;
+        WIN32_FIND_DATA fd;
+        HANDLE h = FindFirstFile(pat, &fd);
+        for (BOOL ok = h != INVALID_HANDLE_VALUE; ok; ok = FindNextFile(h, &fd)) {
+            _snwprintf(pat, MAX_PATH, L"%s%s\\user_skin.ini", udirs[i], fd.cFileName);
+            pat[MAX_PATH - 1] = 0;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && GetFileAttributes(pat) != 0xFFFFFFFF)
+                ThemeListAdd(l, fd.cFileName);
+        }
+        if (h != INVALID_HANDLE_VALUE)
+            FindClose(h);
     }
 }
 

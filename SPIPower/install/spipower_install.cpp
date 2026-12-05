@@ -2060,6 +2060,7 @@ static void DoDrillOff()
 static const wchar_t* kBundleSub  = L"VestaBundle";
 static const wchar_t* kBundleTxt  = L"bundle.txt";
 static const wchar_t* kBundleApps = L"\\ResidentFlash\\VestaHome\\apps.txt";
+static const wchar_t* kBundleIni  = L"\\ResidentFlash\\VestaHome\\VestaHome.ini";
 enum { kBundleTextMax = 1024 * 1024, kBundleParts = 16, kBundleWhy = 240 };
 
 struct Bundle {
@@ -2077,6 +2078,7 @@ struct BundleIter { const char* p; const char* end; bool in; };
 static const wchar_t* BundlePartTitle(const char* id, wchar_t* buf, int cap)
 {
     static const struct { const char* id; const wchar_t* title; } k[] = {
+        { "themes", L"темы оформления" },
         { "widgets", L"виджеты" }, { "radiologos", L"логотипы радио" }, { "vestaauto", L"Android Auto (VestaAuto)" },
         { "vestatrip", L"бортовой компьютер (VestaTrip)" }, { "osmapsce", L"карты OSMapsCE" },
         { "vestafiles", L"файлы и заметки (VestaFiles, VestaNote)" }, { NULL, NULL } };
@@ -2450,6 +2452,18 @@ static int BundleAppsAdd(const Bundle* b, char* t, DWORD* len)
     return added;
 }
 
+// A file of VestaHome written anew: <path>.new read back, the old one <path>.bak while it goes in place.
+static int WriteSwapped(const wchar_t* path, const char* t, DWORD len)
+{
+    wchar_t pn[MAX_PATH], pb[MAX_PATH];
+    _snwprintf(pn, MAX_PATH, L"%s.new", path);
+    _snwprintf(pb, MAX_PATH, L"%s.bak", path);
+    int ok = WriteBytes(pn, (const unsigned char*)t, len) && SameBytes(pn, (const unsigned char*)t, len)
+             && SwapIn(path, pn, pb);
+    DeleteFile(ok ? pb : pn);
+    return ok;
+}
+
 // The shortcuts into VestaHome's apps.txt (the user's lines kept), through apps.txt.new; -1 - not written.
 static int BundleApps(const Bundle* b)
 {
@@ -2461,14 +2475,42 @@ static int BundleApps(const Bundle* b)
     if (!t)
         return -1;
     int added = BundleAppsAdd(b, t, &len);
-    wchar_t pn[MAX_PATH], pb[MAX_PATH];
-    _snwprintf(pn, MAX_PATH, L"%s.new", kBundleApps);
-    _snwprintf(pb, MAX_PATH, L"%s.bak", kBundleApps);
-    int ok = !added || (WriteBytes(pn, (const unsigned char*)t, len) && SameBytes(pn, (const unsigned char*)t, len)
-                        && SwapIn(kBundleApps, pn, pb));
-    DeleteFile(ok ? pb : pn);
+    int ok = !added || WriteSwapped(kBundleApps, t, len);
     LocalFree(t);
     return ok ? added : -1;
+}
+
+// The set's set= lines (VestaHome's theme and accent chosen in the PC program, the user 2026-12-05) into its
+// VestaHome.ini (the other lines kept; none - made with these), through VestaHome.ini.new: how many, -1 - not written.
+static int BundleSets(const Bundle* b)
+{
+    DWORD len = 0, cap;
+    char* t = ReadText(kBundleIni, 0, &len);
+    cap = len + 2 * b->len + 16;   // (a set= line: its own text and a line end)
+    char* a = (char*)LocalAlloc(LMEM_FIXED, cap);
+    char* c = (char*)LocalAlloc(LMEM_FIXED, cap);
+    int n = 0, put = a && c ? 0 : -1;
+    if (put == 0 && t)
+        memcpy(a, t, len);
+    const char* p = b->text;
+    const char* s;
+    BundleLine l;
+    while (put >= 0 && (s = BundleNextLine(&p, b->text + b->len, &n)) != NULL) {
+        if (BundleParse(s, n, &l) != BL_SET)
+            continue;
+        int got = BundleIniPut(a, (int)len, l.text, c, (int)cap);
+        char* x = a;
+        a = c;
+        c = x;
+        len = got;
+        put = got < 0 ? -1 : put + 1;
+    }
+    if (put > 0 && !WriteSwapped(kBundleIni, a, len))
+        put = -1;
+    LocalFree(t);
+    LocalFree(a);
+    LocalFree(c);
+    return put;
 }
 
 // An outcome for VestaHome to show (VestaUpdate.res, VestaBundle.res): UTF-16 "ok|fail\n<version>\n<what>".
@@ -2534,13 +2576,19 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
         m[599] = 0;
         AppendStr(g_status, 4096, m);
     }
+    int sets = 0;
     if (vhOk) {
         ProgShow(L"Ярлыки в «Программы»…");
         apps = BundleApps(&b);
+        sets = BundleSets(&b);
     }
-    allOk &= apps >= 0;
+    allOk &= apps >= 0 && sets >= 0;
     _snwprintf(m, 600, apps < 0 ? L"\n• ярлыки — apps.txt не записан" : L"\n• ярлыков добавлено: %d", apps);
     AppendStr(g_status, 4096, m);
+    if (sets) {
+        AppendStr(g_status, 4096, sets < 0 ? L"\n• тема и акцент — VestaHome.ini не записан"
+                                           : L"\n• тема и акцент — записаны (тема видна с запуска VestaHome)");
+    }
     BundleResult(&b, lines, apps);
     wchar_t wver[MAX_BUNDLE_LINE];
     Utf8W(b.version, wver, MAX_BUNDLE_LINE);

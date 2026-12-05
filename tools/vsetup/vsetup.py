@@ -1,7 +1,8 @@
 """VestaSetup - VestaHome and its programs onto a memory card, step by step (the user 2026-12-04: a program of its own,
-not the maps loader's): 1) the card, 2) the parts (VestaHome always, the rest ticked), 3) the maps of the regions
-(OSMapsCE ticked: the ready archives, the maps loader's code - OSMapsCE/offline/maps_app.py), 4) the writing, each file
-checked (vbundle.py), 5) what to do on the head unit. The set itself: bundle\\VestaBundle\\ beside it (build.bat:
+not the maps loader's): 1) the card, 2) the parts (VestaHome always, the rest ticked; its themes always), 3) the look
+- VestaHome's theme and accent (the user 2026-12-05), 4) the maps of the regions (OSMapsCE ticked: the ready archives,
+the maps loader's code - OSMapsCE/offline/maps_app.py), 5) the writing, each file checked (vbundle.py), 6) what to do
+on the head unit. The set itself: bundle\\VestaBundle\\ beside it (build.bat:
 make_bundle_payload.py, then PyInstaller).
 
     python vsetup.py
@@ -20,12 +21,18 @@ import maps_app   # noqa: E402
 import vbundle    # noqa: E402
 
 APP = 'VestaHome-Setup'
-RELEASE = '1.0'
+RELEASE = '1.1'
 TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Логотипы радиостанций',
           'vestaauto': 'Android Auto (VestaAuto)', 'vestatrip': 'Бортовой компьютер (VestaTrip, для Соавторов)',
           'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)'}
-STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Карты областей', 'Запись', 'Готово')
-REGIONS = 3
+STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Оформление', 'Карты областей', 'Запись', 'Готово')
+LOOK, REGIONS, WRITE, DONE = 3, 4, 5, 6
+HIDDEN = {'themes'}   # parts not offered: always written (the look's step picks one of the themes)
+KEEP = '*'            # the theme as it is on the unit (no folder is named so)
+# VestaHome's accents (VestaCore vtheme kVAccents): paint code, name, colour; 130 Марс - the theme's own colour
+ACCENTS = ((130, 'Марс — или свой цвет темы', '#ff6b1a'), (195, 'Сердолик', '#dc3c3c'), (247, 'Карфаген', '#c3b89c'),
+           (372, 'Криптон', '#72c059'), (476, 'Дайвинг', '#4f7aca'), (619, 'Булат', '#abbad8'),
+           (691, 'Платина', '#eeeeee'))
 
 
 def human(n):
@@ -34,7 +41,28 @@ def human(n):
 
 def part_rows(text):
     """[(part id, its title, its size)] of the set's bundle.txt."""
-    return [(p, TITLES.get(p, p), human(n)) for p, n in vbundle.parts(text)]
+    return [(p, TITLES.get(p, p), human(n)) for p, n in vbundle.parts(text) if p not in HIDDEN]
+
+
+def theme_rows(themes):
+    """[(value, title)] of the look's themes: as it is, the standard, the set's."""
+    return [(KEEP, 'Не менять'), ('', 'Стандартная')] + [(t, t) for t in themes]
+
+
+def accent_rows():
+    """[(paint code, title, colour)]: 0 - as it is."""
+    return [(0, 'Не менять', None)] + list(ACCENTS)
+
+
+def sets_of(theme, accent):
+    """The set= lines of the choice (VestaHome.ini's screen.skin, screen.accent)."""
+    return (['screen.skin=' + theme] if theme != KEEP else []) + (['screen.accent=%d' % accent] if accent else [])
+
+
+def look_tip(theme, accent):
+    said = (['тема «%s» — с первого запуска VestaHome' % (theme or 'Стандартная')] if theme != KEEP else []) + \
+        (['акцент «%s»' % next(n for c, n, _ in ACCENTS if c == accent)] if accent else [])
+    return 'После установки: %s.' % ', '.join(said) if said else 'Тема и акцент на ГУ останутся как есть.'
 
 
 def drive_rows(drives, free, on_card):
@@ -89,7 +117,7 @@ def picked_rows(shown, chosen):
 
 def buttons(step, osm):
     """(back on, next on, next's text) at the step."""
-    return 0 < step < 4, step < 4, 'Записать' if next_step(step, osm) == 4 else 'Далее >'
+    return 0 < step < WRITE, step < WRITE, 'Записать' if next_step(step, osm) == WRITE else 'Далее >'
 
 
 def on_off(on):
@@ -160,13 +188,13 @@ class Maps:
         self.cat, self.news, self.stop = cat, news, stop
 
 
-def write_all(src, drive, keep, cat, groups, cams, news, stop):
+def write_all(src, drive, keep, sets, cat, groups, cams, news, stop):
     """The writing (its thread): the set, then the regions' archives source by source; ('done', starter) or ('error',
     text) last."""
     head = lambda h: lambda part, text: Maps.tell(m, h, part, text)   # noqa: E731
     m = Maps(cat, news, stop)
     try:
-        starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep)
+        starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep, sets=sets)
         for source, jobs in groups:
             m.fetch_ready(jobs, source, drive, cams)
         news.put(('done', starter))
@@ -184,6 +212,7 @@ class Wizard:
         self.text = vbundle.text_of(src)
         self.keep = {p: tk.BooleanVar(value=True) for p, _ in vbundle.parts(self.text)}
         self.cams = tk.BooleanVar(value=True)
+        self.theme, self.accent = tk.StringVar(value=KEEP), tk.IntVar(value=0)
         self.drive, self.cat, self.chosen, self.step = None, None, set(), 0
         self.news, self.stop = queue.Queue(), threading.Event()
         self.head = ttk.Label(self.root, font=('Segoe UI', 14, 'bold'))
@@ -212,7 +241,8 @@ class Wizard:
         self.back.state(on_off(back))
         self.next.state(on_off(go))
         self.next.configure(text=text)
-        (self.page_start, self.page_card, self.page_parts, self.page_regions, self.page_write, self.page_done)[step]()
+        (self.page_start, self.page_card, self.page_parts, self.page_look, self.page_regions, self.page_write,
+         self.page_done)[step]()
 
     def note(self, text, **kw):
         lab = self.ttk.Label(self.body, text=text, wraplength=700, justify='left', **kw)
@@ -232,15 +262,18 @@ class Wizard:
     def problem(self):
         """Why the step cannot be left (None: it can)."""
         return {1: lambda: None if self.drive else 'Выберите карту памяти.',
-                2: lambda: self.room_problem(0), 3: lambda: self.room_problem(self.maps_bytes())}.get(
+                2: lambda: self.room_problem(0), REGIONS: lambda: self.room_problem(self.maps_bytes())}.get(
             self.step, lambda: None)()
 
     def room_problem(self, maps):
         free = shutil.disk_usage(self.drive).free + vbundle.folder_bytes(os.path.join(self.drive, vbundle.SUB))
-        return space_problem(vbundle.size(self.src, self.kept()) + maps, free)
+        return space_problem(vbundle.size(self.src, self.kept(), self.sets()) + maps, free)
 
     def kept(self):
         return {p for p, v in self.keep.items() if v.get()}
+
+    def sets(self):
+        return sets_of(self.theme.get(), self.accent.get())
 
     # 1. the start
     def page_start(self):
@@ -294,11 +327,49 @@ class Wizard:
         self.parts_changed()
 
     def parts_changed(self):
-        self.next.configure(text='Далее >' if self.osm() else 'Записать')
         self.tip.configure(text='Всего: %s, на карте %s' % (human(vbundle.size(self.src, self.kept())), self.drive),
                            foreground='')
 
-    # 4. the regions
+    # 4. the look
+    def page_look(self):
+        self.note('Тема и цвет акцента VestaHome. Потом их можно сменить на ГУ: «Настройки → Экран → Тема».')
+        cols = self.ttk.Frame(self.body)
+        cols.pack(fill='x', pady=4)
+        left, right = self.ttk.LabelFrame(cols, text='Тема'), self.ttk.LabelFrame(cols, text='Цвет акцента')
+        left.pack(side='left', fill='both', expand=True, padx=(0, 8))
+        right.pack(side='left', fill='both', expand=True)
+        self.swatches = []   # (kept: Tk drops an image nobody holds)
+        self.theme_choices(left)
+        self.accent_choices(right)
+        self.tip = self.note('')
+        self.look_changed()
+
+    def theme_choices(self, box):
+        for value, title in theme_rows(vbundle.themes(self.text)):
+            self.choice(box, title, value, self.theme, '')
+
+    def accent_choices(self, box):
+        for code, title, colour in accent_rows():
+            self.choice(box, ' ' + title, code, self.accent, self.swatch(colour))
+
+    def choice(self, box, title, value, var, image):
+        self.ttk.Radiobutton(box, text=title, value=value, variable=var, image=image, compound='left',
+                             command=self.look_changed).pack(anchor='w', padx=8, pady=3)
+
+    def swatch(self, colour):
+        """A square of the colour in a grey frame (Платина on the light window); '' - none."""
+        if not colour:
+            return ''
+        img = self.tk.PhotoImage(width=16, height=16)
+        img.put('#8a8a8a', to=(0, 0, 16, 16))
+        img.put(colour, to=(1, 1, 15, 15))
+        self.swatches.append(img)
+        return img
+
+    def look_changed(self):
+        self.tip.configure(text=look_tip(self.theme.get(), self.accent.get()), foreground='')
+
+    # 5. the regions
     def page_regions(self):
         self.note('Карты для OSMapsCE: отметьте области (можно ни одной — карты потом запишет OSMCE-PC-Downloader). '
                   'Обзорная карта страны добавится сама.')
@@ -348,7 +419,7 @@ class Wizard:
         self.tip.configure(text='Выбрано областей: %d, скачать %s' % (len(self.chosen), human(self.maps_bytes())),
                            foreground='')
 
-    # 5. the writing
+    # 6. the writing
     def page_write(self):
         self.what = self.note('Запись…')
         self.bar = self.ttk.Progressbar(self.body, maximum=1.0)
@@ -360,10 +431,10 @@ class Wizard:
         self.stop.clear()
         groups, self.missing = self.jobs() if self.osm() else ([], [])
         self.maps_written = bool(groups)
-        threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.cat, groups, self.cams.get(),
-                                                 self.news, self.stop), daemon=True).start()
+        threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.sets(), self.cat, groups,
+                                                 self.cams.get(), self.news, self.stop), daemon=True).start()
 
-    # 6. the end
+    # 7. the end
     def page_done(self):
         self.note('Записано на %s. Что дальше:' % self.drive, font=('Segoe UI', 10, 'bold'))
         for i, s in enumerate(hu_steps(self.starter, self.maps_written), 1):
@@ -392,7 +463,7 @@ class Wizard:
 
     def on_done(self, starter):
         self.starter = starter
-        self.show(5)
+        self.show(DONE)
 
     def on_error(self, text):
         self.tip.configure(text=text + ' Нажмите «Назад» и попробуйте снова.', foreground='#b00')
