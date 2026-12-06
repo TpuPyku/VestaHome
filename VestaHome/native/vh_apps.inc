@@ -433,8 +433,9 @@ static void CanPanelOwnOff()
 // "CAN-панель при запуске" (Settings -> Car; the user 2026-12-04: on by default): off - the flag CanPanel.off beside
 // the panel, read at the boot by our loader in place of can_panel.exe (VestaStub panelstub.h; the installer puts it
 // there) - from the next start of the unit. It was on \SDMMC till 2026-12-06 (a user: the panel started, the switch
-// back on - the card came up after the loader and VestaHome looked): that one still counts, taken away when switched.
-// PC: the flags in the exe's folder, the row always shown.
+// back on - the card came up after the loader and VestaHome looked): that one is still written beside it - a loader
+// from before reads only it ("Обновить" puts VestaHome alone, not the loader). PC: the flags in the exe's folder, the
+// row always shown.
 static void CanPanelFlagPath(wchar_t* p, bool old)
 {
 #ifdef UNDER_CE
@@ -473,7 +474,9 @@ static bool CanPanelAutoSet(bool on)
     wchar_t p[MAX_PATH], old[MAX_PATH];
     CanPanelFlagPath(p, false);
     CanPanelFlagPath(old, true);
-    bool ok = (on ? FlagGone(p) : FlagWrite(p)) && FlagGone(old);
+    bool ok = on ? FlagGone(p) && FlagGone(old) : FlagWrite(p);
+    if (!on)
+        FlagWrite(old);   // (for an older loader; the new one has its own: not a failure)
     VLog(L"CAN-панель при запуске: %s%s", on ? L"загружать" : L"не загружать",
          ok ? L" (со следующего включения ГУ)" : L" - флаг не записан / не удалён");
     return ok;
