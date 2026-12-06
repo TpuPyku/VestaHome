@@ -6,7 +6,7 @@
 // to TCP/IP, and takes no device with a driver of its own. Log: VestaLogs\VestaTether.log. Imports COREDLL only.
 #include <windows.h>
 #include <usbdi.h>
-#define USBCLI_LOG L"\\VestaTether.log"
+#define USBCLI_LOG L"VestaTether"
 #include "../../VestaModem/native/usbcli.h"
 #include "rndis.h"
 #include "adb.h"

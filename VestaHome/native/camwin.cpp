@@ -150,6 +150,8 @@ void RvcTick(bool invert, int lines)
         s_rvcManual = false;
         VLog(L"камера: показ вручную закрыт сам (%s)", s_revWas == 1 && rev != 1 ? L"задний ход кончился" : L"20 с");
     }
+    if (s_revWas == 1 && rev != 1)   // (the camera ours or not: the phone's music after it, field log VL6)
+        BtKickReverseEnded();
     s_revWas = rev;
     // always ours (the user 2026-10-29: the switch gone - with it off the reverse showed OSMapsCE's picture)
     bool want = rev == 1 || s_rvcManual;

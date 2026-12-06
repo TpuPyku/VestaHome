@@ -658,10 +658,12 @@ static void WRadio(HDC dc, int x, int y)
 }
 
 // The weather's sign in a 64 x 64 box: sun, sun and cloud, cloud, and the cloud with rain, snow or lightning; fog.
+// The weather's picture on the saver, all of it in the text's colour fg (the user 2026-12-03: at night it dims with
+// the text - the sun was orange, bright)
 static void WxIcon(HDC dc, int kind, int x, int y, COLORREF fg)
 {
     if (kind == WX_SUN) {
-        Ico(dc, IC_SUN, x + 4, y + 4, 56, kOrange);
+        Ico(dc, IC_SUN, x + 4, y + 4, 56, fg);
         return;
     }
     if (kind == WX_FOG) {
@@ -670,11 +672,11 @@ static void WxIcon(HDC dc, int kind, int x, int y, COLORREF fg)
         return;
     }
     if (kind == WX_PART)
-        Ico(dc, IC_SUN, x - 2, y - 2, 42, kOrange);
+        Ico(dc, IC_SUN, x - 2, y - 2, 42, fg);
     Ico(dc, IC_CLOUD, x + 12, y + 6, 50, fg);
     for (int i = 0; i < 3; i++) {
         if (kind == WX_RAIN || kind == WX_STORM)
-            Line(dc, x + 26 + i * 11, y + 46, x + 22 + i * 11, y + 58, 3, kind == WX_STORM && i == 1 ? kOrange : kMuted);
+            Line(dc, x + 26 + i * 11, y + 46, x + 22 + i * 11, y + 58, 3, kind == WX_STORM && i == 1 ? fg : kMuted);
         else if (kind == WX_SNOW)
             Disc(dc, x + 26 + i * 11, y + 52, 3, fg);
     }
@@ -694,13 +696,30 @@ static void WWeather(HDC dc, int x, int y)
     }
     bool d = Widget(dc, x, y, 248, 158, cap, IC_CLOUD, A_WXNOW, 0, S_WSET_WEATHER);
     COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
-    if (!w.have) {
+    // The car's outside sensor (the user 2026-12-04): no internet (no weather, or its last try failed) - it is the main
+    // number; with the weather - beside it on the right, smaller.
+    int car;
+    bool haveCar = CarOutside(&car), carMain = haveCar && (!w.have || w.ok < 0);
+    if (!w.have && !carMain) {
         T(dc, x + 16, y + 84, s_wxBusy ? L"Загрузка…" : L"Нет данных", 22, fg, 700, AL_START, 216);
         TWrap(dc, x + 16, y + 108, w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg, 400, 216, 3, 18);
         return;
     }
-    _snwprintf(s, 16, L"%+d°", w.temp);   // one main number (ideas 0.7): the degrees, under them the sky and the wind
+    _snwprintf(s, 16, L"%+d°", carMain ? car : w.temp);   // one main number (ideas 0.7): the degrees, under them the sky and the wind
     T(dc, x + 16, y + 108, s, 64, fg, 700);
+    if (haveCar) {
+        int right = x + 16 + TextWidth(dc, s, 64, 700) + 12;
+        T(dc, right, y + 64, L"за бортом", 12, mg, 400, AL_START, x + 232 - right);
+        if (!carMain) {
+            _snwprintf(s, 16, L"%+d°", car);
+            T(dc, right, y + 96, s, 28, mg, 700, AL_START, x + 232 - right);
+        }
+    }
+    if (!w.have) {
+        TWrap(dc, x + 16, y + 126, s_wxBusy ? L"Загрузка погоды…" : w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg,
+              400, 216, 2, 18);
+        return;
+    }
     _snwprintf(s, 100, L"%s · ветер %d м/с", w.desc, w.wind);
     CharUpperBuff(s, 1);
     TWrap(dc, x + 16, y + 126, s, 14, mg, 400, 216, 1, 0);
@@ -1132,6 +1151,33 @@ static void StockBack()
 #endif
 }
 
+static bool ProcRunning(const wchar_t* exe)   // a process of this file name runs
+{
+    TaskInfo* t = (TaskInfo*)calloc(1, sizeof(TaskInfo));
+    bool running = false;
+    if (t) {
+        TaskSample(t, s_wnd);
+        for (int i = 0; i < t->procCount; i++)
+            running = running || !_wcsicmp(t->proc[i].name, exe);
+        free(t);
+    }
+    return running;
+}
+
+// VestaHome started by hand while the stub's stock shell runs (G3NavHMI_orig.exe: the stub gave up - VestaHome fell
+// 3 times or 10 boots ended in its first minute - or the stock flag): the stub's give-up counter deleted, as the
+// installer does (the user 2026-12-03: VestaHome back from the next boot without reinstalling). Under the stub the
+// stock shell never runs, so its counter is left alone there.
+static void StubCntReset()
+{
+#ifdef UNDER_CE
+    static const wchar_t* kStubCnt = L"\\ResidentFlash\\navigation\\app\\VestaStub.cnt";
+    if (GetFileAttributes(kStubCnt) != 0xFFFFFFFF && ProcRunning(L"G3NavHMI_orig.exe"))
+        VLog(L"загрузчик: VestaHome запущен вручную при штатной оболочке - счётчик VestaStub.cnt %s, со следующей "
+             L"загрузки снова VestaHome", DeleteFile(kStubCnt) ? L"сброшен" : L"НЕ СБРОШЕН");
+#endif
+}
+
 // "ШТАТНАЯ" (the user 2026-10-22): the stock shell instead of VestaHome. Under VestaStub (G3NavHMI_orig.exe beside
 // it) - through the next boot (the user 2026-11-13: started on the fly the shell hung the unit - its Bluetooth does not
 // come up after ours is stopped): the flag \SDMMC\VestaStub.stock (the stub starts the shell at each boot while it is
@@ -1207,14 +1253,7 @@ static bool ShellStart()
         UpdateWindow(s_wnd);
         return false;
     }
-    TaskInfo* t = (TaskInfo*)calloc(1, sizeof(TaskInfo));
-    bool running = false;
-    if (t) {
-        TaskSample(t, s_wnd);
-        for (int i = 0; i < t->procCount; i++)
-            running = running || !_wcsicmp(t->proc[i].name, L"G3NavHMI.exe");
-        free(t);
-    }
+    bool running = ProcRunning(L"G3NavHMI.exe");
     if (!running) {
         PROCESS_INFORMATION pi;
         memset(&pi, 0, sizeof(pi));

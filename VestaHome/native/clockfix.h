@@ -65,4 +65,84 @@ static bool HttpDate(const char* s, SYSTEMTIME* t)
     return true;
 }
 
+// The clock from GPS (the user 2026-12-03: when the cluster had the right time at the start VestaHome had it too,
+// when it got it later VestaHome never did). canpanel 2026-12-02: the first 'A' RMC after a start may carry the
+// module's old time (VestaHome_0007: 20 min back, _0003: 457 days back), and the one check counted for an hour - the
+// real fix that came a minute later was never looked at. Now: a GPS time is taken only when it runs as the ticks do
+// (two fixes 3 s and more apart), it is compared at each such fix; after a set, the clock off again is set again only
+// 5 min later (someone else set it: Navitel, by hand) - at once when the GPS time itself moved by more than 30 s
+// (the module's old time, then the real one).
+enum { GCLK_WAIT, GCLK_FIRST, GCLK_RIGHT, GCLK_HOLD, GCLK_SET };   // GCLK_FIRST: right, the first time
+
+struct GpsClock {           // all 0 at the start and after the zone changed
+    bool    have, set, right;
+    __int64 refSec, setSec; // the GPS time (s) of the last compared fix / of the set
+    DWORD   refFix, setFix; // their ticks
+};
+
+// The GPS time ran as the ticks did since (sec0, fix0), give or take lim ms.
+static bool GpsClockRan(__int64 sec, DWORD fix, __int64 sec0, DWORD fix0, __int64 lim)
+{
+    __int64 d = (sec - sec0) * 1000 - (__int64)(DWORD)(fix - fix0);
+    return d >= -lim && d <= lim;
+}
+
+static bool GpsClockSteady(GpsClock* c, __int64 sec, DWORD fix)
+{
+    if (c->have && fix - c->refFix < 3000)
+        return false;
+    bool steady = c->have && GpsClockRan(sec, fix, c->refSec, c->refFix, 1500);
+    c->have = true;
+    c->refSec = sec;
+    c->refFix = fix;
+    return steady;
+}
+
+// A fix: sec - its GPS time (s, any epoch), fix - its tick, diff - the GPS time minus the clock (s). GCLK_SET: set it.
+static int GpsClockStep(GpsClock* c, __int64 sec, DWORD fix, __int64 diff)
+{
+    if (!GpsClockSteady(c, sec, fix))
+        return GCLK_WAIT;
+    if (diff >= -30 && diff <= 30) {
+        bool first = !c->right;
+        c->right = true;
+        return first ? GCLK_FIRST : GCLK_RIGHT;
+    }
+    if (c->set && fix - c->setFix < 300000 && GpsClockRan(sec, fix, c->setSec, c->setFix, 30000))
+        return GCLK_HOLD;
+    c->set = true;
+    c->setSec = sec;
+    c->setFix = fix;
+    return GCLK_SET;
+}
+
+// The fix's date (yyyymmdd, 0 = none) and time (hhmmss, UTC) in the zone (tzMin): *t and as 100 ns (FILETIME); false -
+// not a time.
+static bool GpsLocal(int date, int time, int tzMin, SYSTEMTIME* t, __int64* ft)
+{
+    memset(t, 0, sizeof(*t));
+    t->wYear = (WORD)(date / 10000);
+    t->wMonth = (WORD)(date / 100 % 100);
+    t->wDay = (WORD)(date % 100);
+    t->wHour = (WORD)(time / 10000);
+    t->wMinute = (WORD)(time / 100 % 100);
+    t->wSecond = (WORD)(time % 100);
+    if (!date || !SystemTimeToFileTime(t, (FILETIME*)ft))
+        return false;
+    *ft += (__int64)tzMin * 600000000;
+    return FileTimeToSystemTime((FILETIME*)ft, t) != 0;
+}
+
+// The fix (date, time as GpsLocal; fix - its tick) against the clock now (local): GCLK_*; *gt - the GPS time in the
+// zone, *diff - it minus now (s). A fix not fresh does not run (its tick the same) - GCLK_WAIT.
+static int GpsClockCheck(GpsClock* c, int date, int time, int tzMin, DWORD fix, const SYSTEMTIME& now, SYSTEMTIME* gt,
+                         __int64* diff)
+{
+    __int64 a, b;
+    if (!GpsLocal(date, time, tzMin, gt, &a) || !SystemTimeToFileTime(&now, (FILETIME*)&b))
+        return GCLK_WAIT;
+    *diff = (a - b) / 10000000;
+    return GpsClockStep(c, a / 10000000, fix, *diff);
+}
+
 #endif

@@ -40,20 +40,28 @@
 #include "veq.h"       // VestaCore: the fine equalizer (vh_eq.inc)
 #include "video.h"
 #include "wifi.h"
+#include "wifiboot.h"   // the Wi-Fi's rules: hung, the BT modem after the Wi-Fi
 #include "wifilink.h"   // IpUsable: the address that counts (vh_gps.inc, vh_screens.inc)
 #include "inikey.h"     // Navitel's GPSEpoch (vh_apps.inc)
+#include "vappwait.h"   // VestaCore: a started program's window: which, how long (vh_apps.inc)
 #include "obd.h"
 #include "obdmon.h"   // listening to one CAN ID through the adapter (OBD -> "Слушать ID")
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search
 #include "btowner.h"   // Bluetooth for the phone or the OBD adapter, one at a time
+#include "netmode.h"   // one internet over the air: the Wi-Fi or the BT modem (with Bluetooth's owner)
+#include "plugpage.h"  // the add-ons page: what a tile opens
+#include "plugscr.h"   // an add-on screen: its pages, the window of an item's full text
+#include "saverdark.h" // the saver "black": the backlight off
+#include "wxdue.h"     // when the weather is asked again
 #include "coex.h"      // Wi-Fi and Bluetooth side by side (the channel Bluetooth keeps off, Wi-Fi after BT's off)
 #include "stubcan.h"    // the loader on the unit knows the update from «О системе»
 #include "trackend.h"  // a track ended: the next one only while the sound is ours
 #include "vidseek.h"   // where a video seek goes: the bar, the wheel's +-10 s
 #include "srcwatch.h"   // a source change: ours or the user's (MODE)
-#include "numpad.h"    // the digits' keyboard (km, coordinates, a date)
-#include "service.h"   // the car service (ТО) due by km or a year
+#include "vnumpad.h"   // (VestaCore) the digits' keyboard (km, coordinates, a date)
+#include "vservice.h"  // (VestaCore) the car service (ТО) due by km or a year
 #include "presetpos.h"  // the preset playing: the MCU names its place on a page only
+#include "playorder.h"  // the music's repeat modes and shuffle
 #include "zonepart.h"  // a partial frame's buttons against the full frame's
 #include "vsecret.h"
 #include "soundlost.h"
@@ -65,6 +73,7 @@
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
 #include "touchdrag.h"   // what its drag moves, whether the page turns
 #include "vlogdir.h"   // VestaCore: logs only on the SD card / USB disk
+#include "vlogfile.h"  // VestaCore: a log per boot (VestaHome_<boot>[_<date>].log)
 #include "ramlog.h"    // the log in RAM while no card is there
 #include "vnight.h"    // VestaCore: the night mode shared with OSMapsCE
 #include "vkeys.h"     // VestaCore: the keyboard's text and cursor
@@ -73,6 +82,7 @@
 #include "saverink.h"   // the screen saver's text dimmed at night (vh_diag.inc)
 #include "vhseen.h"     // VestaHome seen (drawn) with another program's small window in front
 #include "navimix.h"    // Navitel's voice over the radio, as navione
+#include "canrec.h"     // the CAN panel's COM3 recorded (branch canrec)
 #include "uarttap.h"   // COM2 listened to while the logs are on (vh_diag.inc)
 #include "../../SPIPower/bt/btshm.h"   // the Bluetooth proxy's shared memory
 
@@ -94,12 +104,19 @@
 #include "tagtext.h"   // tags: one-byte text 1251 / 866
 #include "cardpic.h"   // the skin's card picture: the mask, the pixel, the blend
 #include "camlimit.h"  // a speed camera's limit: fillers (5, 160) are none
+#include "camnav.h"    // the camera base downloaded: openSpeedcam's files, parsed as they come (vh_camdl.inc)
 #include "slide.h"     // a page sliding over the still background
 #include "cover.h"     // the track's cover: in its tag or its folder
 #include "radiodb.h"   // the FM station by the city and the frequency, its logo by its name
 #include "clockfix.h"  // the date from the net's Date header (the MCU's clock: VestaStub)
+#include "btkick.h"    // the phone's music sink shaken once its stream is live
+#include "btcmdlog.h"  // the Bluetooth commands and their outcome in the log
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
 #include "skinline.h"  // a line of skin.ini / user_skin.ini
+#include "themelist.h" // the themes: folders in VHContent\Skin
+#include "accentsel.h" // the accent tiles: the theme's own colour after the paints
+#include "musicpos.h"  // the music's place in its track over a restart (music.pos)
+#include "mutepause.h" // MUTE as a pause of the music, the video, the phone's music
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
 #include "wglayout.h"  // the main screen's widgets in their places
@@ -129,6 +146,9 @@ static COLORREF kMargin = RGB(0x08, 0x09, 0x0a);   // around a photo
 // user_skin.ini (VHContent\Skin, the user 2026-11-19): its accent / facet given - they win over "Тема"; its font
 static bool    s_userAccent, s_userFacet;
 static wchar_t s_userFace[48], s_userFont[2][MAX_PATH];   // [fonts] face, regular, bold
+// The theme loaded at the start (screen.skin, a folder in VHContent\Skin; "" the standard): another one chosen in
+// "Тема" shows at the next start.
+static wchar_t s_themeLoaded[kThemeName];
 
 // ---------------------------------------------------------------- layout
 
@@ -139,7 +159,7 @@ enum Icon { IC_NONE, IC_MAP, IC_NAV, IC_RADIO, IC_MUSIC, IC_PHONE, IC_GEAR, IC_H
             IC_BT, IC_USB, IC_LIST, IC_VOL, IC_SEARCH, IC_SHUFFLE, IC_REPEAT, IC_CALL, IC_HANGUP, IC_WIFI,
             IC_STAR, IC_STAR_F, IC_USER, IC_USERS, IC_CLOCK, IC_KEYPAD, IC_MIC_OFF, IC_HANDOVER, IC_PLAY,
             IC_ROT_L, IC_ROT_R, IC_WARN, IC_CALL_IN, IC_CALL_OUT, IC_CALL_MISS, IC_LOCK, IC_REFRESH, IC_EQ,
-            IC_DISC, IC_EYE, IC_POWER, IC_EDIT, IC_ADD, IC_FILE, IC_UP, IC_CAR, IC_CLOUD, IC_TASKS, IC_SD, IC_DOWN, IC_GALLERY, IC_FULL, IC_UNFULL, IC_NETRADIO, IC_BTMUSIC, IC_RETURN, IC_EYE_OFF, IC_SIGNAL, IC_AAUTO, IC_SERVICE, IC_ASSISTANT, IC_MIC, IC_COUNT };
+            IC_DISC, IC_EYE, IC_POWER, IC_EDIT, IC_ADD, IC_FILE, IC_UP, IC_CAR, IC_CLOUD, IC_TASKS, IC_SD, IC_DOWN, IC_GALLERY, IC_FULL, IC_UNFULL, IC_NETRADIO, IC_BTMUSIC, IC_RETURN, IC_EYE_OFF, IC_SIGNAL, IC_AAUTO, IC_SERVICE, IC_ASSISTANT, IC_MIC, IC_PLUGIN, IC_REPEAT_DIR, IC_REPEAT_ONE, IC_COUNT };
 
 // Picture names in skin.ini (and Skin\<name>.png), by icon; NULL = no picture, always the built-in drawing. Since
 // design 0.6 (2026-10-23) every icon has one: Lucide's, drawn by skin/make_icons.py (the built-in drawing - when the
@@ -152,7 +172,9 @@ static const wchar_t* kIconKey[IC_COUNT] = { NULL, L"map", L"nav", L"radio", L"m
     L"eq", L"disc", L"eye", L"power", L"edit", L"add", L"file", L"up", L"car", L"cloud", L"tasks", L"sd", L"down",
     L"gallery", L"full", L"unfull", L"netradio", L"btmusic", L"return", L"eye_off", L"signal",
     NULL, NULL,   // (IC_AAUTO, IC_SERVICE: the built-in drawing alone)
-    L"assistant", L"mic" };   // the phone's assistant (2026-11-27: Lucide bot-message-square, mic-audio-lines)
+    L"assistant", L"mic",   // the phone's assistant (2026-11-27: Lucide bot-message-square, mic-audio-lines)
+    L"puzzle",   // the add-ons page (2026-12-01: Lucide puzzle; Blue Mist - Tabler's filled one)
+    L"repeat_dir", L"repeat_one" };   // the repeat of the folder / the track (2026-12-06: the arrows in a folder / a file)
 typedef char kIconKeyCount[sizeof(kIconKey) / sizeof(kIconKey[0]) == IC_COUNT ? 1 : -1];
 
 // A_NAV opens a main screen from the bottom bar (no history), A_SCREEN opens a screen over the current one,
@@ -161,17 +183,17 @@ typedef char kIconKeyCount[sizeof(kIconKey) / sizeof(kIconKey[0]) == IC_COUNT ? 
 enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE, A_SEG, A_KEY, A_DEL, A_PAGE,
               A_RUN, A_ADD, A_EDITMODE, A_FIELD, A_SAVE, A_DELETE, A_CANCEL, A_OK, A_CHAR, A_SHIFT, A_LANG,
               A_BKSP, A_FILE, A_UP, A_NOICON, A_MINIMIZE, A_CALIBRATE, A_TEST,
-              A_KEYS, A_HOMEGPS, A_WXNOW, A_CAMFILE, A_KIND, A_KINDS, A_REGION, A_CAMDL, A_TZ,
-              A_GPSPORT, A_GPSBAUD, A_HOUR, A_MINUTE, A_CANLOG, A_CANMARK, A_MCULOG, A_MCUREQ, A_EQ, A_EQPRESET,
+              A_KEYS, A_HOMEGPS, A_WXNOW, A_CAMFILE, A_CAMKIND, A_CAMCTRY, A_CAMDL, A_TZ,
+              A_GPSPORT, A_GPSBAUD, A_HOUR, A_MINUTE, A_CANLOG, A_CANMARK, A_CANREC, A_CANRECMARK, A_MCULOG, A_MCUREQ, A_EQ, A_EQPRESET,
               A_BAL, A_FADE, A_BALCENTER, A_BALXY, A_AVTEST, A_AVDEV, A_PRESET, A_RKEY, A_REBOOTNO, A_BTMUSIC, A_BTCMD, A_RPAGE, A_RLIST, A_RSCAN, A_SNDVOL, A_PLAY, A_PREVTRK, A_NEXTTRK, A_SEEK, A_SHUFFLE, A_REPEAT,
               A_MFILE, A_MUP, A_MALL, A_PHONECALL, A_PHONEANS, A_PHONEEND, A_PBCONTACT, A_PBDIAL, A_PBRELOAD, A_PBFAV, A_FAVDIAL, A_PBFIND, A_PBSIM, A_PBDEL, A_BTCONNECT, A_SHELL, A_PTYSEL, A_PTYGO, A_CARSENS, A_THEME, A_LIGHT, A_WGVIS, A_WGMOVE, A_PHFILE, A_PHSTEP, A_PHROT, A_PHSHOW, A_PHINT, A_SCROLL, A_USERWG, A_TASKTAB, A_TASKSORT, A_TASKKILL, A_TASKSWITCH, A_NAVCHIP,
               A_TASKCLOSE, A_KEYFIELD, A_CLIPCOPY, A_CLIPPASTE, A_CLIPCLEAR,
               A_VFILE, A_VUP, A_VPLAY, A_VPREV, A_VNEXT, A_VSEEK, A_VFULL,
               A_NRPLAY, A_NRSTEP, A_NRPICK, A_WIFINET, A_WIFIFORGET, A_WIFISCAN, A_PAGESTEP, A_WIFIAP,
-              A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON, A_VOICEDIAL,
-              A_PLUGPAGE, A_CAMOVERSTEP, A_PLUGNAV, A_SVCDONE,
+              A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SKIN, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
+              A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
-              A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK };
+              A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN };
 
 // S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
 // S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome) and S_REBOOT (the knob held) are windows over the previous screen.
@@ -185,8 +207,8 @@ enum Screen { S_HOME, S_RADIO, S_RADIO_LIST, S_RADIO_PTY, S_AUDIO, S_AUDIO_LIST,
               S_SETTINGS, S_SET_SOUND, S_SET_BALANCE, S_SET_SCREEN, S_SET_RADIO, S_SET_BT, S_SET_WIFI, S_WIFI_KEYS,
               S_SET_VIDEO, S_SET_PHOTO, S_INFO, S_WARNING, S_VOLUME, S_SAVER, S_EXIT, S_REBOOT,
               S_CAR, S_APPS, S_EDIT, S_KEYS, S_FILES, S_DIAG, S_TEST_SCREEN, S_TEST_TOUCH, S_TEST_MEM,
-              S_WSET_WEATHER, S_WSET_SPEED, S_WSET_CAR, S_SET_HOME, S_CAMDL, S_CAMREG, S_SET_CAR, S_TEST_CAN, S_TEST_MCU,
-              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_NONE };
+              S_WSET_WEATHER, S_WSET_SPEED, S_WSET_CAR, S_SET_HOME, S_CAMDL, S_SET_CAR, S_TEST_CAN, S_TEST_MCU,
+              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_PLUGINS, S_PLUGTEXT, S_NONE };
 
 struct Btn {
     RECT        rc;
@@ -201,10 +223,11 @@ struct Btn {
 // in VestaHome.ini (T_GPS_TIME, T_W_GPS .. T_CAM_ALERT, G_WPROV, G_CAMDIST, G_CAMSND: see CfgToControls).
 enum { T_GPS_TIME, T_NOISE, T_MW, T_RDS, T_AF, T_CT, T_TA, T_BT, T_AUTOCONNECT, T_AUTOANSWER,
        T_WIFI, T_VIDEO_MOVING, T_SLIDES_OPEN, T_AUTOROTATE,
-       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_NAVI_MIX, T_COEX, T_COUNT };
+       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_NAVI_MIX, T_COEX, T_CANPANEL, T_COUNT };
 static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, true, true, false,
                               true, false, false, true };
-enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_COUNT };
+enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
+       G_COUNT };
 static int s_seg[G_COUNT] = { 1, 2, 1, 0 };
 enum { K_DIAL, K_PASS };   // the number being dialled, the Wi-Fi password
 enum { K_WKEY, K_HOMENAME, K_HOMELAT, K_HOMELON, K_BTNAME, K_NETAPN, K_NETUSER, K_NETPASS, K_ODO, K_SVCKM, K_SVCDATE, K_SVCEVERY };   // typed settings (A_KEYS)
@@ -257,10 +280,11 @@ static int     s_zoneIdx;   // the buttons counted during a partial frame (for t
 static bool    s_zoneMoved; // a partial frame's button not where the full frame had it: the whole frame
 static wchar_t s_dir[MAX_PATH];
 
-// Events log VestaHome.log - on the unit only on the SD card / USB disk (VestaCore LogDir: VestaLogs folder), never
-// the built-in flash; without a card the lines wait in RAM for one (ramlog.h). What happened just before a hang of
-// the unit. Opened and closed for every line, so a reset keeps it; past kLogMax it becomes VestaHome.old.log. Uptime
-// first - the clock may jump.
+// Events log VestaHome_<boot>[_<date>].log, one per boot of the unit (VestaCore vlogfile: the user 2026-12-02 - one file
+// for all boots got lost in a failure; the last 30 kept) - on the unit only on the SD card / USB disk (VestaCore
+// LogDir: VestaLogs folder), never the built-in flash; without a card the lines wait in RAM for one (ramlog.h). What
+// happened just before a hang of the unit. Opened and closed for every line, so a reset keeps it; past kLogMax it
+// becomes <its name>.old.log. Uptime first - the clock may jump.
 static CRITICAL_SECTION s_logLock;
 static const DWORD kLogMax = 1024 * 1024;
 
@@ -281,20 +305,27 @@ static void LogsOnPath(wchar_t* p)
 
 void VLog(const wchar_t* fmt, ...);
 
+// A flag file (its being there says it), flushed: the unit writes lazily - the knob's reset 18 s after switching on
+// lost the flag and the switch was off again after the restart (the tester 2026-11-27, vhcan5; VestaStub's counter
+// 2026-11-08 the same). false - not written.
+static bool FlagWrite(const wchar_t* p)
+{
+    HANDLE h = CreateFile(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    bool kept = false;
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD w = 0;
+        kept = WriteFile(h, "1", 1, &w, NULL) && w == 1 && FlushFileBuffers(h);
+        CloseHandle(h);
+    }
+    return kept;
+}
+
 static void LogsSet(bool on)
 {
     wchar_t p[MAX_PATH];
     LogsOnPath(p);
     if (on) {
-        // flushed: the unit writes lazily - the knob's reset 18 s after switching on lost the flag and the switch was
-        // off again after the restart (the tester 2026-11-27, vhcan5; VestaStub's counter 2026-11-08 the same)
-        HANDLE h = CreateFile(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        bool kept = false;
-        if (h != INVALID_HANDLE_VALUE) {
-            DWORD w = 0;
-            kept = WriteFile(h, "1", 1, &w, NULL) && w == 1 && FlushFileBuffers(h);
-            CloseHandle(h);
-        }
+        bool kept = FlagWrite(p);
         s_logsOn = true;
         VLog(kept ? L"журналы включены" : L"журналы включены, но флаг %s не записан (%u) - после перезапуска выключатся",
              p, (unsigned)GetLastError());
@@ -339,13 +370,11 @@ void VLog(const wchar_t* fmt, ...)
     int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, buf, sizeof(buf), NULL, NULL) - 1;
     if (n <= 0)
         return;
-    wchar_t path[MAX_PATH];
+    wchar_t dir[MAX_PATH], path[MAX_PATH];
     EnterCriticalSection(&s_logLock);
     HANDLE h = INVALID_HANDLE_VALUE;
-    if (LogDir(path, s_dir)) {
-        wcscat(path, L"VestaHome.log");
+    if (LogDir(dir, s_dir) && VLogPath(dir, L"VestaHome", path))
         h = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL);
-    }
 #ifdef UNDER_CE
     // no card (or it just went): the line waits in RAM (ramlog.h; the crash note of a card pulled included)
     static bool s_ramWaits = true;   // (a VestaHome before this one may have left lines there)
@@ -357,7 +386,7 @@ void VLog(const wchar_t* fmt, ...)
     }
 #endif
     if (h != INVALID_HANDLE_VALUE && GetFileSize(h, NULL) > kLogMax) {
-        // into VestaHome.old.log, a new one started (HU 2026-11-03: emptied at 256 KB, the OBD session lost with it)
+        // into <its name>.old.log, a new one started (HU 2026-11-03: emptied at 256 KB, the OBD session lost with it)
         CloseHandle(h);
         wchar_t old[MAX_PATH];
         wcscpy(old, path);
@@ -486,6 +515,7 @@ static bool VhSeen()
 #include "vh_diag.inc"
 #include "vh_settings.inc"
 #include "vh_gps.inc"
+#include "vh_canrec.inc"   // (after vh_gps.inc: can.log)
 #include "vh_mcu.inc"
 #include "vh_demo.inc"   // (the PC build only: the demo head unit)
 #include "vh_player.inc"
@@ -601,23 +631,30 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             SupportInit();
         }
         LoadCfg();
+        // the sound's settings at the start (the hiss after a reboot, 2026-12-01: the bad boot had to be guessed)
+        VLog(L"звук при запуске: эквалайзер %s (%d %d %d), навигация и кнопки %d, громче с ростом скорости %d, "
+             L"навигатор поверх радио %d, громкость при запуске до %d", s_cfg.eqMode ? L"точный" : L"MCU", s_cfg.eq[0],
+             s_cfg.eq[1], s_cfg.eq[2], s_cfg.keyVol, s_cfg.volAlgo, s_cfg.naviMix, s_cfg.startMax);
         UpdResultLoad();   // the last update's outcome (vh_update.inc)
+        SetResultLoad();   // the set's from the card: the screen once the cards are looked at
         ApplyAccent();
         CfgToControls();
         s_bootTick = GetTickCount();
+        {   // the network before any thread that fetches: UserWidgetsScan starts the widgets' one (a url widget), its
+            // first request 1 s later - PluginsStart took longer on the PC (an add-on's start), HttpInit not yet
+            // done: its lock not made, a crash in ntdll (2026-12-03)
+            WSADATA wsa;
+            WSAStartup(MAKEWORD(2, 2), &wsa);
+            static const HttpSetup http = { "VestaHome/0.5", "*/*", 3 * 1024 * 1024, NULL };   // (no log: as before)
+            HttpInit(&http);
+        }
         UserWidgetsScan();   // (after the ini: their places in the order)
         PluginsStart();      // the add-ons (VHContent\VHPlugins): they say hello when ready
         ResumeScreen();
         WaveDevsLog();
-        {
-            WSADATA wsa;
-            WSAStartup(MAKEWORD(2, 2), &wsa);
-        }
         InitializeCriticalSection(&s_wxCs);
         WxLoad();
         NetInit();
-        static const HttpSetup http = { "VestaHome/0.5", "*/*", 3 * 1024 * 1024, NULL };   // (no log: as before)
-        HttpInit(&http);
 #ifndef UNDER_CE
         DemoStart();   // the PC: the head unit's MCU, Bluetooth, GPS made up (vh_demo.inc)
 #endif
@@ -654,10 +691,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             WeatherRefresh();
         BuildButtons();
         CanPanelOwnOff();
+        s_on[T_CANPANEL] = CanPanelAutoOn();
         SetTimer(hwnd, 1, 1000, NULL);
+        CanRecAtStart();   // (branch canrec: this boot left the CAN panel off for its COM3)
         return 0;
     }
     case WM_TIMER: {
+        if (wp == TIMER_CANREC) {   // can.log after the COM3 recording: enough (vh_canrec.inc)
+            CanRecLogEnd();
+            return 0;
+        }
+        if (wp == TIMER_CANRECUI) {
+            if (!s_canRecOn)
+                KillTimer(hwnd, TIMER_CANRECUI);
+            if (IsWindowVisible(hwnd) && s_screen == S_DIAG)
+                Redraw();
+            return 0;
+        }
         if (wp == TIMER_LONG) {   // held on the keyboard's text field: copy / paste
             KillTimer(hwnd, TIMER_LONG);
             if (s_pressed >= 0 && s_btns[s_pressed].action == A_BTCMD) {   // held on ⏮ / ⏭: rewind / fast forward
@@ -709,6 +759,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == TIMER_RVC) {
             RvcTick(s_cfg.rvcInvert, s_cfg.rvcLines);
+            SaverDarkTick();   // (often: the camera lights the screen at once)
             return 0;
         }
         if (wp == TIMER_NAVANIM) {   // the bottom bar's change of section: its next frame, the last one stops it
@@ -770,6 +821,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             WifiWatch();   // the Wi-Fi thread stuck in a driver's call: into the log
         if (wp == 1)
             PlugScreenWatch();   // an add-on's screen came or went: screen.open / screen.close
+        if (wp == 1)
+            CanBridgeTick(GetTickCount());   // the CAN panel off: GPS and the wheel from COM3 to COM4 / COM5 / COM7
         if (wp == 1) {
             static int s_appTicks;
             if (++s_appTicks % 2 == 0 && AppsRecheck() && s_screen == S_APPS && IsWindowVisible(hwnd))
@@ -877,6 +930,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == 1) {   // the screen and the source: back at the start, then remembered
             StartVolumeTick();
             ResumeSourceTick();
+            BtCmdLogTick();
             NetCoverTick();
             PbTick();
             PairTick();
@@ -908,7 +962,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (UserWgRead(w) && s_screen == S_HOME && IsWindowVisible(hwnd) && HomeRect(WG_COUNT + u, &wr))
                     RedrawArea(wr.left, wr.top, wr.right, wr.bottom);
             }
-            if (s_cfgSoon && GetTickCount() - s_cfgSoonTick > 60000) {
+            if (s_cfgSoon && (int)(GetTickCount() - s_cfgSoonDue) >= 0) {
                 s_cfgSoon = false;
                 SaveCfg();
             }
@@ -928,16 +982,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 VLog(L"радио: тюнер %s через %lu с", s_tunLive ? L"ответил" : L"не ответил", (now - s_radioAsk) / 1000);
                 s_radioAsk = 0;
             } else if (now - s_asked >= 3000) {
-                static bool s_woken;
-                if (!s_woken) {   // as the shell at its start
-                    s_woken = true;
-                    McuSend3("SPApi_SendRadioNaviVoiceGuidance", 0, 0, 0);
-                    McuSend3("SPApi_SendRadioIsNaviSourceCouldIn", 0, 0, 0);
-                }
+                NaviVoiceOffOnce();   // (as the shell at its start)
                 s_asked = now;
                 McuKey(0x30, false);
             }
         }
+        if (wp == 1 && GetTickCount() - s_bootTick >= 20000)   // (the MCU up: once at each start, whatever plays -
+            NaviVoiceOffOnce();                                     //  2026-12-01, the hiss: the bad boot had it not)
         if (wp == 1) {   // the source: our switches checked; changed elsewhere (MODE, the shell) - ours stop
             static int s_srcSeen = -2;
             int vol, mute, src;
@@ -966,6 +1017,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             PhonePlayTakes(src, now);
             BtSoundWatch(src, now);
+            BtKickTick(src, now);
             if (s_btPathTick && now - s_btPathTick > 3000) {   // the BT key may start the phone: it is paused
                 s_btPathTick = 0;
                 BtQuiet();
@@ -1071,13 +1123,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             Redraw();
             return 0;
         }
-        {   // the weather: every 30 min, after a failure or without data again in 5 min
-            Weather w;
+        {   // the weather: every 30 min, after a failure or without data again in 5 min - at once when the internet
+            Weather w;   // has just come (wxdue.h; a tester 2026-12-01: the phone's came after the start's try)
             WxGet(&w);
             DWORD now = GetTickCount();
-            if (!s_wxBusy && WeatherWanted() &&
-                ((w.have && w.ok > 0 && now - w.tick > 1800000) || (w.ok <= 0 && now - s_wxTry > 300000)))
+            BtState pbt;
+            bool net = NetOther() || (BtGet(&pbt, NULL) && pbt.pan == BT_PAN_ONLINE);
+            static bool s_netWas;
+            bool came = net && !s_netWas;
+            s_netWas = net;
+            if (came)
+                UserWgNetCame();   // («Пробки» and the others with url=: at once too)
+            if (!s_wxBusy && WeatherWanted() && WxDue(w.have, w.ok > 0, now - w.tick, now - s_wxTry, came)) {
+                if (came && !(w.have && w.ok > 0))
+                    VLog(L"погода: интернет появился - обновляю");
                 WeatherRefresh();
+            }
         }
         CamAutoUpdate();
         NetTick();
@@ -1340,6 +1401,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 static DWORD s_muteOn;
                 if (mu != s_muteWas) {
                     VLog(L"MUTE: %d", mu);   // (HU sheet 30: only 0x3109 00 seen - does "on" come at all?)
+                    if (s_muteWas >= 0 && McuHostOn())
+                        MuteMedia(mu != 0);   // MUTE as a pause of the music, the video, the phone's music
                     if (mu)
                         s_muteOn = GetTickCount();
                     else if (s_muteWas == 1 && GetTickCount() - s_muteOn < 1500 &&
@@ -1422,6 +1485,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         OnRasEvent((DWORD)wp, (DWORD)lp);
         return 0;
 #endif
+    case WM_APP_CANREC:   // the COM3 recording is over (vh_canrec.inc)
+        CanRecDone((int)wp, (DWORD)lp);
+        if (IsWindowVisible(hwnd) && s_screen == S_DIAG)
+            Redraw();
+        return 0;
     case WM_APP_MODEM:   // the modem's dial is done (vh_gps.inc ModemDial)
         if (IsWindowVisible(hwnd) && s_screen == S_DIAG)
             Redraw();
@@ -1452,6 +1520,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONDOWN:
         s_lastTouch = GetTickCount();   // (also the finger's press: vtouch)
+        SaverWake();   // (the saver "black": lit at the press, its tap closes it)
         s_downX = (short)LOWORD(lp);
         s_downY = (short)HIWORD(lp);
         s_pressed = HitTest((short)LOWORD(lp), (short)HIWORD(lp));
@@ -1624,8 +1693,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         memcpy(cmd, c->lpData, n * sizeof(wchar_t));
         cmd[n] = 0;
         wchar_t path[MAX_PATH];
-        if (!wcsncmp(cmd, L"open\t", 5))   // a file from another program (VestaFiles): no hello - it only shows it;
-            return VhapField(cmd, L"path", path, MAX_PATH) && OpenOutside(path);   // FALSE: not opened
+        // a file from another program (VestaFiles: "open\tpath=..."): no hello - it only shows it; FALSE: not opened.
+        // An add-on's "open\tscreen=..." has no path: it goes on to PlugReceive (VestaTrip 0.8 «Все датчики», 03.12)
+        if (!wcsncmp(cmd, L"open\t", 5) && VhapField(cmd, L"path", path, MAX_PATH))
+            return OpenOutside(path);
         PlugReceive((HWND)wp, cmd);
         return TRUE;
     }
@@ -1660,6 +1731,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (s_voice || s_plugVoice)
                 NaviVoice(false);
             NaviMixSet(false, NULL);
+            CanRecQuit();
             RvcHide();
             EXIT_STEP(L"видео", VideoStop());
             EXIT_STEP(L"сеть", NetStop());
@@ -1728,6 +1800,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int)
         return 0;
     }
     VLog(L"=== VestaHome %s запущен", VhVersion());
+    StubCntReset();   // started by hand after the stub gave up: VestaHome again from the next boot
     StockBack();   // started by hand while the stock shell is on: back to VestaHome through a restart (asked first)
     {   // the screen's real colour depth (VestaHome draws into 32-bit buffers, GDI converts when it is less)
         HDC sdc = GetDC(NULL);

@@ -7,7 +7,7 @@ if "%VS8%"=="" set VS8=C:\Program Files (x86)\Microsoft Visual Studio 8
 set VC=%VS8%\VC
 set SDK=%VS8%\SmartDevices\SDK\PocketPC2003
 set PATH=%VS8%\Common7\IDE;%VC%\bin;%PATH%
-set SRC=home.cpp musdir.cpp netcat.cpp netcache.cpp country.cpp video.cpp wifi.cpp wifiie.cpp ramlog.cpp inikey.cpp obd.cpp obdmon.cpp btrf.cpp dialloc.cpp drawwhy.cpp btowner.cpp trackend.cpp vidseek.cpp areasig.cpp service.cpp numpad.cpp pbcache.cpp netmirror.cpp presetpos.cpp zonepart.cpp cover.cpp radiodb.cpp ..\..\VHCheck\native\pecheck.cpp ..\..\VHCheck\native\pefile.cpp wglayout.cpp callwin.cpp webcover.cpp camwin.cpp
+set SRC=home.cpp camnav.cpp musdir.cpp netcat.cpp netcache.cpp country.cpp video.cpp wifi.cpp wifiie.cpp ramlog.cpp inikey.cpp obd.cpp obdmon.cpp btrf.cpp dialloc.cpp drawwhy.cpp btowner.cpp plugpage.cpp plugscr.cpp saverdark.cpp wxdue.cpp trackend.cpp vidseek.cpp areasig.cpp pbcache.cpp netmirror.cpp presetpos.cpp playorder.cpp zonepart.cpp cover.cpp radiodb.cpp ..\..\VHCheck\native\pecheck.cpp ..\..\VHCheck\native\pefile.cpp wglayout.cpp callwin.cpp webcover.cpp camwin.cpp
 set OUT=..\VestaHome
 set BRINC=/I"..\..\third_party\bearssl-0.6\inc" /I"..\..\third_party\compat" /I"..\..\third_party\tjpgd"
 rem TJpgDec (photos): C, compiled on its own (/TC)
@@ -18,7 +18,7 @@ set CORE=%~dp0..\..\..\VestaCore
 if not exist "%CORE%\vgps.cpp" set CORE=%~dp0..\..\core
 if not exist "%CORE%\vgps.cpp" goto nocore
 echo === VestaCore: %CORE%
-set SRC=%SRC% "%CORE%\vgps.cpp" "%CORE%\vlogdir.cpp" "%CORE%\vtask.cpp" "%CORE%\vnight.cpp" "%CORE%\vkeys.cpp" "%CORE%\vfavs.cpp" "%CORE%\vhttp.cpp" "%CORE%\vhap.cpp" "%CORE%\vnav.cpp" "%CORE%\vfont.cpp" "%CORE%\vjson.cpp" "%CORE%\vlicense.cpp" "%CORE%\vsecret.cpp" "%CORE%\vrvc.cpp" "%CORE%\vtouch.cpp" "%CORE%\vupdate.cpp" "%CORE%\veq.cpp" "%CORE%\vpic.cpp" "%CORE%\vtheme.cpp" "%CORE%\vkbd.cpp"
+set SRC=%SRC% "%CORE%\vgps.cpp" "%CORE%\vservice.cpp" "%CORE%\vnumpad.cpp" "%CORE%\vlogdir.cpp" "%CORE%\vlogfile.cpp" "%CORE%\vtask.cpp" "%CORE%\vnight.cpp" "%CORE%\vkeys.cpp" "%CORE%\vfavs.cpp" "%CORE%\vhttp.cpp" "%CORE%\vhap.cpp" "%CORE%\vnav.cpp" "%CORE%\vfont.cpp" "%CORE%\vjson.cpp" "%CORE%\vlicense.cpp" "%CORE%\vsecret.cpp" "%CORE%\vrvc.cpp" "%CORE%\vtouch.cpp" "%CORE%\vupdate.cpp" "%CORE%\veq.cpp" "%CORE%\vpic.cpp" "%CORE%\vtheme.cpp" "%CORE%\vkbd.cpp" "%CORE%\vcan3.cpp" "%CORE%\vcan3shm.cpp" "%CORE%\vappwait.cpp"
 set BRINC=%BRINC% /I"%CORE%" /I"."
 rem the modem's operators' presets (Settings -> Network): VestaModem's mdm.cpp (its tests: VestaModem\native)
 set SRC=%SRC% "%~dp0..\..\VestaModem\native\mdm.cpp"
@@ -32,6 +32,13 @@ if exist obj\bearssl_arm.lib if exist obj\bearssl_pc.lib goto bearssl_ok
 call build_bearssl.bat
 if errorlevel 1 goto fail
 :bearssl_ok
+
+rem the started program's window (VestaCore vappwait): its test first
+call "%CORE%\test_vappwait.bat"
+if errorlevel 1 goto fail
+rem an add-on screen's pages and full-text window (plugscr.h)
+call "%~dp0test_plugscr.bat"
+if errorlevel 1 goto fail
 
 rem the build of the day (the version 1.2.261128, then 1.2.261128.2 when the code changed the same day):
 rem obj\vh_buildno.h for vh_draw.inc; the state in obj\buildno.txt

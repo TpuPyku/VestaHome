@@ -10,6 +10,7 @@
 #include "g_proxy.h"
 #include "mcushm.h"
 #include "mcucmd.h"
+#include "vlogfile.h"   // VestaCore: a log per boot
 
 // The shared ring of MCU messages (mcushm.h), mapped in every process that loads us.
 McuShm* g_shm = 0;
@@ -133,15 +134,17 @@ int g_logging = 0;
 
 static HMODULE s_real = 0;
 
-// Append one line to \SDMemory\VestaLogs\SPIPower.log (logs only on the SD card:
-// no card, no log). Always writes (even without the flag) so a fatal attach
+// Append one line to \SDMemory\VestaLogs\SPIPower_<boot>[_<date>].log, a file per boot (VestaCore vlogfile; logs
+// only on the SD card: no card, no log). Always writes (even without the flag) so a fatal attach
 // failure is visible; normal "PROXY OK" heartbeat is emitted only when
 // g_logging is on (the on-device watchdog reads it then).
 static void logLine(const wchar_t* s)
 {
     CreateDirectoryW(L"\\SDMemory\\VestaLogs", NULL);
-    HANDLE f = CreateFileW(L"\\SDMemory\\VestaLogs\\SPIPower.log", GENERIC_WRITE, FILE_SHARE_READ,
-                           NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    wchar_t path[MAX_PATH];
+    if (!VLogPath(L"\\SDMemory\\VestaLogs", L"SPIPower", path))
+        return;
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return;
     SetFilePointer(f, 0, NULL, FILE_END);

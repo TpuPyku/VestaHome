@@ -501,13 +501,16 @@ static void DoActionOn(const Btn& b)
             Go(S_SAVER_PICK, true);
             break;
         }
-        s_cfg.saverBg = 0;
+        s_cfg.saverBg = b.arg == 2 ? 2 : 0;   // (2: black, the backlight off)
         ApplyAccent();
         SaverFree();
         SaveCfg();
         break;
+    case A_SKIN:     // Settings -> Screen -> Theme: the theme, from the next start
+        ThemeStepTo(b.arg);
+        break;
     case A_ACCENT:   // Settings -> General -> Theme: the accent colour
-        s_cfg.accent = b.arg >= 0 && b.arg < VTHEME_ACCENTS ? b.arg : 0;
+        s_cfg.accent = AccentArg(b.arg, VTHEME_ACCENTS);
         ApplyAccent();
         SaveCfg();
         break;
@@ -566,7 +569,7 @@ static void DoActionOn(const Btn& b)
         break;
     }
     case A_PLUGEV:   PlugEvent(b.arg); break;
-    case A_PLUGNAV:  PlugNavTap(b.arg); break;
+    case A_PLUGTILE: PlugTileTap(b.arg); break;
     case A_CAMOVERSTEP: {   // the speeding threshold: 0..99 km/h over the camera's limit
         int n = s_cfg.camOverBy + b.arg;
         s_cfg.camOverBy = n < 0 ? 0 : n > 99 ? 99 : n;
@@ -577,7 +580,7 @@ static void DoActionOn(const Btn& b)
     }
     case A_PLUGON:   PlugSwitch(b.arg); break;
     case A_ADDONKEY: AddonKey(b.arg); break;
-    case A_PLUGPAGE: s_plugPage += b.arg; if (s_plugPage < 0) s_plugPage = 0; break;
+    case A_PLUGPAGE: PlugPageArrow(b.arg); break;
     case A_PLUGOPEN:
         if (b.arg >= 0 && b.arg < s_plugN && s_plug[b.arg].ns)
             PlugOpen(s_plug[b.arg], 0);
@@ -634,6 +637,8 @@ static void DoActionOn(const Btn& b)
             ControlsToCfg();
         if (b.arg == T_LOGS)
             LogsSet(s_on[T_LOGS]);
+        if (b.arg == T_CANPANEL)
+            CanPanelAutoSet(s_on[T_CANPANEL]);
         if (b.arg == T_BT)
             BtPowerSet(s_on[T_BT]);
         if (b.arg == T_COEX) {   // the Wi-Fi driver's coexistence with BT (Diagnostics, the probe of 2026-11-28)
@@ -684,6 +689,10 @@ static void DoActionOn(const Btn& b)
             ControlsToCfg();
         if (b.arg / 16 == G_CAMSND && b.arg % 16 > 0)
             Beep2();   // a sample: how it sounds over the radio
+        if (b.arg / 16 == G_NETMODE)   // (Settings -> Network: one internet over the air)
+            NetModeSet(b.arg % 16 ? NM_PAN : NM_WIFI, L"выбран в настройках");
+        if (b.arg / 16 == G_BTOWNER)   // (Settings -> Bluetooth: the phone or the OBD adapter)
+            BtOwnerChoose(b.arg % 16 ? BTO_OBD : BTO_PHONE);
         break;
     case A_KEYS:     OpenCfgKeys(b.arg); break;
     case A_HOMEGPS:  HomeFromGps(); break;
@@ -761,13 +770,16 @@ static void DoActionOn(const Btn& b)
     case A_MINUTE:   ClockStep(false, b.arg); break;
     case A_CANLOG:   CanLogToggle(); break;
     case A_CANMARK:  MarkLogs(); break;
+    case A_CANREC:   CanRecToggle(); Redraw(); break;
+    case A_CANRECMARK: CanRecMark(b.arg); Redraw(); break;
+    case A_CANRECCLOSE: CanRecFailClose(); Redraw(); break;
     case A_MCULOG:   McuLogToggle(); break;
     case A_PLAY:     PlayerToggle(); break;
     case A_PREVTRK:  PlayerPrev(); break;
     case A_NEXTTRK:  PlayerStep(1, false); break;
     case A_SEEK:     PlayerSeek(b.arg); break;
-    case A_SHUFFLE:  s_cfg.shuffle = !s_cfg.shuffle; SaveCfg(); break;
-    case A_REPEAT:   s_cfg.repeat = !s_cfg.repeat; SaveCfg(); break;
+    case A_SHUFFLE:  s_cfg.shuffle = !s_cfg.shuffle; PlayerReorder(); SaveCfg(); break;
+    case A_REPEAT:   s_cfg.repeat = RepeatNext(s_cfg.repeat); SaveCfg(); break;
     case A_AVTEST:   Beep2(); break;
     case A_AVDEV:    AvDevNext(); break;
     case A_PRESET:   RadioOn(); RadioPreset(b.arg); break;
@@ -849,7 +861,24 @@ static void DoActionOn(const Btn& b)
         }
         break;
     }
+    case A_BTDISC:
+        BtPhoneOff();
+        break;
+    case A_BTPAIRCONN: {   // the paired list: this phone - let go if it is the one connected, else connected
+        BtState bt;
+        if (!BtGet(&bt, NULL) || b.arg < 0 || b.arg >= bt.paired || b.arg >= BT_PAIRED)
+            break;
+        if (!strcmp(bt.pairedAddr[b.arg], bt.devAddr) && bt.hf >= 1)
+            BtPhoneOff();
+        else
+            BtPhoneTo(bt.pairedAddr[b.arg]);
+        break;
+    }
     case A_BTCONNECT:
+        if (s_btOnAgain) {   // (let go by its button a moment ago: the stack's connects back first)
+            BtCmdText(BT_CMD_PHONE, L"1");
+            s_btOnAgain = 0;
+        }
         BtOwnerSet(BTO_PHONE);
         wcscpy(s_status, L"подключаю телефон…");
         if (s_btoLetGo) {   // we let it go for the adapter: BtOwnerTick connects it once the adapter's link is closed
@@ -976,13 +1005,17 @@ static void DoActionOn(const Btn& b)
     case A_BTVISIBLE:
         BtVisible(!s_visUntil);
         break;
-    case A_PAIRANSWER:   // a phone's request: accept (1) / refuse (0)
+    case A_PAIRANSWER: {   // a phone's or the adapter's request: accept (1) / refuse (0)
         BtCmdText(BT_CMD_PAIRCONFIRM, b.arg ? L"1" : L"0");
         VLog(L"bt: запрос сопряжения %S - %s", s_pairAsk.addr, b.arg ? L"принят" : L"отклонён");
-        if (b.arg)
-            BtOwnerSet(BTO_PHONE);   // a phone paired: Bluetooth for it (HU 2026-11-04: else let go every 10 s)
+        char obd[18];
+        WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, obd, sizeof(obd), NULL, NULL);
+        obd[17] = 0;
+        if (b.arg)   // a phone paired: Bluetooth for it (HU 2026-11-04: else let go every 10 s); the adapter's keeps it
+            BtOwnerSet(BtOwnerForPair(s_pairAsk.addr, obd));
         Back();
         break;
+    }
     case A_PNPAIR: {
         s_pnPairTick = GetTickCount();
         wchar_t t[40];
@@ -1002,9 +1035,6 @@ static void DoActionOn(const Btn& b)
         BtCmdText(BT_CMD_CONNECT, t);
         break;
     }
-    case A_VOICEDIAL:   // the phone's assistant through Bluetooth (the answer in BTProxy.log)
-        VhDo(VHA_ASSISTANT, L"диагностика");
-        break;
     case A_RVCVIEW:   // the camera's picture now, whatever the gear (powered only in reverse? - to be seen)
         RvcByHand(s_cfg.rvcInvert, s_cfg.rvcLines);
         break;
@@ -1022,17 +1052,12 @@ static void DoActionOn(const Btn& b)
         Redraw();
         break;
     }
-    case A_OBDPAIR: {
-        wchar_t t[40];
-        _snwprintf(t, 40, L"%s %S", s_obdAddr, kObdPins[s_obdPin]);
-        t[39] = 0;
-        VLog(L"obd: сопряжение %s", t);
+    case A_OBDPAIR:
         s_obdPairTick = GetTickCount();   // (first: no connect from the tick meanwhile)
         BtOwnerSet(BTO_OBD);
         BtOwnerTick();
-        BtCmdText(BT_CMD_PAIR, t);
+        ObdPairNow();
         break;
-    }
     case A_OBDCONN: {
         ObdInfo o;
         ObdGet(&o);
@@ -1092,9 +1117,8 @@ static void DoActionOn(const Btn& b)
     }
     case A_WXNOW:    WeatherRefresh(); break;
     case A_CAMFILE:  OpenFiles(F_CAMS); break;
-    case A_KIND:     ToggleKind(b.arg); break;
-    case A_KINDS:    KindsPreset(b.arg); break;
-    case A_REGION:   ToggleRegion(b.arg); break;
+    case A_CAMKIND:  ToggleCamKind(b.arg); break;
+    case A_CAMCTRY:  ToggleCountry(b.arg); break;
     case A_CAMDL:    CamDownload(); break;
     case A_KEY:
     case A_DEL: {    // typing into the dialled number or the Wi-Fi password
@@ -1183,7 +1207,7 @@ static void ResumeMedia()   // the file of the screen the start went back to (be
             if (!_wcsicmp(s_vp[i], s_cfg.videoFile)) {
                 s_vpCur = i;
                 s_vidParked = true;
-                s_vidParkPos = 0;
+                s_vidParkPos = s_cfg.videoPos;   // (on from its place: video.pos)
                 s_vidState = VID_PAUSED;
                 VLog(L"запуск: видео «%s»", s_cfg.videoFile);
             }
@@ -1226,6 +1250,57 @@ static void Backlight(bool on)   // the stock shell's SV_BacklightOn / Off(0) (d
 #endif
 }
 
+// The saver "black" (saverdark.h): the backlight off a moment after it came; on again when it goes, at a touch or a key,
+// for the rear camera or a call. Asked often (the camera's timer).
+static bool  s_saverDark;
+static DWORD s_saverSince;   // the saver shown since (0: not shown)
+
+static bool SaverBlack()
+{
+    return s_cfg.saverBg == 2;
+}
+
+static void SaverDarkTick()
+{
+    DWORD now = GetTickCount();
+    bool shown = s_screen == S_SAVER;
+    if (!shown)
+        s_saverSince = 0;
+    else if (!s_saverSince)
+        s_saverSince = now | 1;
+    BtState bt;
+    bool call = BtGet(&bt, NULL) && bt.call[0] != BT_CALL_NONE;
+    bool want = SaverDarkWanted(shown, SaverBlack(), RvcShown(), call, shown ? now - s_saverSince : 0);
+    if (want == s_saverDark)
+        return;
+    s_saverDark = want;
+    Backlight(!want);
+    VLog(L"заставка: подсветка %s", want ? L"выключена" : L"включена");
+}
+
+static void SaverWake()   // a touch or a key while dark: the light at once (the saver closes by its own tap / key)
+{
+    if (!s_saverDark)
+        return;
+    s_saverDark = false;
+    Backlight(true);
+    VLog(L"заставка: подсветка включена (касание)");
+}
+
+// The shell's start: the navigation's voice off and its source not in (SendRadioNaviVoiceGuidance 0,
+// SendRadioIsNaviSourceCouldIn 0) - once a start (2026-12-01: sent only when the tuner was silent; the likely
+// hissing boot had it not - the research's second guess, the mix channel not under the volume left open)
+static void NaviVoiceOffOnce()
+{
+    static bool s_done;
+    if (s_done)
+        return;
+    s_done = true;
+    McuSend3("SPApi_SendRadioNaviVoiceGuidance", 0, 0, 0);
+    McuSend3("SPApi_SendRadioIsNaviSourceCouldIn", 0, 0, 0);
+    VLog(L"звук: голос навигации выключен (как оболочка при запуске)");
+}
+
 // Play / pause of the source playing (an add-on's "media cmd=toggle"): our player, the internet radio, the phone.
 static void MediaToggle()
 {
@@ -1255,12 +1330,51 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
         RadioPresetStep(dir);
 }
 
+// MUTE (the panel's or the wheel's, the MCU's own - 0x3109) as a pause (mutepause.h): muted - the music, the video or
+// the phone's music paused; the mute taken off - what it paused on again. The radios: the sound off only.
+static void MuteMedia(bool muted)
+{
+    static int s_paused = MPK_NONE;   // what MUTE paused
+    BtState bt;
+    int vol, mu, src;
+    bool phone = BtGet(&bt, NULL) && VolGet(&vol, &mu, &src) && src == 9 && BtPlayingNow(bt);
+    int playing = PlayerPlaying() ? MPK_MUSIC : s_vidState == VID_PLAYING ? MPK_VIDEO : phone ? MPK_BT : MPK_NONE;
+    int act = MutePauseStep(muted, playing, s_paused);
+    if (act == MPA_PAUSE) {
+        if (playing == MPK_MUSIC)
+            PlayerToggle(false);
+        else if (playing == MPK_VIDEO)
+            VidToggle();
+        else
+            BtCmd(BT_CMD_PAUSE);
+        s_paused = playing;
+        VLog(L"MUTE: пауза (%d)", playing);
+    } else if (act == MPA_RESUME) {
+        if (s_paused == MPK_MUSIC)
+            PlayerToggle(false);
+        else if (s_paused == MPK_VIDEO)
+            VidToggle();
+        else
+            BtCmd(BT_CMD_PLAY);
+        VLog(L"MUTE: снова играть (%d)", s_paused);
+        s_paused = MPK_NONE;
+    } else if (!muted) {
+        s_paused = MPK_NONE;   // (played again by hand meanwhile)
+    }
+}
+
 static void HwKey(int key, int st, int kind)
 {
     if (!McuHostOn())
         return;
     VLog(L"кнопка 0x%02X %s %s", key, st ? L"отпущена" : L"нажата", kind == 2 ? L"долго" : kind == 3 ? L"повтор" : L"");
     s_lastTouch = GetTickCount();   // (a key is use too: the saver counts from it)
+    if (s_saverDark && st == 0) {   // the saver "black": a key lights it and closes it, nothing more
+        SaverWake();
+        if (s_screen == S_SAVER)
+            Back();
+        return;
+    }
     BtState call;
     bool calling = BtGet(&call, NULL) && CallKeysOurs(call.call[0]);   // (a call: the buttons ours, HU 17.11)
     if (!calling && PlugKey(key, st, kind))   // the add-on in front took it (OSMapsCE: the zoom on a long up / down)

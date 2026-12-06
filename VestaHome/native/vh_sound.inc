@@ -552,8 +552,11 @@ static void ControlsToCfg()
         s_cfg.nmeaPort = s_on[T_NMEA_PORT];
         NmeaPortStart(s_cfg.nmeaPort, false);
     }
-    if (s_cfg.wifiOn != s_on[T_WIFI]) {
+    if (s_cfg.wifiOn != s_on[T_WIFI] && s_on[T_WIFI] && (s_cfg.netMode == NM_PAN || s_netWifiBack)) {
+        NetModeSet(NM_WIFI, L"включён Wi-Fi");   // (one internet over the air: the BT modem off, then the radio on)
+    } else if (s_cfg.wifiOn != s_on[T_WIFI]) {
         s_cfg.wifiOn = s_on[T_WIFI];
+        s_netWifiBack = false;   // (switched by hand: the mode's own "on" no more)
         WifiEnable(s_cfg.wifiOn);
     }
     if (s_cfg.wifiApAuto != s_on[T_WIFI_AP_AUTO]) {

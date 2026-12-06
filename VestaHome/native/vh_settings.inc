@@ -63,8 +63,8 @@ struct Cfg {
     int     beepDev;          // the beep's waveOut device, -1 = WAVE_MAPPER (2026-10-17: which one the MCU mixes?)
     int     camDist;                   // m, 0 = by speed
     wchar_t camFile[MAX_PATH];         // the camera file (iGO / Navitel), relative = from the exe's folder
-    wchar_t camRegions[200];           // speedcamonline.ru regions to download: "63,73", "-1" = all of Russia
-    wchar_t camKinds[100];             // its camera kinds (the site's filter numbers)
+    int     camCountries;              // the countries whose camera base is downloaded (camnav.h: 1 << CN_RU...)
+    int     camKinds;                  // the camera kinds kept from it (camnav.h CAMK_: static, red-light, ambushes)
     bool    camWeekly;                 // download them again once a week
     int     camUpdated;                // yyyymmdd of the last download, 0 = never
     int     yaDay, yaCount;            // Yandex weather requests made on that day (yyyymmdd): its limit, see YaTake
@@ -75,7 +75,10 @@ struct Cfg {
     int     balance, fader;            // -8..8, 0 = centre (CAudioFieldDlg)
     wchar_t musicDir[MAX_PATH];        // the player's folder and track, to come back to
     wchar_t musicFile[MAX_PATH];
-    bool    shuffle, repeat;
+    int     musicPos;                  // the place in that track, s (musicpos.h)
+    int     videoPos;                  // the place in videoFile, s (the same)
+    bool    shuffle;
+    int     repeat;                    // RPT_* (playorder.h): off, the folder, the track, everything
     bool    musicTree;                 // the playlist takes the subfolders too ("ИГРАТЬ ВСЁ")
     wchar_t videoDir[MAX_PATH];        // the video player's folder and file
     wchar_t videoFile[MAX_PATH];
@@ -97,8 +100,10 @@ struct Cfg {
     bool    naviMix;                   // Navitel's voice over the radio (navimix.h): off by default
     int     keyVol;                    // the navigation's / the keys' volume (SendRadioKeyVolData), -1 not set yet
     int     themeMode, lightMode;      // our colours and maps / the unit's backlight: 0 by the sun, 1 day, 2 night
-    int     accent;                    // the accent: kVAccents' index (0 Марс = the skin's own)
-    int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture
+    int     accent;                    // the accent: kVAccents' index, VTHEME_ACCENTS - the theme's own
+    wchar_t theme[kThemeName];         // the theme: a folder in VHContent\Skin, "" the standard (shown from the start)
+    int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture,
+                                       // 2 black with the backlight off (saverdark.h, the user 2026-12-01)
     wchar_t saverFile[MAX_PATH];       // that picture (inside our folder relative; the example: the headlights)
     int     homeOrder[kWgMax];         // the main screen's widgets (WG_*, then the user's) in their order
     wchar_t homeRaw[400];              // home.widgets as read: keeps the user widgets not found now (no card)
@@ -128,6 +133,7 @@ struct Cfg {
     int     netOp;                     // the modem's operator: 0 by the SIM (the driver's APN), 1.. MdmOps, then own
     wchar_t netApn[64], netUser[32], netPass[32];   // its APN, login, password (own, or the preset's)
     bool    netAuto;                   // dial when the modem is in, again after the link drops
+    int     netMode;                   // the internet over the air (netmode.h): NM_WIFI / NM_PAN; -1 not in the ini
     bool    phoneUsb;                  // the phone by cable: VestaTether.dll registered at the start (Android Auto, modem)
     bool    phoneAny;                  // ... "Режим совместимости": any USB device too (makers not in its list)
 };
@@ -141,6 +147,7 @@ static const wchar_t* kCamDefault = L"speedcam\\speedcam.txt";
 static void CfgDefaults()
 {
     memset(&s_cfg, 0, sizeof(s_cfg));
+    s_cfg.accent = VTHEME_ACCENTS;   // the theme's own (the standard's: the orange)
     s_cfg.weatherProv = W_OMETEO;
     s_cfg.weatherGps = true;
     wcscpy(s_cfg.gpsPort, L"COM4:");   // the car's GPS (vh_gps.inc GpsPortNow: COM4 without the stock shell, COM5 with it)
@@ -155,6 +162,7 @@ static void CfgDefaults()
     s_cfg.wifiCoex = true;
     s_cfg.btPower = true;
     s_cfg.netAuto = true;   // (the user 2026-10-30: the modem in - online)
+    s_cfg.netMode = -1;     // (not in the ini: by the Wi-Fi's switch - LoadCfg)
     s_cfg.phoneUsb = true;  // (the user 2026-11-15, sheet 38: Android Auto and the modem by cable work - built in)
     s_cfg.nmeaCom = 6;
     s_cfg.saverMin = 5;
@@ -174,7 +182,8 @@ static void CfgDefaults()
     wcscpy(s_cfg.saverFile, L"Skin\\saver2.png");   // the example: the headlights
     s_cfg.camDist = 0;
     wcscpy(s_cfg.camFile, kCamDefault);
-    wcscpy(s_cfg.camKinds, L"0,14,11,110,2,3");   // the speed cameras
+    s_cfg.camCountries = 1 << CN_RU;
+    s_cfg.camKinds = CAMK_SPEED | CAMK_LIGHT;   // (the mobile ambushes: a few hundred, often gone)
     s_cfg.camWeekly = true;
 }
 
@@ -188,8 +197,9 @@ static bool CfgBool(const wchar_t* v) { return v[0] == L'1' || !_wcsicmp(v, L"tr
 static void SaveCfg();
 
 // The accent colours (Settings -> General -> Theme, the user 2026-10-23): Lada Vesta's paints - the one table of every
-// program, VestaCore vtheme kVAccents; 0 Марс is the skin's own accent, the design's orange.
-static COLORREF s_skinAccent = RGB(0xff, 0x6b, 0x1a);   // the skin's (or the built-in) accent, kept for Марс
+// program, VestaCore vtheme kVAccents; 0 Марс is the design's orange; the theme's own colour a tile after them
+// (accentsel.h, the user 2026-12-05).
+static COLORREF s_skinAccent = RGB(0xff, 0x6b, 0x1a);   // the skin's (the theme's, or the built-in) accent
 
 // A file of the settings as a full path: kept relative when inside our folder (the saver's picture, the cameras' file)
 static void OwnPath(const wchar_t* file, wchar_t* out)
@@ -224,8 +234,7 @@ static void ApplyAccent()
     if (s_userFacet && !facet)
         facet = kFacet | 0x01000000;
     // user_skin.ini's accent wins over the one chosen in "Тема" (the user 2026-11-19)
-    COLORREF a = !s_userAccent && s_cfg.accent > 0 && s_cfg.accent < VTHEME_ACCENTS ? kVAccents[s_cfg.accent].c
-                                                                                    : s_skinAccent;
+    COLORREF a = s_userAccent ? s_skinAccent : AccentColorOf(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent);
     kOrange = a;
     kFacet = s_userFacet ? facet & 0xFFFFFF : Scale(a, 76);
     kTriOr[0] = Scale(a, 56);
@@ -236,9 +245,43 @@ static void ApplyAccent()
     SaverFilePath(s_saverFile);
     s_saverFailed[0] = s_saverFailed[1] = false;   // (a new choice: tried again)
 }
+// The accent's name; the theme's own: "как в теме".
 static const wchar_t* AccentName()
 {
-    return kVAccents[s_cfg.accent].name;
+    return s_cfg.accent >= 0 && s_cfg.accent < VTHEME_ACCENTS ? kVAccents[s_cfg.accent].name : L"как в теме";
+}
+
+static ThemeList s_themes;   // the themes there are (ThemesFind: as the page "Тема" opens)
+static void ThemesFind(ThemeList* l);   // (vh_skin.inc)
+
+// The theme's name for the screen: "" - the standard.
+static const wchar_t* ThemeTitle(const wchar_t* theme)
+{
+    return theme[0] ? theme : L"Стандартная";
+}
+
+// The theme of the page "Тема": its arrows step through the folders of VHContent\Skin (the user 2026-12-05), the
+// choice saved; it shows from the next start (the skin is read once).
+static void ThemeRow(HDC dc)
+{
+    static DWORD s_seen;
+    if (s_seen != s_screenTick) {   // opened: the folders looked at again (a card may have come)
+        s_seen = s_screenTick;
+        ThemesFind(&s_themes);
+    }
+    T(dc, 266, 95, L"Тема", 19, kText, 700);
+    Button(dc, 376, 68, 56, 40, NULL, B_N, IC_BACK, 15, 24, A_SKIN, -1);
+    Button(dc, 440, 68, 264, 40, ThemeTitle(s_cfg.theme), B_N, IC_NONE, 15, 0, A_SKIN, 1);
+    Button(dc, 712, 68, 56, 40, NULL, B_N, IC_NEXT, 15, 24, A_SKIN, 1);
+    if (_wcsicmp(s_cfg.theme, s_themeLoaded))
+        T(dc, 376, 128, L"Новая тема — после перезапуска: выключите и включите ГУ", 13, kMuted, 400, AL_START, 392);
+}
+
+static void ThemeStepTo(int dir)   // A_SKIN: the next theme (1) or the one before (-1)
+{
+    int i = ThemeStep(ThemeListFind(&s_themes, s_cfg.theme), s_themes.n, dir);
+    wcscpy(s_cfg.theme, s_themes.name[i]);
+    SaveCfg();
 }
 
 // General -> Theme: the accent colour among Lada Vesta's paints, 2 x 4 tiles (a circle of the colour, the name, the
@@ -256,25 +299,36 @@ static void ScrSetTheme(HDC dc)
         PhotoOpenDir(s_phPrevDir);
     }
     Settings(dc, S_SET_THEME);
-    T(dc, 264, 96, L"Цвет акцента", 19, kText, 700);
+    ThemeRow(dc);
+    T(dc, 264, 160, L"Цвет акцента", 19, kText, 700);
     if (s_userAccent)   // (its own colour wins: the choice below does not apply)
-        T(dc, 768, 96, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
-    for (int i = 0; i < VTHEME_ACCENTS; i++) {   // 4 + 3 tiles: a circle of the colour, its name
-        int x = 256 + (i % 4) * 130, y = 112 + (i / 4) * 112;
-        bool on = i == s_cfg.accent, d = Zone(x, y, 122, 104, A_ACCENT, i);
-        RSel(dc, x, y, 122, 104, 16, on, d);
-        Disc(dc, x + 61, y + 40, 24, kVAccents[i].c);
+        T(dc, 768, 160, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
+    // 4 + 3 tiles (a circle of the colour, its name), the theme's own colour the 8th when it is not Марс
+    int tiles = AccentTiles(kVAccents, VTHEME_ACCENTS, s_skinAccent);
+    int shown = AccentShown(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent);
+    for (int i = 0; i < tiles; i++) {
+        int x = 256 + (i % 4) * 130, y = 172 + (i / 4) * 90;
+        bool on = i == shown, d = Zone(x, y, 122, 84, A_ACCENT, i);
+        bool own = i == VTHEME_ACCENTS;
+        RSel(dc, x, y, 122, 84, 16, on, d);
+        Disc(dc, x + 61, y + 32, 20, AccentColorOf(i, kVAccents, VTHEME_ACCENTS, s_skinAccent));
         if (on)
-            Disc(dc, x + 61, y + 40, 29, CLR_INVALID, kText);
-        T(dc, x + 61, y + 90, kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700, AL_MID, 116);
+            Disc(dc, x + 61, y + 32, 25, CLR_INVALID, kText);
+        T(dc, x + 61, y + 74, own ? L"Как в теме" : kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700,
+          AL_MID, 116);
     }
     const wchar_t* fn = wcsrchr(s_cfg.saverFile, L'\\');
-    SetRow(dc, 344, L"Фон заставки", NULL, true, A_NONE, 0, 56);
-    if (s_cfg.saverBg)   // the picture's name, cut before the buttons
-        T(dc, 264, 386, fn ? fn + 1 : s_cfg.saverFile, 13, kMuted, 400, AL_START, 190);
-    // the mosaic, or a picture of one's own (a tap: the files, the example - the headlights - in Skin)
-    Button(dc, 468, 352, 116, 40, L"Мозаика", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 0);
-    Button(dc, 592, 352, 176, 40, L"Своя картинка", s_cfg.saverBg == 1 ? B_SEL : B_N, IC_PHOTO, 15, 20, A_SAVERBG, 1);
+    // the label up, the picture's name (or the black's note) under it, both cut before the buttons (a tester
+    // 2026-12-01: the name was drawn over the label - the row's label sits in its middle when it has no second line)
+    const wchar_t* sub = s_cfg.saverBg == 1 ? (fn ? fn + 1 : s_cfg.saverFile) : s_cfg.saverBg == 2 ? L"подсветка гаснет" : NULL;
+    T(dc, 266, sub ? 370 : 379, L"Фон заставки", 16, kText, 400, AL_START, 104);
+    if (sub)
+        T(dc, 266, 389, sub, 13, kMuted, 400, AL_START, 104);
+    // the mosaic, a picture of one's own (a tap: the files, the example - the headlights - in Skin), or black with
+    // the backlight off (the user 2026-12-01)
+    Button(dc, 376, 352, 110, 40, L"Мозаика", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 0);
+    Button(dc, 494, 352, 162, 40, L"Своя картинка", s_cfg.saverBg == 1 ? B_SEL : B_N, IC_PHOTO, 15, 20, A_SAVERBG, 1);
+    Button(dc, 664, 352, 104, 40, L"Чёрный", s_cfg.saverBg == 2 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 2);
 }
 
 static void RadioCacheLoad(const wchar_t* k, const wchar_t* v);   // the tuner's last state, the stations' names
@@ -373,6 +427,15 @@ static void HomeWidgetsText(wchar_t* out, int cap)
     s_cfg.homeRaw[399] = 0;
 }
 
+// One internet over the air (the user 2026-12-03): an ini of before - the Wi-Fi's switch tells which; the OBD adapter's
+// Bluetooth leaves the Wi-Fi; the BT modem's mode keeps the Wi-Fi's radio off
+static void CfgNetMode()
+{
+    s_cfg.netMode = NetModeForOwner(s_cfg.btOwner, s_cfg.netMode < 0 ? (s_cfg.wifiOn ? NM_WIFI : NM_PAN) : s_cfg.netMode);
+    if (s_cfg.netMode == NM_PAN)
+        s_cfg.wifiOn = false;
+}
+
 static void LoadCfg()
 {
     CfgDefaults();
@@ -381,8 +444,10 @@ static void LoadCfg()
     CfgPath(path);
     DWORD size;
     char* buf = ReadAll(path, &size);
-    if (!buf)
+    if (!buf) {
+        CfgNetMode();
         return;
+    }
     char* p = Utf8Text(buf);
     wchar_t line[400];
     while (NextUtf8Line(&p, line, 400)) {
@@ -459,12 +524,10 @@ static void LoadCfg()
             s_cfg.beepDev = _wtoi(v) < 0 ? 1 : _wtoi(v);   // AUTO was not heard over the radio
         } else if (!wcscmp(k, L"cam.distance")) {
             s_cfg.camDist = _wtoi(v);
-        } else if (!wcscmp(k, L"cam.regions")) {
-            wcsncpy(s_cfg.camRegions, v, 199);
-            s_cfg.camRegions[199] = 0;
-        } else if (!wcscmp(k, L"cam.kinds")) {
-            wcsncpy(s_cfg.camKinds, v, 99);
-            s_cfg.camKinds[99] = 0;
+        } else if (!wcscmp(k, L"cam.countries")) {   // (speedcamonline's cam.regions, cam.kinds: left, unread)
+            s_cfg.camCountries = CamNavMask(v);
+        } else if (!wcscmp(k, L"cam.types")) {
+            s_cfg.camKinds = _wtoi(v) & CAMK_ALL;
         } else if (!wcscmp(k, L"cam.weekly")) {
             s_cfg.camWeekly = CfgBool(v);
         } else if (!wcscmp(k, L"cam.updated")) {
@@ -490,12 +553,16 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"music.file")) {
             wcsncpy(s_cfg.musicFile, v, MAX_PATH - 1);
             s_cfg.musicFile[MAX_PATH - 1] = 0;
+        } else if (!wcscmp(k, L"music.pos")) {
+            s_cfg.musicPos = _wtoi(v) > 0 ? _wtoi(v) : 0;
+        } else if (!wcscmp(k, L"video.pos")) {
+            s_cfg.videoPos = _wtoi(v) > 0 ? _wtoi(v) : 0;
         } else if (!wcscmp(k, L"music.tree")) {
             s_cfg.musicTree = CfgBool(v);
         } else if (!wcscmp(k, L"music.shuffle")) {
             s_cfg.shuffle = CfgBool(v);
         } else if (!wcscmp(k, L"music.repeat")) {
-            s_cfg.repeat = CfgBool(v);
+            s_cfg.repeat = _wtoi(v) & 3;   // (0 / 1 of the old switch: off / the folder)
         } else if (!wcscmp(k, L"video.dir")) {
             wcsncpy(s_cfg.videoDir, v, MAX_PATH - 1);
             s_cfg.videoDir[MAX_PATH - 1] = 0;
@@ -590,9 +657,11 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"screen.saverfile") && v[0]) {
             wcsncpy(s_cfg.saverFile, v, MAX_PATH - 1);
         } else if (!wcscmp(k, L"screen.saverbg")) {
-            s_cfg.saverBg = _wtoi(v) == 1 ? 1 : 0;
+            s_cfg.saverBg = _wtoi(v) == 1 || _wtoi(v) == 2 ? _wtoi(v) : 0;
         } else if (!wcscmp(k, L"screen.accent")) {
-            s_cfg.accent = VThemeAccentIndex(_wtoi(v));
+            s_cfg.accent = AccentPick(_wtoi(v), kVAccents, VTHEME_ACCENTS);
+        } else if (!wcscmp(k, L"screen.skin")) {
+            wcsncpy(s_cfg.theme, v, kThemeName - 1);
         } else if (!wcscmp(k, L"screen.saver")) {
             s_cfg.saverMin = _wtoi(v) < 0 ? 0 : _wtoi(v) > 60 ? 60 : _wtoi(v);
         } else if (!wcscmp(k, L"wifi.ap.auto")) {
@@ -607,6 +676,8 @@ static void LoadCfg()
             wcsncpy(s_cfg.netPass, v, 31);
         } else if (!wcscmp(k, L"net.auto")) {
             s_cfg.netAuto = CfgBool(v);
+        } else if (!wcscmp(k, L"net.mode")) {
+            s_cfg.netMode = !wcscmp(v, L"pan") ? NM_PAN : NM_WIFI;
         } else if (!wcscmp(k, L"net.phoneusb")) {
             s_cfg.phoneUsb = CfgBool(v);
         } else if (!wcscmp(k, L"net.phoneany")) {
@@ -664,6 +735,7 @@ static void LoadCfg()
         }
     }
     free(buf);
+    CfgNetMode();
     if (resave)
         SaveCfg();
     // the old default next to the exe: the file moves into the speedcam folder, the setting with it
@@ -683,8 +755,9 @@ static void LoadCfg()
 // Written whole through a temporary file, like apps.txt.
 static void SaveCfg()
 {
-    wchar_t homeWg[200];
+    wchar_t homeWg[200], countries[16];
     HomeWidgetsText(homeWg, 200);
+    CamNavList(s_cfg.camCountries, countries, 16);
     static wchar_t text[12000];
     int n = _snwprintf(text, 12000,
         L"# VestaHome settings (changed from its screens; the file is rewritten whole).\r\n"
@@ -703,14 +776,17 @@ static void SaveCfg()
         L"# downloads go to speedcam\\speedcam.txt\r\n"
         L"# cam.over: the beep only above the camera's limit + this many km/h; -1 = always\r\n"
         L"cam.alert=%d\r\ncam.sound=%d\r\ncam.over=%d\r\ncam.overby=%d\r\nsound.beepdev=%d\r\ncam.distance=%d\r\ncam.file=%s\r\n"
-        L"# cam.regions, cam.kinds: what to download from speedcamonline.ru (region codes, -1 = Russia; kinds)\r\n"
-        L"cam.regions=%s\r\ncam.kinds=%s\r\ncam.weekly=%d\r\ncam.updated=%d\r\n"
+        L"# cam.countries, cam.types: the camera base downloaded (openSpeedcam): RU,BY,UA,KZ; the kinds kept, a sum:\r\n"
+        L"# 1 static, 2 red-light, 4 mobile ambushes\r\n"
+        L"cam.countries=%s\r\ncam.types=%d\r\ncam.weekly=%d\r\ncam.updated=%d\r\n"
         L"# audio: equalizer low,mid,high -6..6; balance/fader -8..8 (sent to the MCU when changed)\r\n"
         L"audio.eq=%d,%d,%d\r\naudio.balance=%d\r\naudio.fader=%d\r\n"
-        L"# music.tree: the playlist is music.dir with all its subfolders (music.file a path inside it)\r\n"
-        L"music.dir=%s\r\nmusic.file=%s\r\nmusic.shuffle=%d\r\nmusic.repeat=%d\r\nmusic.tree=%d\r\n"
+        L"# music.tree: the playlist is music.dir with all its subfolders (music.file a path inside it);\r\n"
+        L"# music.repeat: 0 off, 1 the folder, 2 the track, 3 everything (the next folder at the end);\r\n"
+        L"# music.pos: the place in music.file, s (the next start goes on from it)\r\n"
+        L"music.dir=%s\r\nmusic.file=%s\r\nmusic.pos=%d\r\nmusic.shuffle=%d\r\nmusic.repeat=%d\r\nmusic.tree=%d\r\n"
         L"# video.moving: the video also while the car moves (0: paused)\r\n"
-        L"video.dir=%s\r\nvideo.file=%s\r\nvideo.stretch=%d\r\nvideo.moving=%d\r\nradio.station=%s\r\n"
+        L"video.dir=%s\r\nvideo.file=%s\r\nvideo.pos=%d\r\nvideo.stretch=%d\r\nvideo.moving=%d\r\nradio.station=%s\r\n"
         L"# rvc.invert: the rear view camera's trajectory mirrored (the camera: always VestaHome's)\r\n"
         L"rvc.invert=%d\r\nwifi.on=%d\r\n"
         L"# gps.nmeaport: a COM port for the navigators - only the NMEA of the GPS stream (Settings -> Car);\r\n"
@@ -749,9 +825,9 @@ static void SaveCfg()
         kProvKey[s_cfg.weatherProv], s_cfg.weatherKey[W_OWM], s_cfg.weatherKey[W_YANDEX], s_cfg.yaDay, s_cfg.yaCount,
         s_cfg.weatherGps, s_cfg.homeName, s_cfg.homeLat, s_cfg.homeLon, s_cfg.lastLat, s_cfg.lastLon, s_cfg.btName, s_cfg.btAutoConnect, s_cfg.btAutoAnswer, s_cfg.pbAuto,
         s_cfg.gpsPort, (unsigned)s_cfg.gpsBaud, s_cfg.gpsTime, s_cfg.tzMin, s_cfg.camAlert, s_cfg.camSound,
-        s_cfg.camOver, s_cfg.camOverBy, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, s_cfg.camRegions, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
+        s_cfg.camOver, s_cfg.camOverBy, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, countries, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
         s_cfg.eq[0], s_cfg.eq[1], s_cfg.eq[2], s_cfg.balance, s_cfg.fader, s_cfg.musicDir, s_cfg.musicFile,
-        s_cfg.shuffle, s_cfg.repeat, s_cfg.musicTree, s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoStretch, s_cfg.videoMoving,
+        s_cfg.musicPos, s_cfg.shuffle, s_cfg.repeat, s_cfg.musicTree, s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoPos, s_cfg.videoStretch, s_cfg.videoMoving,
         s_cfg.radioStation, s_cfg.rvcInvert, s_cfg.wifiOn, s_cfg.nmeaPort, s_cfg.nmeaCom, s_cfg.saverMin, s_cfg.startMax, s_cfg.keyVol, s_cfg.time12, s_cfg.carSens[0], s_cfg.carSens[1], s_cfg.carSens[2], s_cfg.tank, s_cfg.themeMode, s_cfg.lightMode, homeWg, s_cfg.uiScreen, s_cfg.uiSource, s_cfg.uiMedia, s_cfg.btLast,
         s_cfg.btOwner == BTO_OBD ? L"obd" : L"phone", s_cfg.btPower ? 1 : 0, s_cfg.favs, s_obdAddr, s_cfg.photoDir, s_cfg.photoFile, s_cfg.photoInterval, s_cfg.photoFill,
         s_cfg.photoSlides, s_cfg.photoAutoRot,
@@ -762,12 +838,15 @@ static void SaveCfg()
     n += RadioCacheText(text + n, 12000 - n);
     {
         int k = _snwprintf(text + n, 12000 - n, L"# screen.accent: the accent colour, a Lada Vesta paint code (Settings -> "
-                           L"General -> Theme; 130 Марс = the skin's)\r\nscreen.accent=%d\r\n"
+                           L"General -> Theme; 0 = the theme's own)\r\nscreen.accent=%d\r\n"
+                           L"# screen.skin: the theme, a folder in VHContent\\Skin with its user_skin.ini (empty - the "
+                           L"standard; shown from the next start)\r\nscreen.skin=%s\r\n"
                            L"# screen.saverbg: the saver's background, 0 the mosaic (the accent's light), 1 its own picture "
-                           L"(screen.saverfile: PNG / JPG / BMP, fitted to the screen)\r\nscreen.saverbg=%d\r\nscreen.saverfile=%s\r\n"
+                           L"(screen.saverfile: PNG / JPG / BMP, fitted to the screen), 2 black with the backlight off\r\n"
+                           L"screen.saverbg=%d\r\nscreen.saverfile=%s\r\n"
                            L"# radio.list / radio.url: the internet radio's list (0 radio.txt, 1 radio_fav.txt, 2 the "
                            L"catalogue, 3 radio_recent.txt) and its station's address\r\nradio.list=%d\r\nradio.url=%s\r\n",
-                           kVAccents[s_cfg.accent].code, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
+                           AccentCodeOf(s_cfg.accent, kVAccents, VTHEME_ACCENTS), s_cfg.theme, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
         n += k > 0 ? k : 0;
     }
     {
@@ -786,6 +865,10 @@ static void SaveCfg()
         k = _snwprintf(text + n, 12000 - n, L"# wifi.coex: the Wi-Fi driver's coexistence with Bluetooth, CoexEnable "
                        L"(Diagnostics; 1 as the firmware, 0 - the driver reloaded without it at each start)\r\n"
                        L"wifi.coex=%d\r\n", s_cfg.wifiCoex ? 1 : 0);
+        n += k > 0 ? k : 0;
+        k = _snwprintf(text + n, 12000 - n, L"# net.mode: the internet over the air, wifi or pan (the BT modem: the "
+                       L"Wi-Fi's radio kept off; Settings -> Network)\r\nnet.mode=%s\r\n",
+                       s_cfg.netMode == NM_PAN ? L"pan" : L"wifi");
         n += k > 0 ? k : 0;
         k = _snwprintf(text + n, 12000 - n, L"# rvc.lines: the camera's guide lines - 0 classic, 1 as the stock shell, "
                        L"2 modern, 3 modern with the wheels' tracks\r\nrvc.lines=%d\r\n", s_cfg.rvcLines);

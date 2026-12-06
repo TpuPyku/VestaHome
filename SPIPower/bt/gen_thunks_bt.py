@@ -15,7 +15,10 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'native'))
 from gen_thunks import parse_exports
 
-INTERCEPT = {'Flc_Bluetooth_Init', 'Flc_Bluetooth_PbapClient_PullPhonebook'}
+INTERCEPT = {'Flc_Bluetooth_Init', 'Flc_Bluetooth_PbapClient_PullPhonebook',
+             # the music sink's calls, logged (bt_proxy.cpp AV_LOGGED; field log VL6 2026-12-02)
+             'Flc_Bluetooth_Av_Mute', 'Flc_Bluetooth_Av_Play', 'Flc_Bluetooth_Av_Pause', 'Flc_Bluetooth_Av_Stop',
+             'Flc_Bluetooth_Av_SetWaveOutId', 'Flc_Bluetooth_Av_Connect'}
 
 
 def main():

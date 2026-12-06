@@ -187,7 +187,7 @@ static void NmeaPortSet(bool on)
 // (12D1:155B) and the modem (12D1:1506), whole devices (Default\Default); the registry is new at every boot, so it
 // lasts until the unit restarts. With the modem in, the driver brings up its COM port from the third key (step 2,
 // 2026-10-29): a TAPI modem for Unimodem (an external one: AT, ATE0V1&C1&D2, then ATDT*99#). The driver logs into
-// VestaLogs\VestaModem.log. (its state: s_modemState, s_modemErr - in vh_diag.inc, which shows it)
+// VestaLogs\VestaModem_<boot>[_<date>].log. (its state: s_modemState, s_modemErr - in vh_diag.inc, which shows it)
 static const wchar_t kModemLine[] = L"VestaModem USB";   // Unimodem's line: the RAS entry's device
 
 static void ModemUsbSet()
@@ -506,7 +506,7 @@ static void ModemNet()   // the diagnostics' button: the driver registered, then
         return;
     }
     if (!m.port[0]) {
-        VLog(L"модем: нет COM-порта модема (вставлен? см. VestaModem.log)");
+        VLog(L"модем: нет COM-порта модема (вставлен? см. журнал VestaModem_*.log)");
         return;
     }
     if (!DialReady(m.rssi, m.mode, m.sim)) {   // (HU 2026-11-05: dialled at "99, 0" - hung for good)
@@ -596,7 +596,7 @@ static int HerePlace(DWORD freshMs, double* lat, double* lon)
     return PlacePick(fix, g.lat, g.lon, s_cfg.lastLat, s_cfg.lastLon, s_cfg.homeLat, s_cfg.homeLon, lat, lon);
 }
 
-static void CfgSoon();   // (vh_mcu.inc)
+static void CfgSoon(DWORD wait = 60000);   // (vh_mcu.inc)
 // Each second: a fresh fix 2 km and more from the place kept - kept (the ini written within a minute).
 static void PlaceRemember()
 {
@@ -950,11 +950,10 @@ static bool AddMinutes(SYSTEMTIME* t, int minutes)
     return FileTimeToSystemTime(&ft, t) != 0;
 }
 
-// The clock from GPS (RMC is UTC): when it is off by more than 30 s, at most once an hour.
+// The clock from GPS (RMC is UTC): when it is off by more than 30 s (when and how often: GpsClockStep, clockfix.h).
 // Set as local time = UTC + time.tz: the unit's own time zone comes back to the CE default (Pacific, UTC-8)
 // with the registry on every boot, so SetSystemTime(UTC) showed 22:00 for 09:00 Moscow.
-static DWORD s_timeSyncTick;
-static bool  s_timeSynced;
+static GpsClock s_gpsClock;
 
 static bool McuSend6(const char* name, int a, int b, int c, int d, int e, int f);
 
@@ -967,34 +966,32 @@ static void ClockSet(const SYSTEMTIME& t)
     McuSend6("SPApi_SetClockTime", t.wHour, t.wMinute, t.wSecond, t.wYear % 100, t.wMonth, t.wDay);
 }
 
-static void GpsTimeSync(const Gps& g)
+static void GpsTimeRight(int how, __int64 d)   // once a start (and after a zone change): the GPS found it right
 {
-    if (!s_cfg.gpsTime || !GpsFresh(g, 2000) || !g.date || (s_timeSynced && GetTickCount() - s_timeSyncTick < 3600000))
+    if (how == GCLK_FIRST)
+        VLog(L"часы: по GPS верны (сдвиг %+d с)", (int)d);
+}
+
+static void GpsTimeSet(int how, const SYSTEMTIME& gt, const SYSTEMTIME& now, __int64 d)
+{
+    if (how != GCLK_SET)
         return;
+    VLog(L"часы: по GPS %02u:%02u:%02u (UTC%+d мин), было %02u:%02u:%02u, сдвиг %+d с", gt.wHour, gt.wMinute,
+         gt.wSecond, s_cfg.tzMin, now.wHour, now.wMinute, now.wSecond, (int)d);
+    ClockSet(gt);
+    VLog(L"часы: выставлены");
+    _snwprintf(s_status, 96, L"время по GPS (было %+d с)", (int)-d);
+}
+
+static void GpsTimeSync(const Gps& g)   // (each fix; one not fresh does not run - GCLK_WAIT)
+{
     SYSTEMTIME gt, now;
-    memset(&gt, 0, sizeof(gt));
-    gt.wYear = (WORD)(g.date / 10000);
-    gt.wMonth = (WORD)(g.date / 100 % 100);
-    gt.wDay = (WORD)(g.date % 100);
-    gt.wHour = (WORD)(g.time / 10000);
-    gt.wMinute = (WORD)(g.time / 100 % 100);
-    gt.wSecond = (WORD)(g.time % 100);
-    if (!AddMinutes(&gt, s_cfg.tzMin))
-        return;
+    __int64 d = 0;
     GetLocalTime(&now);
-    FILETIME a, b;
-    if (!SystemTimeToFileTime(&gt, &a) || !SystemTimeToFileTime(&now, &b))
-        return;
-    __int64 d = (*(__int64*)&a - *(__int64*)&b) / 10000000;
-    s_timeSynced = true;
-    s_timeSyncTick = GetTickCount();
-    if (d > 30 || d < -30) {
-        VLog(L"часы: по GPS %02u:%02u:%02u (UTC%+d мин), было %02u:%02u:%02u, сдвиг %+d с", gt.wHour, gt.wMinute,
-             gt.wSecond, s_cfg.tzMin, now.wHour, now.wMinute, now.wSecond, (int)d);
-        ClockSet(gt);
-        VLog(L"часы: выставлены");
-        _snwprintf(s_status, 96, L"время по GPS (было %+d с)", (int)-d);
-    }
+    int how = s_cfg.gpsTime ? GpsClockCheck(&s_gpsClock, g.date, g.time, s_cfg.tzMin, g.fixTick, now, &gt, &d)
+                            : GCLK_WAIT;
+    GpsTimeRight(how, d);
+    GpsTimeSet(how, gt, now, d);
 }
 
 // The clock watched (sheet 22: twice 2007-03-21 at the same time of day - 1024 weeks back, the GPS week's rollover,
@@ -1112,7 +1109,7 @@ static void TzStep(int dir)
         ClockSet(t);
     VLog(L"часовой пояс: %+d -> %+d мин", s_cfg.tzMin, m);
     s_cfg.tzMin = m;
-    s_timeSynced = false;
+    memset(&s_gpsClock, 0, sizeof(s_gpsClock));
     SaveCfg();
 }
 
@@ -1183,11 +1180,24 @@ static bool NetPhone(BtState* bt)   // a phone connected by Bluetooth (calls or 
 // connects the phone left unanswered in a row (HU 2026-11-05: then every later one too, till paired anew - its
 // "Bluetooth-модем" off): after two no more by itself, the hint instead; a tap tries again
 static int   s_panMiss;
+// the BT modem's stack stuck (netmode.h PanStuck): connects left unanswered 20 s and refusals after them, this boot
+// (the stack keeps it over the phone's comings and goings and Bluetooth's off / on)
+static int   s_panNoAnswer, s_panRefused;
+// ... and its rescue (netmode.h PanRescueStep): the link to the phone dropped, the phone and the BT modem again
+static PanRescue s_panRescue;          // (zero: PRS_IDLE)
+static bool      s_panUnanswered;      // PanAuto: a connect left unanswered 20 s this second
+static wchar_t   s_panRescueAddr[20];  // the phone whose link was dropped
 
 static void NetPanLabel(const BtState& bt, bool phone, wchar_t* s, int cap)   // (40 characters at most: the button)
 {
-    if (!phone)
+    if (s_cfg.netMode != NM_PAN)
+        wcsncpy(s, L"выключен: выбран интернет через Wi-Fi", cap);
+    else if (s_panRescue.stage == PRS_DROPPED)
+        wcsncpy(s, L"нет ответа: переподключаю телефон…", cap);
+    else if (!phone)
         wcsncpy(s, L"телефон не подключён по Bluetooth", cap);
+    else if (bt.pan != BT_PAN_ONLINE && PanStuck(s_panNoAnswer, s_panRefused))
+        wcsncpy(s, L"завис стек Bluetooth: перезагрузите ГУ", cap);
     else if (bt.pan == BT_PAN_ONLINE && s_panIp[0])
         _snwprintf(s, cap, L"в сети · %S", s_panIp);
     else if (bt.pan == BT_PAN_ONLINE)
@@ -1324,6 +1334,8 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
         s_panPhone = now | 1;
     if (bt.pan == BT_PAN_CONNECTING && s_panConn && now - s_panConn > 20000) {   // no answer: let it go
         s_panMiss++;
+        s_panNoAnswer++;
+        s_panUnanswered = true;
         PanSend(bt, false);
         s_panNext = now + s_panWait;
         return;
@@ -1336,14 +1348,114 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
         return;
     }
     // (not before the phone's music link is up - the user 2026-11-25: VestaLogs(6), the first try with A2DP and AVRCP
-    // still coming up went unanswered 20 s, then two refusals and no more tries)
-    if (!s_cfg.netAuto || s_panHeld || s_panMiss >= 2 || s_cfg.btOwner == BTO_OBD || bt.pan == BT_PAN_CONNECTING ||
+    // still coming up went unanswered 20 s, then two refusals and no more tries); only in the BT modem's mode, the
+    // Wi-Fi's radio off (netmode.h); its stack stuck - no use (a reboot only)
+    WifiInfo w;
+    WifiGet(&w);
+    if (!s_cfg.netAuto || s_panHeld || s_panMiss >= 2 || PanStuck(s_panNoAnswer, s_panRefused) ||
+        s_panRescue.stage == PRS_DROPPED ||
+        !PanModeAllows(s_cfg.netMode, s_cfg.btOwner, w.state, WifiHung()) || bt.pan == BT_PAN_CONNECTING ||
         bt.av < 1 || bt.call[0] != BT_CALL_NONE ||
         now - s_panPhone < 10000 || (LONG)(now - s_panNext) < 0 || NetOther())
         return;
     s_panNext = now + s_panWait;
     s_panWait = s_panWait < 150000 ? s_panWait * 2 : 300000;
     PanSend(bt, true);
+}
+
+// ---- One internet over the air (netmode.h; the user 2026-12-03): the Wi-Fi or the BT modem (Settings -> Network).
+// The mode turned: the other one let go first - the BT modem off, then the Wi-Fi's radio on; or the Wi-Fi's radio off,
+// then the BT modem by itself (PanAuto). Bluetooth's owner goes with it (the BT modem is the phone's).
+static bool  s_netWifiBack;   // the mode turned to the Wi-Fi: its radio to come on (NetModeTick)
+static bool  s_netPanAsked;   // the BT modem's off asked since the mode turned
+static DWORD s_netSwitchTick;
+static void BtOwnerSet(int owner);                 // (vh_resume.inc)
+static void BtPhoneBack(const wchar_t* why);
+
+static void NetModeSet(int mode, const wchar_t* why)
+{
+    if (mode == s_cfg.netMode)
+        return;
+    s_cfg.netMode = mode;
+    s_netWifiBack = mode == NM_WIFI;
+    s_netPanAsked = false;
+    s_netSwitchTick = GetTickCount();
+    SaveCfg();
+    VLog(L"сеть: интернет - %s (%s)", mode == NM_PAN ? L"BT-модем, Wi-Fi выключаю" : L"Wi-Fi, BT-модем отключаю", why);
+    if (OwnerForNetMode(mode, s_cfg.btOwner) != s_cfg.btOwner)
+        BtPhoneBack(L"интернет через BT-модем - Bluetooth телефону");
+}
+
+static void NetWifiSet(bool on)   // the Wi-Fi's switch with its radio, for the mode
+{
+    s_cfg.wifiOn = s_on[T_WIFI] = on;
+    SaveCfg();
+    WifiEnable(on);
+}
+
+static void NetModeTick()   // every second
+{
+    BtState bt;
+    bool proxy = BtGet(&bt, NULL);
+    NetModeIn in;
+    in.mode = s_cfg.netMode;
+    in.wifiOn = s_cfg.wifiOn;
+    in.wifiBack = s_netWifiBack;
+    in.panUp = proxy && (bt.pan == BT_PAN_CONNECTING || bt.pan == BT_PAN_ONLINE);
+    in.panAsked = s_netPanAsked;
+    in.sinceSwitch = GetTickCount() - s_netSwitchTick;
+    int act = NetModeStep(in);
+    if (act & NMA_WIFI_OFF) {
+        VLog(L"сеть: режим BT-модема - радио Wi-Fi выключаю");
+        NetWifiSet(false);
+    }
+    if (act & NMA_PAN_OFF) {
+        VLog(L"сеть: режим Wi-Fi - BT-модем отключаю");
+        PanSend(bt, false);
+        s_netPanAsked = true;
+    }
+    if (act & NMA_WIFI_ON) {
+        VLog(L"сеть: режим Wi-Fi - радио Wi-Fi включаю%s", in.panUp ? L" (BT-модем ещё не отключился)" : L"");
+        s_netWifiBack = false;
+        NetWifiSet(true);
+    }
+}
+
+// Every second: the BT modem's rescue (netmode.h PanRescueStep) - the drop not in a call, the phone connected again if
+// the stack does not, the BT modem once more; refused at once after it - stuck (PanStuck)
+static void PanRescueTick(const BtState& bt, bool refused)
+{
+    PanRescueIn in;
+    in.now = GetTickCount();
+    in.unanswered = s_panUnanswered;
+    s_panUnanswered = false;
+    in.refused = refused;
+    in.online = bt.pan == BT_PAN_ONLINE;
+    in.call = bt.call[0] != BT_CALL_NONE || bt.call[1] != BT_CALL_NONE || bt.hfAudio == 1;
+    in.phone = bt.hf == 2;
+    in.want = s_cfg.netMode == NM_PAN && !s_panHeld;
+    switch (PanRescueStep(&s_panRescue, in)) {
+    case PRA_DROP:
+        VLog(L"BT-модем: телефон не ответил - разрываю связь и подключаю заново");
+        MultiByteToWideChar(CP_ACP, 0, bt.devAddr, -1, s_panRescueAddr, 20);
+        s_panRescueAddr[19] = 0;
+        s_panNoAnswer = s_panRefused = 0;   // (the drop frees the stack's PAN: not stuck unless the retry says so)
+        BtCmd(BT_CMD_LINKDROP);
+        break;
+    case PRA_CONNECT:
+        VLog(L"BT-модем: телефон не вернулся сам - подключаю");
+        BtCmdText(BT_CMD_CONNECT, s_panRescueAddr[0] ? s_panRescueAddr : s_cfg.btLast);
+        break;
+    case PRA_PAN:
+        VLog(L"BT-модем: телефон снова подключён - запрашиваю BT-модем ещё раз");
+        s_panNext = in.now + s_panWait;   // (PanAuto not at the same time)
+        PanSend(bt, true);
+        break;
+    case PRA_STUCK:
+        VLog(L"BT-модем: и после разрыва связи стек отказывает сразу - поможет только перезагрузка ГУ");
+        s_panNoAnswer = s_panRefused = 1;   // PanStuck: no more tries this boot
+        break;
+    }
 }
 
 // Every second: the state's changes logged; online - the adapter's address, asked till it has one
@@ -1354,9 +1466,13 @@ static void NetPanWatch()
     BtState bt;
     if (!BtGet(&bt, NULL))
         return;
-    if (bt.pan != s_last || (bt.pan == BT_PAN_FAILED && bt.panTick != s_lastTick)) {   // (each refusal: they come
+    bool refused = bt.pan == BT_PAN_FAILED && (bt.pan != s_last || bt.panTick != s_lastTick);
+    if (bt.pan != s_last || refused) {   // (each refusal: they come
         static const wchar_t* kNames[4] = { L"нет", L"подключение", L"в сети", L"не вышло" };     //  one after another)
         VLog(L"BT-модем: %s", bt.pan >= 0 && bt.pan < 4 ? kNames[bt.pan] : L"?");
+        if (bt.pan == BT_PAN_FAILED && s_panNoAnswer && !s_panRefused++)
+            VLog(L"BT-модем: после подключения без ответа стек Bluetooth отказывает сразу - поможет только "
+                 L"перезагрузка ГУ (выкл./вкл. Bluetooth не помогает)");
         s_last = bt.pan;
         s_lastTick = bt.panTick;
         s_panIp[0] = 0;
@@ -1377,7 +1493,9 @@ static void NetPanWatch()
         s_panPhone = 0;
         s_panHeld = false;
         s_panMiss = 0;
+        s_panWait = 60000;   // (HU 2026-11-30: the waits doubled over three phone returns, after OBD the next try was 5 min off)
     }
+    PanRescueTick(bt, refused);
 }
 
 static void ScrSetNet(HDC dc)
@@ -1393,27 +1511,34 @@ static void ScrSetNet(HDC dc)
         c[c > st ? -1 : 0] = 0;
     ModemInfo m;
     ModemGet(&m);
-    // (the order: the user 2026-11-16)
-    SetRow(dc, 64, L"USB-модем", st);
-    Button(dc, 600, 70, 160, 44, s_rasBusy ? L"…" : m.online ? L"Отключить" : L"Подключить", m.online ? B_SEL : B_N,
-           IC_NONE, 16, 0, s_rasBusy ? A_NONE : A_MODEMTEST);
+    // (the order: the user 2026-11-16; "Интернет" first - one over the air, the user 2026-12-03: 7 rows, scrolled)
+    int y = SetScrollBegin(dc, 7);
+    static const wchar_t* const kNet[2] = { L"Wi-Fi", L"BT-модем" };
+    s_seg[G_NETMODE] = s_cfg.netMode;
+    SetRowS(dc, y, L"Интернет", L"одно из двух");
+    Seg(dc, 472, y + 6 + kSetPad, 240, 44, kNet, 2, G_NETMODE, 15);
+    SetRowS(dc, y += kSetHS, L"USB-модем", st);
+    Button(dc, 552, y + 6 + kSetPad, 160, 44, s_rasBusy ? L"…" : m.online ? L"Отключить" : L"Подключить",
+           m.online ? B_SEL : B_N, IC_NONE, 16, 0, s_rasBusy ? A_NONE : A_MODEMTEST);
     NetOpName(s_cfg.netOp, op, 40);
-    SetRow(dc, 120, L"3G-модем: оператор, APN", op);
-    Button(dc, 600, 126, 160, 44, L"Настроить", B_N, IC_NONE, 16, 0, A_SCREEN, S_SET_NET3G);
+    SetRowS(dc, y += kSetHS, L"3G-модем: оператор, APN", op);
+    Button(dc, 552, y + 6 + kSetPad, 160, 44, L"Настроить", B_N, IC_NONE, 16, 0, A_SCREEN, S_SET_NET3G);
     BtState bt;
     bool phone = NetPhone(&bt);
+    bool may = phone && s_cfg.netMode == NM_PAN;   // (the Wi-Fi's mode: the BT modem off - the row tells why)
     wchar_t pan[80];
     NetPanLabel(bt, phone, pan, 80);
-    SetRow(dc, 176, L"Телефон (Bluetooth PAN)", pan);
+    SetRowS(dc, y += kSetHS, L"BT-модем (телефон)", pan);
     bool panOn = phone && (bt.pan == BT_PAN_ONLINE || bt.pan == BT_PAN_CONNECTING);
-    Button(dc, 600, 182, 160, 44, panOn ? L"Отключить" : L"Подключить", !phone ? B_DIS : panOn ? B_SEL : B_N,
-           IC_NONE, 16, 0, phone ? A_NETPAN : A_NONE);
-    SetRow(dc, 232, L"Автоподключение", L"при вставке модема и после обрыва");
-    Toggle(dc, 688, 242, T_NET_AUTO);
-    SetRow(dc, 288, L"Телефон по USB", L"Android Auto и USB-модем телефона по кабелю");
-    Toggle(dc, 688, 298, T_PHONE_USB);
-    SetRow(dc, 344, L"Режим совместимости", L"телефон по USB любой марки (если свой не находится)", true);
-    Toggle(dc, 688, 354, T_PHONE_ANY);
+    Button(dc, 552, y + 6 + kSetPad, 160, 44, panOn ? L"Отключить" : L"Подключить", !may ? B_DIS : panOn ? B_SEL : B_N,
+           IC_NONE, 16, 0, may ? A_NETPAN : A_NONE);
+    SetRowS(dc, y += kSetHS, L"Автоподключение", L"при вставке модема и после обрыва");
+    Toggle(dc, 640, y + 10 + kSetPad, T_NET_AUTO);
+    SetRowS(dc, y += kSetHS, L"Телефон по USB", L"Android Auto и USB-модем телефона по кабелю");
+    Toggle(dc, 640, y + 10 + kSetPad, T_PHONE_USB);
+    SetRowS(dc, y += kSetHS, L"Режим совместимости", L"телефон по USB любой марки (если свой не находится)", true);
+    Toggle(dc, 640, y + 10 + kSetPad, T_PHONE_ANY);
+    SetScrollEnd(dc);
 }
 
 // The 3G modem's operator, APN, login (the user 2026-11-15: on their own screen, by a button - room on "Сеть")
@@ -1439,6 +1564,7 @@ static void ScrSetNet3G(HDC dc)
 // modem is out and in again
 static void NetAutoStep()   // every second
 {
+    NetModeTick();
     NetPanWatch();
 #ifdef UNDER_CE
     static DWORD s_next, s_wait = 30000;

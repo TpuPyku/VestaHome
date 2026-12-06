@@ -17,6 +17,15 @@
 
 **Вернуть как было:** удалите `user_skin.ini` (или всю папку `Skin`) и перезапустите VestaHome.
 
+**Несколько тем.** Каждую тему можно положить в отдельную папку внутри `Skin`:
+- путь вида `\ResidentFlash\VHContent\Skin\Blue Mist\`: `user_skin.ini` и картинки темы;
+- выбор — «Настройки → Экран → Тема», стрелки ‹ ›; тема видна после перезапуска VestaHome;
+- в список попадает любая папка с `user_skin.ini`;
+- выбранная тема ложится поверх встроенного оформления, а `Skin\user_skin.ini` в корне — поверх неё;
+- цвет акцента темы — отдельная плитка «Как в теме» в конце списка цветов (`screen.accent=0`); «Марс» всегда оранжевый.
+
+Темы из набора ставит VestaHome-Setup ([setup.md](setup.md)).
+
 ## 2. Как устроен файл
 
 Обычный текстовый файл, кодировка UTF-8. Три раздела: `[colors]`, `[images]`, `[fonts]`. Каждая строка —
@@ -45,7 +54,7 @@ accent = 2E7DD7
 | `muted` | второстепенный текст | `AAB0B8` |
 | `dim` | неактивный текст | `6C727C` |
 | `accent` | нажатая кнопка, выбранное, заголовки, полоса нижней панели | `FF6B1A` |
-| `facet` | уголок плитки в «Приложениях» | `C24A0B` |
+| `facet` | нажатые круглые кнопки (плеер, звонок; уголка у плиток с 1.3.261201 нет) | `C24A0B` |
 | `off` | недоступное | `3D424A` |
 | `ok` | «принять звонок» | `2FBF71` |
 | `stop` | «сбросить», пропущенный звонок | `E8483B` |
@@ -112,9 +121,9 @@ accent = 2E7DD7
 Проще всего — **положить файл с тем же именем, что во встроенном оформлении**: свой `radio.png` в `VHContent\Skin\`
 заменит встроенный без строки в `user_skin.ini`. Или строкой: `radio = my_radio.png`.
 
-Основные имена значков (полный список — раздел `[images]` в `Skin\skin.ini` программы): `home`, `radio`, `music`, `phone`, `apps`, `settings`, `map`,
+Основные имена значков (полный список — раздел `[images]` в `Skin\skin.ini` программы): `home`, `radio`, `music`, `phone`, `apps`, `puzzle` (страница «Дополнения»), `settings`, `map`,
 `nav`, `night`, `day`, `prev`, `next`, `play`, `pause`, `rew`, `fwd`, `exit`, `folder`, `shift`, `backspace`,
-`aux_ico`, `photo`, `video`, `info`, `bt`, `usb`, `list`, `vol`, `search`, `shuffle`, `repeat`, `call`, `hangup`,
+`aux_ico`, `photo`, `video`, `info`, `bt`, `usb`, `list`, `vol`, `search`, `shuffle`, `repeat`, `repeat_dir` (повтор папки), `repeat_one` (повтор трека), `call`, `hangup`,
 `wifi`, `star`, `star_f`, `user`, `users`, `clock`, `keypad`, `mic_off`, `handover`, `rot_l`, `rot_r`, `warn`.
 
 `<имя>_down` — отдельная картинка нажатой кнопки (например, `radio_down = radio_pressed.png`). Без неё нажатый
@@ -164,7 +173,7 @@ text    = F2F5F9   ; основной текст и значки
 muted   = 9FAEC0   ; второстепенный текст
 dim     = 67768B   ; неактивный текст
 accent  = 1FC8D8   ; акцент
-facet   = 0F8C9C   ; уголок плитки
+facet   = 0F8C9C   ; нажатые круглые кнопки
 off     = 3C4656   ; недоступное
 margin  = 0A0E14   ; поля вокруг фото
 

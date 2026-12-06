@@ -253,16 +253,21 @@ static void DmVolume(int type, int v, int) { if (!type) DmPost4(0x3101, 3, 0, 0,
 static void DmMediaSrc(int, int, int) { DmPost4(0x4904, 2, 0, 6); }   // (5, 3): the media player
 static void DmInfoCall(int, int, int) { DmInfo(); }
 
-static void DmListTune(int row)
+static void DmListTune(int row)   // (as the HU: the list's line 00 00 <row> first, HU 2026-11-10)
 {
-    if ((unsigned)row < (unsigned)kDmFmN)
+    if ((unsigned)row < (unsigned)kDmFmN) {
+        DmPost4(0x0907, 3, 0, 0, row);
         DmTune(s_dmFmF[row]);
+    }
 }
 
-static void DmPresetTune(int i)   // (an empty one: nothing)
+static void DmPresetTune(int i)   // (an empty one: nothing; FM2 / FM3 echoed as asked, 8..23 - HU 2026-11-21)
 {
-    if (s_dmPreset[i])
+    if (s_dmPreset[i]) {
         DmTune(s_dmPreset[i]);
+        if (i >= 8)
+            DmPost4(0x0907, 3, 0, 1, i);
+    }
 }
 
 static void DmPresetItem(int i, int save)   // tuned, or the station playing saved there

@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <string.h>
 #include "vgps.h"
+#include "vlogfile.h"   // VestaCore: a log per boot (Trace)
 
 // IOCTL_SERIAL_* (pegdser.h, not in the Pocket PC 2003 SDK): CTL_CODE(FILE_DEVICE_SERIAL_PORT, n, METHOD_BUFFERED,
 // FILE_ANY_ACCESS)
@@ -100,16 +101,16 @@ static int Waiting(Open* o)
 }
 
 // A trace of the loading (HU 2026-10-25: ActivateDeviceEx failed - 2 in udevice.exe, 1 in device.exe - and it is
-// not known whether this DLL is loaded at all): one line per step into \SDMemory\VestaLogs\VestaNMEA.log, ASCII,
-// none without \SDMMC\VestaLogs.on or without the card.
+// not known whether this DLL is loaded at all): one line per step into \SDMemory\VestaLogs\VestaNMEA_<boot>[_<date>].log
+// (a file per boot, VestaCore vlogfile), ASCII, none without \SDMMC\VestaLogs.on or without the card.
 static void Trace(const char* what, DWORD v)
 {
 #ifdef UNDER_CE
+    wchar_t path[MAX_PATH];
     if (GetFileAttributes(L"\\SDMMC\\VestaLogs.on") == 0xFFFFFFFF ||
-        GetFileAttributes(L"\\SDMemory\\VestaLogs") == 0xFFFFFFFF)
+        !VLogPath(L"\\SDMemory\\VestaLogs", L"VestaNMEA", path))
         return;
-    HANDLE f = CreateFile(L"\\SDMemory\\VestaLogs\\VestaNMEA.log", GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS,
-                          0, NULL);
+    HANDLE f = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return;
     char line[96];

@@ -81,7 +81,7 @@ Tests\
 «СТАТУС» (в отчёте: «стоит прежний proxy — установка его обновит», `SPIPowerMgr_orig.dll` = заводская ok) →
 «PROXY + ЛОГ» → перезагрузка с SD (шаг D ниже). Удалять старый не нужно.
 
-Журнал proxy — `\SDMemory\VestaLogs\SPIPower.log` (флаг — `\SDMMC\SPIPower.on`; пишется сам, только при вставленной SD-карте, ничего запускать не надо; «СТАТУС» печатает
+Журнал proxy — `\SDMemory\VestaLogs\SPIPower_<загрузка>[_<дата>].log` (флаг — `\SDMMC\SPIPower.on`; пишется сам, только при вставленной SD-карте, ничего запускать не надо; «СТАТУС» печатает
 его размер). Обёртка обработчиков MCU теперь работает всегда (общая память), файл — только при `SPIPower.on`.
 
 ## D. Установка proxy — при загрузке (boot)
@@ -112,8 +112,8 @@ err=170), а ГУ сбрасывается посреди ожидания (2026
      Если сброс не прошёл — сам запускает `Main.exe`, и оболочка поднимается с proxy без перезагрузки.
    Любой провал до подмены (файл занят, гейт, md5) — ничего не меняется, оболочка запускается как обычно.
 5. Проверка: `status` → `dll` = proxy (22 528 Б, `0e0a1169…`), `swflag:none`, оболочка жива,
-   в `\SDMemory\VestaLogs\SPIPower.log` есть `PROXY OK`. Журнал загрузочного этапа — в двух местах:
-   `VestaHomeInstall.log (`\SDMemory\VestaLogs`, без SD — `\SDMMC`)` и `\SDMemory\SPIPower_boot\boot.log` (строки `=== boot: …`,
+   в `\SDMemory\VestaLogs\SPIPower_<загрузка>[_<дата>].log` есть `PROXY OK`. Журнал загрузочного этапа — в двух местах:
+   `VestaHomeInstall_<загрузка>.log (`\SDMemory\VestaLogs`, без SD — `\SDMMC`)` и `\SDMemory\SPIPower_boot\boot.log` (строки `=== boot: …`,
    `kill …`, `install: …`).
 6. Откат: кнопка «PROXY: УДАЛИТЬ» (`boot rollback`) — так же через загрузку: заряжает задание, после
    перезагрузки наш `SwDnl.exe` останавливает `Main.exe`, возвращает `SPIPowerMgr_orig.dll` на место

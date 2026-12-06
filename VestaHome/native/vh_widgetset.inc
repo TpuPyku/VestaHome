@@ -149,7 +149,7 @@ static void SvcKeysDone()   // (CfgKeysDone) typed: kept when it parses
     SaveCfg();
 }
 
-static void RegionsText(wchar_t* s, int n);
+static void CountriesText(wchar_t* s, int n);
 
 static void ScrWSetSpeed(HDC dc)
 {
@@ -171,12 +171,12 @@ static void ScrWSetSpeed(HDC dc)
     CamSourceText(s, 160);
     WRow(dc, 292, L"Файл камер (iGO / Navitel)", s, A_CAMFILE, 0, 776);
     wchar_t regs[160];
-    RegionsText(regs, 160);
+    CountriesText(regs, 160);
     if (s_cfg.camUpdated)
         _snwprintf(s, 160, L"%s · обновлено %02d.%02d", regs, s_cfg.camUpdated % 100, s_cfg.camUpdated / 100 % 100);
     else
         wcscpy(s, regs);
-    WRow(dc, 348, L"Скачать базу камер (speedcamonline.ru)", s, A_SCREEN, S_CAMDL, 776, true);
+    WRow(dc, 348, L"Скачать базу камер (openSpeedcam)", s, A_SCREEN, S_CAMDL, 776, true);
 }
 
 
@@ -211,13 +211,18 @@ static void ScrSetCar(HDC dc)
     GpsStatusText(gps, 160, true);
     CanStatusText(can, 64);
     Settings(dc, S_SET_CAR);
-    int y = SetScrollBegin(dc, 7);   // (seven rows with the camera's lines, 2026-11-25: scrolled)
+    bool panel = CanPanelHere();
+    int y = SetScrollBegin(dc, panel ? 8 : 7);   // (seven rows with the camera's lines, 2026-11-25: scrolled)
     SetRowS(dc, y, L"Порт GPS · CAN", gps);
     Stepper(dc, 464, y + 6 + kSetPad, 248, port, 44, 19, A_GPSPORT);
     SetRowS(dc, y += kSetHS, L"Скорость порта", L"по умолчанию 115200");
     Stepper(dc, 464, y + 6 + kSetPad, 248, baud, 44, 19, A_GPSBAUD);
     SetRowS(dc, y += kSetHS, L"Данные CAN", can, false, A_SCREEN, S_TEST_CAN);
     Chevron(dc, 680, y + 12 + kSetPad);
+    if (panel) {   // (the user 2026-12-04: on by default)
+        SetRowS(dc, y += kSetHS, L"CAN-панель при запуске", L"со следующего включения ГУ");
+        Toggle(dc, 640, y + 10 + kSetPad, T_CANPANEL);
+    }
     wchar_t mcu[80];
     LONG attach, wraps;
     int st = McuState(&attach, &wraps);
@@ -538,8 +543,9 @@ static const LicItem kLicenses[] = {
     { L"OpenWeatherMap", L"openweathermap.org. Погода, если выбрана и задан свой ключ." },
     { L"Яндекс Погода", L"yandex.ru/pogoda. Погода, если выбрана и задан свой ключ (тариф «погода для умного "
                         L"дома», до 30 запросов в день)." },
-    { L"speedcamonline.ru", L"База камер скорости: скачивается по кнопке в настройках камер." },
-    { L"openspeedcam.net", L"Камеры скорости в данных регионов загрузчика OSMapsCE-Maps (OSMapsData)." },
+    { L"openSpeedcam.net", L"База камер скорости: открытые файлы стран с newnavitel.blogspot.com (Google Drive) — "
+                           L"скачиваются по кнопке в настройках камер; те же камеры в данных регионов загрузчика "
+                           L"OSMCE-PC-Downloader (OSMapsData)." },
     { L"Интернет-радио", L"Потоки станций из radio.txt принадлежат самим станциям." },
     { L"Свои виджеты", L"Загружают адреса из своих .ini (url=) через HTTPS VestaHome; данные принадлежат их источникам. "
                        L"Пример probki.ini - баллы Яндекс Пробок (неофициальный адрес export.yandex.ru)." },
@@ -550,24 +556,58 @@ static const LicItem kLicenses[] = {
 // "Details -> Supported" (the user 2026-11-16): who supports the development on Boosty, special thanks, where to support
 static const LicItem kThanks[] = {
     { L"Поддержали разработку на Boosty", NULL },
-    { L"Алексей", L"" },
-    { L"Дмитрий З.", L"" },
-    { L"Дмитрий П.", L"" },
-    { L"Dima E.", L"" },
-    { L"Roman R.", L"" },
     { L"Александр М.", L"" },
     { L"Алексей", L"" },
+    { L"Алексей М.", L"" },
+    { L"Антон Г.", L"" },
+    { L"АLEX", L"" },
+    { L"Виталий Ш", L"" },
     { L"Владислав Б.", L"" },
     { L"Гена Б.", L"" },
+    { L"Даниил К.", L"" },
     { L"Денис П.", L"" },
     { L"Дмитрий", L"" },
+    { L"DmitryNick", L"" },
+    { L"Дмитрий К-о", L"" },
+    { L"Дмитрий К-х", L"" },
+    { L"Дмитрий Н.", L"" },
     { L"Иван Н.", L"" },
+    { L"Кирилл И.", L"" },
     { L"Максим К.", L"" },
     { L"Михаил А.", L"" },
+    { L"Ппп Ирр", L"" },
+    { L"рамазан с.", L"" },
     { L"Роман Е.", L"" },
+    { L"Рузиль С.", L"" },
+    { L"Сергей К.", L"" },
+    { L"Сергей Со.", L"" },
+    { L"Сергей Сп.", L"" },
+    { L"Amir 01", L"" },
+    { L"Azamat B.", L"" },
+    { L"Dmitry V.", L"" },
+    { L"errorpnz58", L"" },
     { L"Hobta Evgen", L"" },
     { L"Insaf S.", L"" },
+    { L"k4linkin", L"" },
     { L"outerdusk", L"" },
+    { L"Rustam", L"" },
+    { L"Serg M.", L"" },
+    { L"trakher_kotov", L"" },
+    { L"Алексей Л.", L"" },
+    { L"Андрей К.", L"" },
+    { L"Владимир В.", L"" },
+    { L"Дмитрий З.", L"" },
+    { L"Дмитрий П.", L"" },
+    { L"ДМИТРИЙ0", L"" },
+    { L"Иван А.", L"" },
+    { L"Сергулёк", L"" },
+    { L"Элит Батькович", L"" },
+    { L"Dima E.", L"" },
+    { L"Huge 45668", L"" },
+    { L"Roman R.", L"" },
+    { L"Rusich51", L"" },
+    { L"tip-ok", L"" },
+    { L"Dmitry", L"" },
     { L"Особое спасибо", NULL },
     { L"Сергей Ludo13", L"За тесты." },
     { L"Поддержать проект", NULL },

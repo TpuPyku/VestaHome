@@ -61,15 +61,69 @@ static int BtPowerState()   // BT_POW_* (no proxy, or one older than BT_CMD_POWE
     return b && b->magic == BT_SHM_MAGIC ? (int)b->power : BT_POW_ON;
 }
 
+// The log of the commands (btcmdlog.h; the asks every 2 s left out): sent with the state, then the outcome (BtCmdLogTick)
+static struct { int cmd; LONG seq; DWORD tick; } s_btLog;
+
+static void BtCmdLabel(int cmd, wchar_t* s)
+{
+    const wchar_t* n = BtCmdName(cmd);
+    if (n)
+        _snwprintf(s, 24, L"%d (%s)", cmd, n);
+    else
+        _snwprintf(s, 24, L"%d", cmd);
+    s[23] = 0;
+}
+
+static void BtCmdLogSent(BtShm* b, int cmd, bool overwrote)
+{
+    wchar_t c[24];
+    BtCmdLabel(cmd, c);
+    int vol, mute, src;
+    VolGet(&vol, &mute, &src);
+    const BtState& st = b->st;
+    VLog(L"BT: команда %s%s; A2DP %d, AVRCP %d, HF %d, играет %d, источник MCU %d", c,
+         overwrote ? L" - прокси не взял прошлую, пишу поверх" : L"", st.av, st.avrcp, st.hf, st.playing, src);
+    s_btLog.cmd = cmd;
+    s_btLog.seq = b->cmdSeq;
+    s_btLog.tick = GetTickCount();
+}
+
+static void BtCmdLogTick()   // (the 1 s timer) the outcome of the command logged last
+{
+    BtShm* b = s_btLog.cmd ? BtShmGet() : NULL;
+    if (!b)
+        return;
+    int o = BtCmdOutcome(s_btLog.seq, b->cmdDone, s_btLog.tick, GetTickCount());
+    if (o == BTO_WAIT)
+        return;
+    wchar_t c[24];
+    BtCmdLabel(s_btLog.cmd, c);
+    if (o == BTO_DONE)
+        VLog(L"BT: команда %s -> %d за %u мс", c, b->cmdResult, (unsigned)(GetTickCount() - s_btLog.tick));
+    else if (o == BTO_PASSED)
+        VLog(L"BT: команда %s выполнена (ответ затёрт следующей)", c);
+    else
+        VLog(L"BT: команда %s - прокси не выполнил за %d с (жив ли BT-прокси в оболочке?)", c, kBtCmdLostMs / 1000);
+    s_btLog.cmd = 0;
+}
+
 static void BtCmd(int cmd)
 {
     BtShm* b = BtShmGet();
-    if (!b || b->magic != BT_SHM_MAGIC || (cmd != BT_CMD_POWER && b->power != BT_POW_ON))   // (off: the proxy
-        return;                                                                            // refuses it anyway)
+    bool log = !BtCmdQuiet(cmd);
+    if (!b || b->magic != BT_SHM_MAGIC || (cmd != BT_CMD_POWER && b->power != BT_POW_ON)) {   // (off: the proxy
+        if (log)                                                                             // refuses it anyway)
+            VLog(L"BT: команда %d не послана - %s", cmd, !b || b->magic != BT_SHM_MAGIC ? L"нет BT-прокси"
+                 : L"Bluetooth выключен");
+        return;
+    }
     BtCmdWait(b);
+    bool overwrote = b->cmdDone != b->cmdSeq;
     s_btSent = GetTickCount();
     b->cmd = cmd;
     InterlockedIncrement((LONG*)&b->cmdSeq);
+    if (log)
+        BtCmdLogSent(b, cmd, overwrote);
     static HANDLE s_ev;
     if (!s_ev)
         s_ev = CreateEvent(NULL, FALSE, FALSE, BT_CMD_EVENT);
@@ -1586,7 +1640,7 @@ static void ScrSetBt(HDC dc)
         int pw = BtPowerState();   // the switch shows the stack's state, not the wish
         s_on[T_BT] = pw == BT_POW_ON || pw == BT_POW_GOING_ON;
         // (one a row: "Сопряжённые" was cut off at 8, the user 2026-11-22; 10 with "Книга", + the OBD's row)
-        int y = SetScrollBegin(dc, pw == BT_POW_ON ? 10 + kObdOn : 1);
+        int y = SetScrollBegin(dc, pw == BT_POW_ON ? 10 + 2 * kObdOn : 1);
         SetRowS(dc, y, L"Bluetooth", pw == BT_POW_GOING_OFF ? L"выключаю… (до 10 с)" : pw == BT_POW_GOING_ON ? L"включаю…"
                                     : pw == BT_POW_OFF ? L"выключен — телефоны не подключаются" : L"включён");
         Toggle(dc, 640, y + 10 + kSetPad, T_BT);
@@ -1603,6 +1657,10 @@ static void ScrSetBt(HDC dc)
             wcscpy(s, bt.ready ? L"нет" : L"Bluetooth оболочки ещё не запущен");
         }
         SetRowS(dc, y += kSetHS, L"Телефон", s);
+        bool phoneOn = bt.hf >= 1 || bt.av >= 1;   // (the user 2026-12-01: let it go, to connect another paired one)
+        if (phoneOn || BtLastAddr()[0])
+            Button(dc, 512, y + 8 + kSetPad, 200, 40, phoneOn ? L"Отключить" : L"Подключить", B_N, IC_NONE, 15, 0,
+                   phoneOn ? A_BTDISC : A_BTCONNECT);
         const wchar_t* av = bt.av == 2 ? L"играет" : bt.av == 1 ? L"подключена" : bt.av == 0 ? L"нет" : L"—";
         const wchar_t* hf = bt.hf == 2 ? L"подключены" : bt.hf == 0 ? L"нет" : L"—";
         wchar_t bs[40] = L"", ss[40] = L"";
@@ -1637,6 +1695,10 @@ static void ScrSetBt(HDC dc)
         SetRowS(dc, y += kSetHS, L"Сопряжённые", s[0] ? s : L"—", !kObdOn, A_SCREEN, S_BT_PAIRED);
         Chevron(dc, 680, y + 12 + kSetPad);
         if (kObdOn) {   // (OBD again 2026-11-29: Bluetooth for it or for the phone, one at a time - btowner.h)
+            static const wchar_t* const kOwn[2] = { L"Телефон", L"OBD" };
+            s_seg[G_BTOWNER] = BtOwner();   // (the user 2026-12-03: the clear switch)
+            SetRowS(dc, y += kSetHS, L"Bluetooth для", L"одно за раз");
+            Seg(dc, 472, y + 6 + kSetPad, 240, 44, kOwn, 2, G_BTOWNER, 15);
             SetRowS(dc, y += kSetHS, L"OBD-адаптер (ELM327)",
                     BtOwner() == BTO_OBD ? L"Bluetooth у адаптера, телефон отключён"
                                          : L"поиск, сопряжение, опрос, «Слушать ID»", true, A_SCREEN, S_SET_OBD);
@@ -1690,8 +1752,10 @@ static void ScrBtPaired(HDC dc)
         _snwprintf(sub, 64, L"%S%s", bt.pairedAddr[i], on ? L" · подключён" : L"");
         sub[63] = 0;
         RSel(dc, 256, y, 456, kRowH, 10, on, false, kPanel2);
-        T(dc, 272, y + 23, nm[0] ? nm : L"без имени", 18, on ? kOrange : kText, 700, AL_START, 296);
-        T(dc, 272, y + 44, sub, 14, on ? kOrange : kMuted, 400, AL_START, 296);
+        T(dc, 272, y + 23, nm[0] ? nm : L"без имени", 18, on ? kOrange : kText, 700, AL_START, 186);
+        T(dc, 272, y + 44, sub, 14, on ? kOrange : kMuted, 400, AL_START, 186);
+        // this phone connected now / let go (the user 2026-12-01: another paired phone at once)
+        Button(dc, 466, y + 9, 112, 34, on ? L"Отключить" : L"Подключить", B_N, IC_NONE, 13, 0, A_BTPAIRCONN, i);
         Button(dc, 584, y + 9, 112, 34, s_pairedAsk == i ? L"Точно?" : L"Удалить", s_pairedAsk == i ? B_SEL : B_N,
                IC_NONE, 13, 0, A_BTUNPAIR, i);
     }
@@ -1709,6 +1773,7 @@ static int    s_obdFoundN, s_obdPin;   // s_obdPin: kObdPins
 static wchar_t s_obdAddr[18];        // the adapter chosen (ini obd.addr), "" none
 static LONG   s_obdEvSeen = -1;        // the proxy's events read so far; -1: no search asked
 static DWORD  s_obdSearchTick;
+static bool   s_obdKeyLost;    // the adapter asked a pairing itself while it had Bluetooth: its key lost (btowner.h)
 static DWORD  s_obdPairTick;   // our pairing asked, not ended yet (0: none) - no connecting meanwhile (HU 2026-10-29:
                                // "Подключить" 3 s after "Сопрячь", the PIN's request came in its middle)
 static const char* const kObdPins[2] = { "1234", "0000" };
@@ -1902,6 +1967,11 @@ static void PairTick()   // once a second: the visibility's end, a phone's reque
         bool shell = FindWindow(NULL, L"RadioCommWindow") != NULL;
         VLog(L"bt: запрос сопряжения %S «%S» код %S%s", s_pairAsk.addr, s_pairAsk.name, s_pairAsk.code,
              ours ? L" (наш, подтверждает загрузчик)" : !s_visUntil && shell ? L" (спросит оболочка)" : L"");
+        char obd[18];   // (the adapter's own, not ours: it asks one at each connect when its key is lost - HU 2026-12-02)
+        WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, obd, sizeof(obd), NULL, NULL);
+        obd[17] = 0;
+        if (BtOwner() == BTO_OBD && !s_obdPairTick && BtOwnerForPair(s_pairAsk.addr, obd) == BTO_OBD)
+            s_obdKeyLost = true;
         if (!ours && (s_visUntil || !shell)) {
             Go(S_BT_PAIRASK, true);
             if (!IsWindowVisible(s_wnd) || GetForegroundWindow() != s_wnd) {

@@ -43,7 +43,7 @@ int main()
     f = Good(); f.sv = 1;
     Check(GateProblems(f) == GATE_SV, "desay_sdk_api without one - told");
     f = Good(); f.shellSw = 0;
-    Check(GateProblems(f) == GATE_SHELL && !GateAllows(GateProblems(f)), "no shell version - refused");
+    Check(GateProblems(f) == GATE_SHELL && GateAllows(GateProblems(f)), "no shell version (1.3.6.1 panel's 2017 shell) - told, allowed");
     f = Good(); f.canPanel = true;
     Check(GateProblems(f) == GATE_CANPANEL && !GateAllows(GateProblems(f)),
           "the CAN panel without \Windows\Init.exe (the second build: who starts the shell - unknown) - refused");

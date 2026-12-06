@@ -359,7 +359,9 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         p.Line(f, 3);
         break;
     }
-    case IC_REPEAT: {
+    case IC_REPEAT:
+    case IC_REPEAT_DIR:   // (the skin's picture; drawn - as the repeat, RepeatBtn adds its badge)
+    case IC_REPEAT_ONE: {
         double a[] = { 33, 7, 38, 12, 33, 17 };
         double b[] = { 15, 31, 10, 36, 15, 41 };
         p.L2(8, 22, 8, 18);
@@ -610,6 +612,11 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         p.ArcP(24, 23, 14, 0, 180);
         p.L2(24, 37, 24, 43);
         p.L2(17, 43, 31, 43);
+        break;
+    case IC_PLUGIN:   // the add-ons page (the user 2026-11-30): a puzzle piece - a square, its knobs on top and right
+        p.Box(6, 16, 34, 42, 3);
+        FillDot(dc, x, y, size, 20, 14, 6, c);
+        FillDot(dc, x, y, size, 36, 29, 6, c);
         break;
     case IC_AAUTO:   // Android Auto (the add-on's button, the user 2026-11-14): its "A" - a road going up to a point
         p.L2(6, 41, 24, 7);
@@ -1473,6 +1480,12 @@ static int T(HDC dc, int x, int y, const wchar_t* s, int size, COLORREF c, int w
     return left + w;
 }
 
+// Whether T cuts s with its ellipsis: too wide for maxw even at T's smallest size (an add-on's full text, plugscr.h)
+static bool TCut(HDC dc, const wchar_t* s, int size, int weight, int maxw)
+{
+    return s && s[0] && TextWidth(dc, s, size < 10 ? size : 10, weight) > maxw;
+}
+
 // A widget's status or error: words wrapped into up to `lines` lines of maxw (the size kept), the last one cut
 // with an ellipsis; baselines y, y + lineH, ... Returns the lines used.
 static int TWrap(HDC dc, int x, int y, const wchar_t* s, int size, COLORREF c, int weight, int maxw, int lines,
@@ -2320,11 +2333,10 @@ static const NavItem kNav[6] = { { IC_HOME, L"Главная", S_HOME }, { IC_RA
                                  { IC_APPS, L"Приложения", S_APPS }, { IC_GEAR, L"Настройки", S_SETTINGS } };
 static Screen s_media = S_AUDIO;
 
-// Add-ons' buttons (vh_plugins.inc, up to two): sections 6 and 7, placed before "Settings"; the places share the bar.
+// The add-ons page's button (vh_plugins.inc, plugpage.h: with at least one add-on): section 6, before "Settings".
 static int PlugNavCount();
 static Icon PlugNavIcon(int k);
 static const wchar_t* PlugNavLabel(int k);
-static int PlugNavSection();
 
 static int NavItems() { return 6 + PlugNavCount(); }   // the sections (the day / night key not counted)
 static int NavPos(int i) { int a = PlugNavCount(); return i < 5 ? i : i == 5 ? 5 + a : 5 + (i - 6); }
@@ -2345,8 +2357,8 @@ static int Section(Screen s)
         return 3;
     case S_APPS:
         return 4;
-    case S_PLUGIN:
-        return PlugNavSection();   // an add-on's screen with its own button: its section, else none
+    case S_PLUGINS:
+        return 6;   // the add-ons page (an add-on's own screen: none, its "back" instead)
     case S_SETTINGS: case S_SET_SOUND: case S_SET_BALANCE: case S_SET_SCREEN: case S_SET_RADIO: case S_SET_BT:
     case S_SET_WIFI: case S_SET_VIDEO: case S_SET_PHOTO: case S_INFO: case S_SET_CAR: case S_SET_VOLUME:
     case S_SET_OBD: case S_BT_PAIRED: case S_BT_PAIRNEW: case S_SET_THEME: case S_WIFI_SAVED: case S_SET_PLUGINS:
@@ -2482,11 +2494,10 @@ static void NavBar(HDC dc, int active)
         bool night = i == items;
         int cx = night ? NavCxPos(items) : NavCx(i);
         Icon ic = !night ? NavIc(i) : s_night ? IC_SUN : IC_MOON;
-        Screen to = i == 2 ? s_media : i < 6 ? kNav[i].to : night ? S_NONE : S_PLUGIN;
+        Screen to = i == 2 ? s_media : i < 6 ? kNav[i].to : night ? S_NONE : S_PLUGINS;
         bool on = i == active && !anim;
-        Action a = night ? A_NIGHT : i >= 6 ? (i == active ? A_NONE : A_PLUGNAV)
-                   : i == active && s_histLen == 0 && s_screen == to ? A_NONE : A_NAV;
-        bool d = Zone(cx - sp / 2, 416, sp, 64, a, i >= 6 && !night ? i - 6 : to);
+        Action a = night ? A_NIGHT : i == active && s_histLen == 0 && s_screen == to ? A_NONE : A_NAV;
+        bool d = Zone(cx - sp / 2, 416, sp, 64, a, to);
         if (i == animIc && !d)
             continue;
         int w = on ? NavPillW(dc, i) : 64, x = NavPillX(cx, w);
@@ -2600,18 +2611,25 @@ enum { kSetH = 56, kSetHS = 61, kSetPad = (kSetHS - kSetH) / 2 };
 
 // A settings row's own part (the settings' and the widgets' settings' rows): the label 18 and the second line 13
 // (design 0.6), the button of the label part (zoneW, with an action), the separator (sepW) unless last; true pressed.
+enum { kRowLabel = 18, kRowSub = 13 };   // a row's text sizes (RowCore, RowCut)
+
 static bool RowCore(HDC dc, int x, int y, int h, int zoneW, int sepW, int textW, const wchar_t* label,
                     const wchar_t* sub, Action a, int arg, bool last)
 {
     bool down = a != A_NONE && Zone(x, y + 2, zoneW, h - 4, a, arg);
     if (down)
         R(dc, x, y + 2, zoneW, h - 4, 10, kOrange);
-    T(dc, x + 10, y + h / 2 + (sub ? -2 : 7), label, 18, down ? kInk : kText, 400, AL_START, textW);
+    T(dc, x + 10, y + h / 2 + (sub ? -2 : 7), label, kRowLabel, down ? kInk : kText, 400, AL_START, textW);
     if (sub)
-        T(dc, x + 10, y + h / 2 + 17, sub, 13, down ? kInk : kDim, 400, AL_START, textW);
+        T(dc, x + 10, y + h / 2 + 17, sub, kRowSub, down ? kInk : kDim, 400, AL_START, textW);
     if (!last)
         Sep(dc, x, y + h - 1, sepW);
     return down;
+}
+
+static bool RowCut(HDC dc, int textW, const wchar_t* label, const wchar_t* sub)   // RowCore would cut its text
+{
+    return TCut(dc, label, kRowLabel, 400, textW) || TCut(dc, sub, kRowSub, 400, textW);
 }
 
 static void SetRow(HDC dc, int y, const wchar_t* label, const wchar_t* sub = NULL, bool last = false,

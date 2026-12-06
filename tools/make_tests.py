@@ -40,9 +40,12 @@ PLAN = (
     # installer - the logos are the stations'; in VestaHome's content, VHContent)
     (os.path.join(V, 'VestaHome', 'VestaHome', 'VHContent'), r'ResidentFlash\VHContent',
         ('RadioLogos',)),
+    # VestaHome's themes, a folder each (the user 2026-12-05; picked in "Настройки -> Экран -> Тема")
+    (os.path.join(V, 'VestaHome', 'themes'), r'ResidentFlash\VHContent\Skin',
+        ('Blue Mist',)),
     # the user widgets' examples and their guide (VestaHome reads \ResidentFlash\VHContent\VHWidgets\*.ini)
     (os.path.join(V, 'VestaHome', 'VestaWidgets'), r'ResidentFlash\VHContent\VHWidgets',
-        ('README.txt', 'demo.ini', 'demo.txt', 'navi.ini', 'navi.mscr', 'probki.ini')),
+        ('README.txt', 'demo.ini', 'demo.txt', 'navi.ini', 'navi.mscr', 'probki.ini', 'assistant.ini')),
     (os.path.join(VL, 'LaunchInstall', 'LaunchInstall'), r'SDCard\LaunchInstall',
         ('LaunchInstall.exe',)),
     # the installers through the stock shell's "Navigation" (it runs exactly \SDMemory\UPDATE\Updater.exe): the
@@ -66,6 +69,10 @@ PLAN = (
     # the add-on "Умный дом" (its own closed repo VestaSmartHome, MQTT - the user 2026-11-16)
     (os.path.join(ROOT, 'VestaSmartHome', 'VestaSmartHome'), r'ResidentFlash\VHContent\VHPlugins\VestaSmartHome',
         ('VestaSmartHome.exe',)),
+    # the add-on "Бортовой компьютер" (its own closed repo VestaTrip, CAN through VestaCore vcan3shm - the user
+    # 2026-11-30); car\: its car's pictures (*.vcp, its tools\make_car.py - the user 2026-12-02)
+    (os.path.join(ROOT, 'VestaTrip', 'VestaTrip'), r'ResidentFlash\VHContent\VHPlugins\VestaTrip',
+        ('VestaTrip.exe', 'car')),
 )
 
 

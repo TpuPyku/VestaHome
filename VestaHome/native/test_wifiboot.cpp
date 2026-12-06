@@ -50,6 +50,12 @@ int main()
     unsigned late = 0xFFFFF000u;
     Check(StallDue(true, late, late + kStallMs, 2, 1), "the tick count wrapped meanwhile");
     Check(kStallMs == 15000, "15 s");
+    // WZC hung: one step of 30 s
+    Check(!WifiHungNow(true, 1000, 1000 + kHungMs - 1), "hung: 29.999 s in a step - not yet");
+    Check(WifiHungNow(true, 1000, 1000 + kHungMs), "hung: 30 s in a step");
+    Check(!WifiHungNow(false, 1000, 1000 + 600000), "hung: not in a step - no");
+    Check(WifiHungNow(true, late, late + kHungMs), "hung: the tick count wrapped meanwhile");
+    Check(kHungMs == 30000, "30 s a hung step");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

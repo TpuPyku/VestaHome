@@ -12,15 +12,18 @@ set VH=..\..\VestaHome\native
 set BR=..\..\third_party\bearssl-0.6
 set COMPAT=..\..\third_party\compat
 cd /d "%~dp0"
+rem VestaCore (vlogfile.cpp: the log per boot, usbcli.h) - the sibling working repo, else the submodule core\
+set CORE=%~dp0..\..\..\VestaCore
+if not exist "%CORE%\vlogfile.cpp" set CORE=%~dp0..\..\core
 if not exist obj\arm mkdir obj\arm
 if not exist obj\pc  mkdir obj\pc
 if not exist "%OUT%" mkdir "%OUT%"
 if not exist %VH%\obj\bearssl_arm.lib call %VH%\build_bearssl.bat || goto fail
 
 echo === ARM (Windows CE)
-"%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c vtether.cpp rndis.cpp adb.cpp /Foobj\arm\ ^
+"%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c vtether.cpp rndis.cpp adb.cpp "%CORE%\vlogfile.cpp" /Foobj\arm\ ^
   /DUNICODE /D_UNICODE /DUNDER_CE=0x420 /D_WIN32_WCE=0x420 /DWINCE /DARM /D_ARM_ /DARMV4 /DNDEBUG ^
-  /I"%BR%\inc" /I"%COMPAT%" /I"%SDK%\Include" /I"%VC%\ce\include"
+  /I"%BR%\inc" /I"%COMPAT%" /I"%SDK%\Include" /I"%VC%\ce\include" /I"%CORE%"
 if errorlevel 1 goto fail
 rem the network adapter (NDIS 5.1 miniport, step 2): the unit's NDIS only
 "%VC%\ce\bin\x86_arm\cl.exe" /nologo /O2 /W3 /GS- /TP /c ndismp.cpp /Foobj\arm\ ^
@@ -29,7 +32,7 @@ rem the network adapter (NDIS 5.1 miniport, step 2): the unit's NDIS only
 if errorlevel 1 goto fail
 "%VC%\ce\bin\x86_arm\link.exe" /nologo /DLL /SUBSYSTEM:WINDOWSCE,4.20 /MACHINE:ARM ^
   /OUT:"%OUT%\VestaTether.dll" /IMPLIB:obj\arm\VestaTether.lib /DEF:vtether.def obj\arm\vtether.obj obj\arm\rndis.obj ^
-  obj\arm\adb.obj obj\arm\ndismp.obj %VH%\obj\bearssl_arm.lib ^
+  obj\arm\adb.obj obj\arm\ndismp.obj obj\arm\vlogfile.obj %VH%\obj\bearssl_arm.lib ^
   /LIBPATH:"%SDK%\Lib\armv4" /LIBPATH:"%VC%\ce\lib\armv4" coredll.lib corelibc.lib ndis.lib /NODEFAULTLIB:oldnames.lib
 if errorlevel 1 goto fail
 

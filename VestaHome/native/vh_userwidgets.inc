@@ -288,6 +288,11 @@ static bool UserWgRead(UserWg& w)
 // the log. The phone's assistant: Bluetooth's voice dial (the user 2026-11-21: Alice starts).
 static void VhDo(int act, const wchar_t* who)
 {
+    if (act == VHA_GLASS) {   // an add-on's new trouble codes (VestaTrip): as VestaHome's own OBD adapter's
+        VLog(L"%s: новые ошибки блоков - звук стекла", who);
+        GlassPlay();
+        return;
+    }
     if (act != VHA_ASSISTANT) {
         wcscpy(s_status, L"нет такого действия VestaHome");
         VLog(L"%s: нет такого действия VestaHome", who);
@@ -352,6 +357,7 @@ static void UserWgRun(const UserWg& w, const wchar_t* cmd, const wchar_t* why)
             return;
         }
     }
+    WaitSnap();   // (the windows before its start: VestaCore vappwait.h)
     PROCESS_INFORMATION pi;
 #ifdef UNDER_CE
     BOOL ok = CreateProcess(exe, args[0] ? args : NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi);
@@ -366,13 +372,9 @@ static void UserWgRun(const UserWg& w, const wchar_t* cmd, const wchar_t* why)
     VLog(L"виджет %s: %s - %s %s", w.key, why, cmd, ok ? L"запущен" : L"не запустился");
     if (ok) {
         CloseHandle(pi.hThread);
+        if (!args[0])   // a program (not a script): its window brought up when it comes
+            WaitStart(-2, pi.dwProcessId);
         CloseHandle(pi.hProcess);
-        if (!args[0]) {   // a program (not a script): its window brought up when it comes
-            s_waitApp = -2;
-            s_waitPid = pi.dwProcessId;
-            s_waitTick = GetTickCount();
-            SetTimer(s_wnd, TIMER_WAIT, 300, NULL);
-        }
     }
 }
 
@@ -554,6 +556,17 @@ static DWORD WINAPI UserWgThread(LPVOID)
         }
     }
     return 0;
+}
+
+// The internet has just come (home.cpp's timer; a tester 2026-12-01: «Пробки» stayed old as the weather did - its
+// failed fetch waited its every= after the start): the widgets with url= fetched again at once
+static void UserWgNetCame()
+{
+    EnterCriticalSection(&s_uwCs);
+    for (int i = 0; i < s_uwCount; i++)
+        if (s_uw[i].url[0])
+            s_uw[i].fetchTick = 0;
+    LeaveCriticalSection(&s_uwCs);
 }
 
 static int CmpUserWg(const void* a, const void* b) { return wcscmp(((const UserWg*)a)->key, ((const UserWg*)b)->key); }

@@ -683,13 +683,28 @@ static bool CamCheck(const Gps& g)
     return s_camNear != was || s_camNearDist / 50 != wasDist;
 }
 
-static bool OutsideTemp(int* t)
+// The car's outside sensor: the CAN module's (COM3, VestaCore vcan3shm: whoever of ours reads it - VestaHome's bridge or
+// VestaTrip), else the MCU's climate message.
+static bool CarOutside(int* t)
 {
+    VCan3 c;
+    DWORD age;
+    if (VCan3ShmGet(&c, &age) && age < kVCan3FreshMs && c.hasAir) {
+        *t = c.airC;
+        return true;
+    }
     Hvac h;
-    if (HvacGet(&h) && h.outer > -100) {   // the car's own sensor
+    if (HvacGet(&h) && h.outer > -100) {
         *t = h.outer;
         return true;
     }
+    return false;
+}
+
+static bool OutsideTemp(int* t)
+{
+    if (CarOutside(t))   // the car's own sensor
+        return true;
     Weather w;
     WxGet(&w);
     *t = w.temp;

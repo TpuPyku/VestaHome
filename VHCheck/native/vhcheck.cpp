@@ -7,8 +7,8 @@
 // read-only (COM3: whether the CAN panel's can_panel.exe holds it; VSP4/VSP5: what it hands out), a write into the
 // shell's folder, the MCU as a client for 20 s (as McuProbe), and - asked first, put back after - whether the CAN
 // panel's always-on-top window can be hidden or stayed under a top window of ours (it would lie over VestaHome).
-// The log always (one run by hand, no VestaHome to switch logs on): \SDMemory\VestaLogs\VHCheck.log, else the USB
-// disk's. Any firmware of this unit (the user 2026-11-20): its parts named by their build (FwKnown) - the CAN panel
+// The log always (one run by hand, no VestaHome to switch logs on): \SDMemory\VestaLogs\VHCheck_<boot>[_<date>].log,
+// else the USB disk's. Any firmware of this unit (the user 2026-11-20): its parts named by their build (FwKnown) - the CAN panel
 // carries 4123's OS with 4125's \ResidentFlash. On the PC (VHCheckPC.exe <folders>): the same for a firmware
 // unpacked there - the files, their functions, the firmware - each unit path looked for by its file name in the
 // folders (MAIN's 4125_unpacked, the \ResidentFlash modules of its SwDnl.upg by tools/upg_extract.py).
@@ -18,6 +18,7 @@
 #include <stdarg.h>
 #include "pecheck.h"
 #include "privacy.h"
+#include "vlogfile.h"   // VestaCore: a log per boot
 #include "needs.inc"
 #include "../../SPIPower/install/md5.h"
 
@@ -90,8 +91,8 @@ static bool LogPlace()   // the SD card, else a USB disk; neither - not run (the
         wchar_t dir[MAX_PATH];
         _snwprintf(dir, MAX_PATH, L"%s\\VestaLogs", kVol[i]);
         CreateDirectory(dir, NULL);
-        _snwprintf(s_log, MAX_PATH, L"%s\\VHCheck.log", dir);
-        return true;
+        if (VLogPath(dir, L"VHCheck", s_log))   // VHCheck_<boot>[_<date>].log: a file per boot (VestaCore vlogfile)
+            return true;
     }
     return false;
 }
@@ -199,7 +200,7 @@ static unsigned char* FileFacts(const wchar_t* path, int* outLen, bool keep)
         _snwprintf(ver, 48, L", версия %u.%u.%u.%u", v[0], v[1], v[2], v[3]);
     Log(L"  %s: %d Б, md5 %s%s%s%s, экспортов %d", path, len, md, when[0] ? L", сборка " : L"", when, ver,
         f.pe ? f.exports : 0);
-    if (ver[0] && wcsstr(path, L"can_panel.exe"))
+    if (ver[0] && wcsstr(path, L"can_panel"))   // (or can_panel_orig.exe under VestaHome's loader, 2026-12-04)
         Sum(L"CAN-панель:%s", ver + 1);
     if (!keep) {
         free(b);
@@ -216,7 +217,8 @@ static void Files()
         L"\\ResidentFlash\\navigation\\app\\G3NavHMI.exe", L"\\ResidentFlash\\navigation\\app\\G3NavHMI_orig.exe",
         L"\\ResidentFlash\\navigation\\app\\NCL_BT.DLL", L"\\ResidentFlash\\navigation\\app\\NCL_BaseCom.dll",
         L"\\Windows\\SPIPowerMgr_OS.dll", L"\\Windows\\pic.dll", L"\\Windows\\vsp.dll", L"\\Windows\\virtualserial.dll",
-        L"\\ResidentFlash\\CAN\\can_panel.exe", L"\\ResidentFlash\\dll\\xBtProt.dll",
+        L"\\ResidentFlash\\CAN\\can_panel.exe", L"\\ResidentFlash\\CAN\\can_panel_orig.exe",
+        L"\\ResidentFlash\\dll\\xBtProt.dll",
         L"\\ResidentFlash\\navigation\\app\\Config\\ExternNavi.cfg", L"\\ResidentFlash\\SwUpdate.flag",
         L"\\ResidentFlash\\CreateProcessFail.flag",
     };
@@ -941,6 +943,8 @@ static void CanPanel()
     CanWin c;
     memset(&c, 0, sizeof(c));
     c.pid = PidOf(L"can_panel.exe");
+    if (!c.pid)
+        c.pid = PidOf(L"can_panel_orig.exe");   // (started by VestaHome's loader in its place, 2026-12-04)
     if (!c.pid) {
         Sum(L"can_panel.exe: не запущен");
         return;

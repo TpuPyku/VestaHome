@@ -429,7 +429,9 @@ static bool Monitor(HANDLE h, int id)   // false: the link lost
     ObdMonCmd(cra, sizeof(cra), id);
     const char* const start[3] = { "ATH1", "ATCAF0", cra };
     bool ok = ElmSteps(h, start, 3) && LinkWrite(h, "ATMA\r", 5) && MonRead(h, f, &m, id);
-    static const char* const end[4] = { "", "ATCRA", "ATCAF1", "ATH0" };
+    // (HU 2026-11-30: a "v1.5" clone answers a bare "ATCRA" with "?", the filter stays and every PID after is
+    // "NO DATA"; ATAR - automatic receive, ELM327 1.0 on - drops it too)
+    static const char* const end[4] = { "", "ATAR", "ATCAF1", "ATH0" };
     ok = ok && ElmSteps(h, end, 4);
     MonFlush(f, &m);
     if (f != INVALID_HANDLE_VALUE)

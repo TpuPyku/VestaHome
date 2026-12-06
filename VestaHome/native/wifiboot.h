@@ -30,6 +30,16 @@ static bool StallDue(bool busy, unsigned since, unsigned now, unsigned step, uns
     return busy && step != logged && now - since >= (unsigned)kStallMs;
 }
 
+// WZC hung (the research 2026-12-01: 9 of 9 stalls came 1-4 s after a BT modem's connect that got no answer, and
+// every call after hung until a reboot): the thread in one step that long - no use trying the radio again; the user
+// is told to reboot.
+enum { kHungMs = 30000 };
+
+static bool WifiHungNow(bool busy, unsigned since, unsigned now)
+{
+    return busy && now - since >= (unsigned)kHungMs;
+}
+
 // The known networks' auto join (the poll): `last` the last try (0 none), `unlisted` - it found the network not yet in
 // the SDK's list (WZC sees a hotspot seconds before the SDK does, HU 2026-11-26: the boot's one try failed so, then a
 // minute's wait): again in 10 s, else in a minute (a refusal, or the join under way).

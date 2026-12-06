@@ -60,7 +60,7 @@ static bool VidEnsureWnd()
     return s_vidWnd != NULL;
 }
 
-static bool VidPlay(int i);
+static bool VidPlay(int i, int at = 0);
 
 // After every frame: the picture is shown only on the player's screen, with VestaHome in front, a video open and
 // the car standing (or allowed). The picture is a hardware overlay: hiding our window leaves it on top of
@@ -81,9 +81,7 @@ static void VidSync()
         s_vidParkPos = s_vidState == VID_ENDED ? 0 : pos;
         s_vidState = VID_PAUSED;
     } else if (show && s_vidParked) {
-        double pos = s_vidParkPos;
-        if (VidPlay(s_vpCur))
-            s_vidSeekTo = pos;   // VidTick seeks once the file is open
+        VidPlay(s_vpCur, (int)s_vidParkPos);   // (VidTick seeks once the file is open)
         return;
     }
     if (show) {
@@ -114,7 +112,8 @@ static void VidOpenDir(const wchar_t* dir)
     ListOpenDir(dir, s_vidDir, s_vids, &s_vidCount, kVidMax, 1);
 }
 
-static bool VidPlay(int i)
+// at: the place to start from, s (VidTick seeks once the file is open; video.pos after a restart)
+static bool VidPlay(int i, int at)
 {
     ResumeByUser();
     if (i < 0 || i >= s_vpCount)
@@ -137,7 +136,7 @@ static bool VidPlay(int i)
     path[MAX_PATH - 1] = 0;
     s_vidMsg[0] = 0;
     s_vidParked = false;
-    s_vidSeekTo = 0;
+    s_vidSeekTo = at > 0 ? at : 0;
     if (!VideoOpen(path, s_vidWnd, s_cfg.videoStretch, s_vidMsg, 160)) {
         VLog(L"видео: %s не открылось: %s", path, s_vidMsg);
         s_vidState = VID_ERROR;
@@ -150,12 +149,13 @@ static bool VidPlay(int i)
     wcscpy(s_cfg.videoDir, s_vpDir);
     wcsncpy(s_cfg.videoFile, s_vp[i], MAX_PATH - 1);
     s_cfg.videoFile[MAX_PATH - 1] = 0;
+    s_cfg.videoPos = at > 0 ? at : 0;
     SaveCfg();
     return true;
 }
 
-// The playlist = the videos of `dir`, starting with `file`.
-static bool VidLoadDir(const wchar_t* dir, const wchar_t* file)
+// The playlist = the videos of `dir`, starting with `file` (at: from that place, s - video.pos after a restart).
+static bool VidLoadDir(const wchar_t* dir, const wchar_t* file, int at = 0)
 {
     FreeNames(s_vp, &s_vpCount);
     wcsncpy(s_vpDir, dir, MAX_PATH - 1);
@@ -163,10 +163,13 @@ static bool VidLoadDir(const wchar_t* dir, const wchar_t* file)
     s_vpCount = ReadMusicDir(s_vpDir, s_vp, kVidMax, false, true);
     s_vpCur = -1;
     int start = 0;
+    bool found = false;
     for (int i = 0; file && i < s_vpCount; i++)
-        if (!_wcsicmp(s_vp[i], file))
+        if (!_wcsicmp(s_vp[i], file)) {
             start = i;
-    return s_vpCount > 0 && VidPlay(start);
+            found = true;
+        }
+    return s_vpCount > 0 && VidPlay(start, found ? at : 0);
 }
 
 static void VidPick(int i)
@@ -216,7 +219,23 @@ static void VidToggle()
         VideoPause(false);
         s_vidState = VID_PLAYING;
         MediaSource();
-    } else if (s_cfg.videoDir[0]) {   // nothing open: the last video
-        VidLoadDir(s_cfg.videoDir, s_cfg.videoFile);
+    } else if (s_cfg.videoDir[0]) {   // nothing open: the last video, from its place
+        VidLoadDir(s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoPos);
+    }
+}
+
+// Once a second: the video's place into the ini (musicpos.h, as the music's: paused or parked - at once, a long
+// one playing - every minute).
+static void VidPosTick()
+{
+    bool open = s_vidState == VID_PLAYING || s_vidState == VID_PAUSED;
+    if (!open || s_vpCur < 0 || s_vidSeekTo > 0)
+        return;   // (not yet at its place: the seek to come)
+    double pos = s_vidParkPos, len = 0;   // (parked: its place kept there)
+    if (!s_vidParked)
+        VideoTimes(&pos, &len);
+    if (MusicPosSave(s_vidState == VID_PLAYING && !s_vidParked, (int)pos, s_cfg.videoPos, (int)len)) {
+        s_cfg.videoPos = (int)pos;
+        CfgSoon(5000);
     }
 }

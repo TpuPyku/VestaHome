@@ -3,10 +3,13 @@
 // Put in place of \ResidentFlash\navigation\app\G3NavHMI.exe; the original is renamed G3NavHMI_orig.exe in the
 // same folder. At the boot it starts VestaHome instead of the stock shell and watches it:
 //   - VestaHome not there, or the flag VestaStub.off on the SD card / USB disk -> the original shell;
-//   - the counter VestaStub.cnt (beside us) counts the starts of VestaHome that did not live a minute: +1 before
-//     each start, 0 once it has run a minute (so at most two writes to the flash per boot); at 3 the original
-//     shell is started instead - the stub is off until the counter is deleted (or set to 0);
-//   - VestaHome fell (an exit code that is not 0) -> started again (the counter above stops a loop);
+//   - VestaStub.cnt (beside us; stubcount.h, the user 2026-12-03: only a real fall, not quick reboots or the battery
+//     off) holds two fuses: the falls we SAW before VestaHome lived a minute (an exit code other than 0 / 3, or the
+//     start failed) - 3 in a row; the boots that ended unseen within its first minute (VestaHome hung or reset the
+//     unit: the "running" mark set before the start was still there at the next boot) - 10 in a row. Either one ->
+//     the original shell instead, the stub off until the file is deleted (a VestaHome install deletes it). A lived
+//     minute zeroes both; the file written only on a change (normally twice per boot: the mark set, then cleared);
+//   - VestaHome fell (an exit code that is not 0 or 3) -> started again (the fuses above stop a loop);
 //   - VestaHome closed itself (code 0) -> the original shell;
 //   - VestaHome closed by VestaHomeInstall updating it (it holds the mutex "VestaHomeUpdate" meanwhile) -> waited
 //     for the update to end, then the new VestaHome (not counted as a failed start).
@@ -15,7 +18,8 @@
 // messages reach nobody, VestaHome's ring included - and answers the messages the shell answered. A process of its
 // own: the watchdog never loads SPIPowerMgr.dll. It falls - started again (3 times); VestaStub.nomcu on the SD card /
 // USB disk - not started (a test without it). It goes before the original shell is started.
-// The log only on removable media: \SDMemory\VestaLogs\VestaStub.log (only with \SDMMC\VestaLogs.on). At the boot the
+// The log only on removable media: \SDMemory\VestaLogs\VestaStub_<boot>[_<date>].log, a file per boot (VestaCore
+// vlogfile; only with \SDMMC\VestaLogs.on). At the boot the
 // card is often not mounted yet (2026-10-24: no VestaStub.log ever): the lines go to RAM (\Temp\VestaStub.log, not the
 // flash) and are copied to the card as soon as it is there.
 // The PC build (testing) maps the HU's paths "\X\..." to "<exe folder>\hu\X\..." and takes the minute from
@@ -34,15 +38,19 @@
 #define STBI_ASSERT(x) ((void)0)
 #define STB_IMAGE_IMPLEMENTATION
 #include "callroute.h"
+#include "stubcount.h"   // when VestaHome is given up for the stock shell
+#include "panelstub.h"   // in place of the CAN panel's can_panel.exe
 #include "clockfix.h"   // (VestaHome's native\: the MCU's clock without its date)
 #include "../../SPIPower/native/mcushm.h"   // VestaHome's ring of MCU messages (ShmPut)
 #include "../../SPIPower/native/mcucmd.h"   // VestaHome's MCU calls (CmdThread)
 #include "../../SPIPower/bt/g_btproxy.h"   // the SDK's functions (g_real[], bt_proxy.cpp built in with BT_HOST)
+#include "../../SPIPower/install/bootarm.h"   // the installer's boot job: its result, our SwDnl.exe's cleanup
+#include "../../SPIPower/install/ourinst.h"   // IsOurInstaller (its mark)
 #include "stb_image.h"
 #include "vupdate.h"   // VestaCore: the update asked from VestaHome (its boot job)
 #include "vtheme.h"    // VestaCore: the accents' table (kVAccents)
+#include "vlogfile.h"  // VestaCore: a log per boot
 
-static const int kMaxFails = 3;
 static wchar_t s_dir[MAX_PATH];   // our folder, with the trailing '\'
 
 static void HuPath(wchar_t* out, const wchar_t* p)   // a path on the HU
@@ -287,6 +295,7 @@ static DWORD WINAPI SplashThread(LPVOID)
 }
 
 static bool s_logFlushed;   // the RAM log copied to the card
+static const wchar_t* s_logName = L"VestaStub";   // its name (in place of the CAN panel: VestaPanel - its own file)
 
 static void Append(const wchar_t* path, const char* b, DWORD n)
 {
@@ -320,13 +329,15 @@ static void Log(const wchar_t* fmt, ...)
     int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof(b), NULL, NULL);
     if (n <= 1)
         return;
-    HuPath(ram, L"\\Temp\\VestaStub.log");
+    wchar_t tmp[MAX_PATH];
+    _snwprintf(tmp, MAX_PATH - 1, L"\\Temp\\%s.log", s_logName);
+    tmp[MAX_PATH - 1] = 0;
+    HuPath(ram, tmp);
     HuPath(dir, L"\\SDMemory\\VestaLogs");
-    HuPath(path, L"\\SDMemory\\VestaLogs\\VestaStub.log");
     if (!s_logFlushed) {
         Append(ram, b, n - 1);
         CreateDirectory(dir, NULL);   // fails without the card: the lines wait in RAM
-        if (!There(dir))
+        if (!There(dir) || !VLogPath(dir, s_logName, path))
             return;
         HANDLE f = CreateFile(ram, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         if (f != INVALID_HANDLE_VALUE) {   // everything so far, this line included
@@ -339,41 +350,58 @@ static void Log(const wchar_t* fmt, ...)
         s_logFlushed = true;
         return;
     }
-    Append(path, b, n - 1);
+    if (VLogPath(dir, L"VestaStub", path))
+        Append(path, b, n - 1);
 }
 
-static int ReadCount()
+// The give-up counters (stubcount.h) as in VestaStub.cnt; s_cntSaved - what the file holds (written only on a change:
+// the flash)
+static StubCnt s_cntSaved;
+
+static void CntPath(wchar_t* p)
 {
-    wchar_t p[MAX_PATH];
     _snwprintf(p, MAX_PATH - 1, L"%sVestaStub.cnt", s_dir);
     p[MAX_PATH - 1] = 0;
+}
+
+static StubCnt CntRead()
+{
+    wchar_t p[MAX_PATH];
+    CntPath(p);
+    char b[64] = { 0 };
     HANDLE f = CreateFile(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE)
-        return 0;
-    char b[16] = { 0 };
-    DWORD n = 0;
-    ReadFile(f, b, sizeof(b) - 1, &n, NULL);
-    CloseHandle(f);
-    return atoi(b);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD n = 0;
+        ReadFile(f, b, sizeof(b) - 1, &n, NULL);
+        CloseHandle(f);
+    }
+    s_cntSaved = StubCntParse(b);
+    return s_cntSaved;
 }
 
-static void WriteCount(int c)
+static void CntWrite(const StubCnt& s)
 {
     wchar_t p[MAX_PATH];
-    _snwprintf(p, MAX_PATH - 1, L"%sVestaStub.cnt", s_dir);
-    p[MAX_PATH - 1] = 0;
+    CntPath(p);
+    char b[64];
+    int len = StubCntFormat(s, b, sizeof(b));
     HANDLE f = CreateFile(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) {
         Log(L"счётчик не записан (%u)", GetLastError());
         return;
     }
-    char b[16];
     DWORD n = 0;
-    _itoa(c, b, 10);
-    WriteFile(f, b, strlen(b), &n, NULL);
+    WriteFile(f, b, len, &n, NULL);
     // onto the flash now (HU logs 2026-11-08: the power cut 9 s after "3" - the next boot read 2 and tried a 4th time)
     FlushFileBuffers(f);
     CloseHandle(f);
+    s_cntSaved = s;
+}
+
+static void CntSave(const StubCnt& s)
+{
+    if (memcmp(&s, &s_cntSaved, sizeof(s)))
+        CntWrite(s);
 }
 
 static HANDLE Start(const wchar_t* exe, const wchar_t* args)
@@ -823,10 +851,13 @@ typedef int (*BtFn1)(int);
 typedef void (*BtCbFn)(int* ev);
 extern "C" void BtProxyAttach(HMODULE real);   // bt_proxy.cpp (BT_HOST): the BT proxy's work in our process
 extern "C" int BtProxyInit(BtCbFn cb);
+extern "C" void BtProxyStop();               // (the stack's user of its BT_CMD_LINKDROP given back)
 static BtFn0 s_btDeinit;
 static int BtDeinitNow() { return ((BtFn0)g_real[IDX_Flc_Bluetooth_Deinit])(); }
-static int BtAvPlay() { return ((BtFn0)g_real[IDX_Flc_Bluetooth_Av_Play])(); }
-static int BtAvPause() { return ((BtFn0)g_real[IDX_Flc_Bluetooth_Av_Pause])(); }
+extern "C" int proxy_Flc_Bluetooth_Av_Play(unsigned, unsigned, unsigned, unsigned);    // (bt_proxy.cpp: the call
+extern "C" int proxy_Flc_Bluetooth_Av_Pause(unsigned, unsigned, unsigned, unsigned);   //  logged, then made)
+static int BtAvPlay() { return proxy_Flc_Bluetooth_Av_Play(0, 0, 0, 0); }
+static int BtAvPause() { return proxy_Flc_Bluetooth_Av_Pause(0, 0, 0, 0); }
 
 // The calls (HU 2026-10-27-2: without the shell the radio played on through a call, and the call was not heard): the
 // shell tells the MCU the phone's state (Ghidra 2026-10-27: NCL_BT's handler FUN_10005c6c keeps (type, state) and
@@ -1004,6 +1035,7 @@ static void BtHostStart()
 static void BtHostStop()
 {
     if (s_btUp && s_btDeinit) {
+        BtProxyStop();
         s_btDeinit();
         Log(L"bt: стек остановлен");
     }
@@ -1213,6 +1245,19 @@ static int RunOriginal(const wchar_t* args, const wchar_t* why)
     return 0;
 }
 
+static int GiveUp(const wchar_t* args, const StubCnt& s, int why)   // the counters said: the stock shell
+{
+    wchar_t m[200];
+    if (why == STUB_CRASHES)
+        _snwprintf(m, 199, L"VestaHome падал %d раза подряд (код %08X); заново - удалить VestaStub.cnt или установить "
+                   L"VestaHome", s.crashes, s.code);
+    else
+        _snwprintf(m, 199, L"%d загрузок подряд оборвались в первую минуту VestaHome; заново - удалить VestaStub.cnt "
+                   L"или установить VestaHome", s.unseen);
+    m[199] = 0;
+    return RunOriginal(args, m);
+}
+
 static bool FindVesta(wchar_t* exe)
 {
     static const wchar_t* kCand[] = { L"\\ResidentFlash\\VestaHome\\VestaHome.exe", L"\\SDMMC\\VestaHome\\VestaHome.exe",
@@ -1225,6 +1270,88 @@ static bool FindVesta(wchar_t* exe)
     return false;
 }
 
+// ---- our installer's copy left on the SD card by its boot job (the user 2026-12-03: \SDMemory\SwDnl.exe stayed after
+// an update and got in the way of the next one; bootarm.h BootCleanVerdict). Looked at once per boot, when VestaHome
+// has lived its minute (the install works; the installer's boot run ended long ago, its exe is free): removed when no
+// job waits, SwUpdate.flag is not there (only looked at, never written), the run's result.txt says ok and the file has
+// the installer's mark. The job's staged files go with it; boot.log (and VestaHome's canrec.now) stay.
+static int BootResultRead(const wchar_t* path)
+{
+    char t[16];
+    DWORD got = 0;
+    HANDLE h = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return BOOTRES_NONE;
+    if (!ReadFile(h, t, sizeof(t), &got, NULL))
+        got = 0;
+    CloseHandle(h);
+    return BootResultParse(t, (int)got);
+}
+
+static void BootPath(wchar_t* out, const wchar_t* name)   // in \SDMemory\SPIPower_boot
+{
+    wchar_t p[MAX_PATH];
+    _snwprintf(p, MAX_PATH - 1, L"\\SDMemory\\SPIPower_boot\\%s", name);
+    p[MAX_PATH - 1] = 0;
+    HuPath(out, p);
+}
+
+static void BootClean()
+{
+    static const wchar_t* const kWhy[] = { L"", L"", L"задание ждёт загрузки или заряжен SwUpdate.flag",
+        L"последнее задание не удалось - оставлен для повтора", L"нет итога задания (старый установщик или сброс)",
+        L"не наш установщик (нет метки)" };
+    static const wchar_t* const kStaged[] = { L"VestaStub.exe", L"SPIPowerMgr.dll", L"FLC_BLUETOOTH_SDK.dll",
+                                              L"result.txt" };   // (the result last: a stop halfway leaves no "ok")
+    wchar_t exe[MAX_PATH], job[MAX_PATH], flag[MAX_PATH], res[MAX_PATH], p[MAX_PATH];
+    HuPath(exe, L"\\SDMemory\\SwDnl.exe");
+    HuPath(flag, L"\\ResidentFlash\\SwUpdate.flag");
+    BootPath(job, L"job.txt");
+    BootPath(res, L"result.txt");
+    int v = BootCleanVerdict(There(exe), There(job), There(flag), BootResultRead(res));
+    v = BootCleanOurs(v, v == CLEAN_REMOVE && IsOurInstaller(exe));
+    if (v == CLEAN_NONE)
+        return;
+    if (v != CLEAN_REMOVE) {
+        Log(L"SwDnl.exe на SD оставлен: %s", kWhy[v]);
+        return;
+    }
+    if (!DeleteFile(exe)) {
+        Log(L"SwDnl.exe на SD не удалился (%u) - попробую при следующей загрузке", GetLastError());
+        return;
+    }
+    for (int i = 0; i < (int)(sizeof(kStaged) / sizeof(kStaged[0])); i++) {
+        BootPath(p, kStaged[i]);
+        DeleteFile(p);
+    }
+    Log(L"убран SwDnl.exe с SD: наш установщик, задание выполнено успешно; файлы задания убраны, boot.log оставлен");
+}
+
+// In place of the CAN panel (panelstub.h): \Windows\Init.exe started us as can_panel.exe after the shell. VestaHome's
+// switch off - the flag on the built-in card (it comes up a little after us) - nothing; else the panel itself.
+static int PanelRun(const wchar_t* self, const wchar_t* args)
+{
+    s_logName = L"VestaPanel";
+    wchar_t card[MAX_PATH], flag[MAX_PATH], orig[MAX_PATH];
+    HuPath(card, L"\\SDMMC");
+    DWORD t0 = GetTickCount();
+    while (!There(card) && GetTickCount() - t0 < 5000)
+        Sleep(250);
+    HuPath(flag, L"\\SDMMC\\CanPanel.off");
+    PanelStubOrig(self, orig, MAX_PATH);
+    int v = PanelStubVerdict(self, There(flag), There(orig));
+    if (v != PANEL_START) {
+        Log(v == PANEL_OFF ? L"CAN-панель не запущена: выключена в VestaHome (%s)"
+                           : L"CAN-панель не запущена: нет %s", v == PANEL_OFF ? flag : orig);
+        return 0;
+    }
+    HANDLE h = Start(orig, args);
+    Log(L"CAN-панель (%s): %s", orig, h ? L"запущена" : L"НЕ ЗАПУЩЕНА");
+    if (h)
+        CloseHandle(h);
+    return 0;
+}
+
 #ifdef UNDER_CE
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
 #else
@@ -1235,6 +1362,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
     wchar_t* slash = wcsrchr(s_dir, L'\\');
     if (slash)
         slash[1] = 0;
+    {   // the same exe in place of the CAN panel: only that
+        wchar_t self[MAX_PATH];
+        GetModuleFileName(NULL, self, MAX_PATH);
+        if (PanelStubVerdict(self, false, true) != PANEL_NOT)
+            return PanelRun(self, args);
+    }
     // VestaHome alive this long: not a failed start (the user 2026-11-20: was 3 min - three trips shorter than
     // that, the engine off before it, turned the stub off; a fall at the start comes in the first seconds)
     DWORD okMs = 60000;
@@ -1292,25 +1425,35 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
     if (!FindVesta(vh))
         return RunOriginal(args, L"нет VestaHome.exe");
     // Given up already (the counter from earlier boots): the shell before our MCU host and watchdog are up - after our
-    // host the stock shell hung on its logo (sheet 34; vhcan10 2026-11-28: the counter 3 from a loop, every boot)
-    if (ReadCount() >= kMaxFails)
-        return RunOriginal(args, L"VestaHome не прожил минуту 3 раза подряд; заново - удалить VestaStub.cnt или установить VestaHome");
+    // host the stock shell hung on its logo (sheet 34; vhcan10 2026-11-28: the counter 3 from a loop, every boot).
+    // Not written here: the same file gives the same verdict at the next boot.
+    StubCnt sc = CntRead();
+    if (sc.running)
+        Log(L"прошлая загрузка оборвалась в первую минуту VestaHome (%d-я подряд)", sc.unseen + 1);
+    StubCntBoot(&sc);
+    if (StubCntVerdict(sc) != STUB_GO)
+        return GiveUp(args, sc, StubCntVerdict(sc));
     GetModuleFileName(NULL, self, MAX_PATH);
     WatchdogStart();   // (only when VestaHome goes in place of the shell: the shell starts its own)
     HostStart(self);
+    bool cleaned = false;   // our SwDnl.exe looked at (BootClean)
 
     for (;;) {
-        int fails = ReadCount();
-        if (fails >= kMaxFails)
-            return RunOriginal(args, L"VestaHome не прожил минуту 3 раза подряд; заново - удалить VestaStub.cnt");
-        WriteCount(fails + 1);   // counted as failed until it has lived okMs
+        if (StubCntVerdict(sc) != STUB_GO) {
+            CntSave(sc);
+            return GiveUp(args, sc, StubCntVerdict(sc));
+        }
+        StubCntStart(&sc);   // "running" until it has lived okMs or its end is seen
+        CntSave(sc);
         HANDLE h = Start(vh, NULL);
         if (!h) {
-            Log(L"VestaHome не запустился (%u): %s", GetLastError(), vh);
+            DWORD err = GetLastError();
+            Log(L"VestaHome не запустился (%u): %s", err, vh);
+            StubCntFailedStart(&sc, err);   // counted: the third time gives the original
             Sleep(3000);   // (at the boot it may need a moment: not three tries in a blink)
-            continue;   // counted: the third time gives the original
+            continue;
         }
-        Log(L"VestaHome запущен (%d-я попытка): %s", fails + 1, vh);
+        Log(L"VestaHome запущен (падений подряд %d, оборванных загрузок %d): %s", sc.crashes, sc.unseen, vh);
         if (early) {   // the cards come a few seconds later: their stop flag still works (VestaHome closed, the shell)
             early = false;
             DWORD tw = GetTickCount();
@@ -1322,7 +1465,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
                     TerminateProcess(h, 0);
                     CloseHandle(h);
                     HostStop();
-                    WriteCount(0);
+                    StubCntEnd(&sc, false, true, 0);
+                    CntSave(sc);
                     return RunOriginal(args, L"флаг VestaStub.off (VestaHome уже был запущен с \\ResidentFlash)");
                 }
             }
@@ -1335,8 +1479,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
             DWORD r = WaitForMultipleObjects(s_mcuHost ? 2 : 1, w, FALSE, left);
             if (r == WAIT_TIMEOUT) {
                 lived = true;
-                WriteCount(0);
-                Log(L"VestaHome работает %u с: счётчик сброшен", okMs / 1000);
+                StubCntLived(&sc);
+                CntSave(sc);
+                Log(L"VestaHome работает %u с: счётчики сброшены", okMs / 1000);
+                if (!cleaned) {   // (once per boot: VestaHome may live its minute again after a later fall)
+                    cleaned = true;
+                    BootClean();
+                }
             } else if (r == WAIT_OBJECT_0 + 1) {
                 DWORD hc = 0;
                 GetExitCodeProcess(s_mcuHost, &hc);
@@ -1348,31 +1497,33 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
                 break;
             }
         }
-        DWORD code = 1;
-        GetExitCodeProcess(h, &code);
+        DWORD code = 0;
+        bool gotCode = GetExitCodeProcess(h, &code) != 0;   // (not got: the process vanished - a fall)
         CloseHandle(h);
         if (UpdateRunning()) {   // closed for an update: the new one when it is in place
             Log(L"VestaHome закрыт установщиком (код %08X): жду конца обновления", code);
             for (int i = 0; i < 600 && UpdateRunning(); i++)   // up to 5 min
                 Sleep(500);
-            if (!lived)
-                WriteCount(fails);   // not a failed start
+            sc = CntRead();   // (a VestaHome install deletes the file: the new one gets its own tries)
+            StubCntPause(&sc);   // not a fall
             Log(L"обновление закончено: запускаю VestaHome");
             continue;
         }
-        if (code == 3) {   // "Выход" pressed (HU 2026-11-15-2: the stock shell came "for no reason" - it was this): the
-            if (!lived)    // explorer instead, VestaHome may be started again by hand; we stay (watchdog, MCU host)
-                WriteCount(0);
+        // seen: no "unseen end"; a fall before the minute counted (written with the next start's mark: one write)
+        StubCntEnd(&sc, lived, gotCode, code);
+        if (gotCode && code == 3) {   // "Выход" pressed (HU 2026-11-15-2: the stock shell came "for no reason" - it
+            // was this): the explorer instead, VestaHome may be started again by hand; we stay (watchdog, MCU host)
+            CntSave(sc);
             Log(L"VestaHome закрыт кнопкой «Выход»: штатную не запускаю");
             for (;;)
                 Sleep(60000);
         }
-        if (code == 0) {   // closed itself (or a second copy that found the first)
-            if (!lived)
-                WriteCount(0);
+        if (gotCode && code == 0) {   // closed itself (or a second copy that found the first)
+            CntSave(sc);
             return RunOriginal(args, L"VestaHome закрылся сам");
         }
-        Log(L"VestaHome упал (код %08X): снова", code);
+        Log(L"VestaHome упал (%s %08X, %s): снова", gotCode ? L"код" : L"код не получен", code,
+            lived ? L"после минуты - не считается" : L"в первую минуту - считается");
         Sleep(1000);
     }
 }

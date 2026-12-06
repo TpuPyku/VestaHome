@@ -36,7 +36,9 @@ static void DrawScreen(HDC dc, Screen s)
     case S_BT_PAIRED:   ScrBtPaired(dc); break;
     case S_WIFI_SAVED:  ScrWifiSaved(dc); break;
     case S_PLUGIN:      ScrPlugin(dc); break;
+    case S_PLUGTEXT:    ScrPlugText(dc); break;
     case S_SET_PLUGINS: ScrSetPlugins(dc); break;
+    case S_PLUGINS:     DrawPlugins(dc); break;
     case S_SET_VIDEO:   ScrSetVideo(dc); break;
     case S_SET_PHOTO:   ScrSetVideo(dc); break;   // (one "Media" section now)
     case S_SET_NET:     ScrSetNet(dc); break;
@@ -75,7 +77,6 @@ static void DrawScreen(HDC dc, Screen s)
     case S_UPDATE:      ScrUpdate(dc); break;
     case S_SET_VOLUME:  ScrSetVolume(dc); break;
     case S_CAMDL:       ScrCamDl(dc); break;
-    case S_CAMREG:      ScrCamReg(dc); break;
     case S_TASKS:       DrawTasks(dc); break;
     case S_NETRADIO:    ScrNetRadio(dc); break;
     case S_NETRADIO_LIST: ScrNetRadioList(dc); break;

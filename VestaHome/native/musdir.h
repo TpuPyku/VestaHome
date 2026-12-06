@@ -14,6 +14,10 @@ void DirFree(wchar_t** v, int n);
 // "Играть всё": the wanted files of `dir` and its subfolders (depth levels down) as paths inside it ("Artist\01.mp3"):
 // the folder's own files first, then each subfolder's by name, the same way; cut at cap in that order (*cut).
 int  DirTree(const wchar_t* dir, wchar_t** v, int cap, DirWant want, int depth, bool* cut);
+// "Повтор всего": the folder after (step 1) / before (-1) `dir` in the paths' order under `top` (both "X\"; top's own
+// files count) with wanted files of its own; tree: dir's subfolders were played with it - skipped going on. Round at
+// the ends (only dir itself: dir). out: MAX_PATH. false: dir not readable, or nothing found.
+bool DirStepWith(const wchar_t* top, const wchar_t* dir, bool tree, int step, DirWant want, wchar_t* out);
 int  DirNameCmp(const void* a, const void* b);   // by name, case aside (qsort)
 
 #endif

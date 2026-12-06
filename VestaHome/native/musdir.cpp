@@ -119,3 +119,136 @@ int DirTree(const wchar_t* dir, wchar_t** v, int cap, DirWant want, int depth, b
     TreeIn(dir, L"", v, &n, cap, want, depth, cut);
     return n;
 }
+
+// ---- "Повтор всего": the folders in the paths' order (DirStepWith)
+enum { kSubMax = 2000 };   // the subfolders of one folder looked at
+
+static bool NoFile(const wchar_t*) { return false; }
+
+// Entry e (sorted) taken over the one taken so far (got): how 0 the first, 1 the last, 2 the first after `at`, 3 the
+// last before `at`.
+static bool PickTakes(int how, const wchar_t* e, const wchar_t* at, int got)
+{
+    if (how < 2)
+        return how == 1 || got < 0;
+    int c = _wcsicmp(e, at);
+    return how == 2 ? c > 0 && got < 0 : c < 0;
+}
+
+// A subfolder of dir ("Name\") into name: how 0 the first, 1 the last, 2 the one after `at`, 3 the one before `at`.
+static bool PickSub(const wchar_t* dir, const wchar_t* at, int how, wchar_t* name)
+{
+    wchar_t** e = (wchar_t**)malloc(kSubMax * sizeof(wchar_t*));
+    if (!e)
+        return false;
+    bool cut;
+    int k = DirList(dir, e, kSubMax, true, NoFile, &cut), got = -1;
+    for (int i = 0; i < k; i++)
+        if (PickTakes(how, e[i], at, got))
+            got = i;
+    if (got >= 0)
+        wcscpy(name, e[got]);
+    DirFree(e, k);
+    free(e);
+    return got >= 0;
+}
+
+static void Join(wchar_t* out, const wchar_t* dir, const wchar_t* name)
+{
+    _snwprintf(out, MAX_PATH, L"%s%s", dir, name);
+    out[MAX_PATH - 1] = 0;
+}
+
+// cur ("X\") -> its parent into parent, its own name ("Name\") into name.
+static void Split(const wchar_t* cur, wchar_t* parent, wchar_t* name)
+{
+    wcscpy(parent, cur);
+    int l = (int)wcslen(parent);
+    int i = l - 2;
+    while (i >= 0 && parent[i] != L'\\')
+        i--;
+    wcscpy(name, parent + i + 1);
+    parent[i + 1] = 0;
+}
+
+static void LastDown(wchar_t* d)   // d -> the last folder under it, the deepest (itself without subfolders)
+{
+    wchar_t name[MAX_PATH], next[MAX_PATH];
+    while (PickSub(d, NULL, 1, name)) {
+        Join(next, d, name);
+        wcscpy(d, next);
+    }
+}
+
+// The folder after cur in the paths' order under top (kids: cur's own subfolders first); after the last - top.
+static void After(const wchar_t* top, wchar_t* cur, bool kids)
+{
+    wchar_t name[MAX_PATH], parent[MAX_PATH], next[MAX_PATH];
+    if (kids && PickSub(cur, NULL, 0, name)) {
+        Join(next, cur, name);
+        wcscpy(cur, next);
+        return;
+    }
+    while (_wcsicmp(cur, top)) {
+        Split(cur, parent, name);
+        if (PickSub(parent, name, 2, next)) {
+            Join(cur, parent, next);
+            return;
+        }
+        wcscpy(cur, parent);
+    }
+}
+
+// The folder before cur in that order; before top - the last of all.
+static void Before(const wchar_t* top, wchar_t* cur)
+{
+    wchar_t name[MAX_PATH], parent[MAX_PATH], prev[MAX_PATH];
+    if (!_wcsicmp(cur, top)) {
+        LastDown(cur);
+        return;
+    }
+    Split(cur, parent, name);
+    if (PickSub(parent, name, 3, prev)) {
+        Join(cur, parent, prev);
+        LastDown(cur);
+        return;
+    }
+    wcscpy(cur, parent);
+}
+
+static bool HasWanted(const wchar_t* dir, DirWant want)
+{
+    wchar_t* one[1];
+    bool cut;
+    int n = DirList(dir, one, 1, false, want, &cut);
+    DirFree(one, n);
+    return n > 0 || cut;
+}
+
+static bool Under(const wchar_t* top, const wchar_t* dir)   // dir a folder there, top's or under it
+{
+    DWORD a = GetFileAttributes(dir);
+    return a != 0xFFFFFFFF && (a & FILE_ATTRIBUTE_DIRECTORY) && !_wcsnicmp(dir, top, wcslen(top));
+}
+
+bool DirStepWith(const wchar_t* top, const wchar_t* dir, bool tree, int step, DirWant want, wchar_t* out)
+{
+    enum { kSteps = 5000 };   // (a card's folders gone round at most once)
+    if (!Under(top, dir))
+        return false;
+    wchar_t cur[MAX_PATH];
+    wcsncpy(cur, dir, MAX_PATH - 1);
+    cur[MAX_PATH - 1] = 0;
+    for (int i = 0; i < kSteps; i++) {
+        if (step > 0)
+            After(top, cur, i > 0 || !tree);
+        else
+            Before(top, cur);
+        bool back = !_wcsicmp(cur, dir);
+        if (back || HasWanted(cur, want)) {
+            wcscpy(out, cur);
+            return !back || tree || HasWanted(cur, want);
+        }
+    }
+    return false;
+}

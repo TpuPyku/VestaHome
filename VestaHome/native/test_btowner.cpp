@@ -29,6 +29,10 @@ static BtOwnerIn Obd()
     in.lastAct = BTA_NONE;
     in.sinceAct = 0;
     in.tries = 0;
+    in.hfStuckMs = 0;
+    in.restarted = false;
+    in.keyLost = false;
+    in.repaired = false;
     return in;
 }
 
@@ -96,9 +100,71 @@ static void PhoneBackRetry()
     in.sinceAct = kBtoPhoneRetryMs - 1;
     Check(BtOwnerStep(in) == BTA_NONE, "back: the last try - its time waited");
     in.sinceAct = kBtoPhoneRetryMs;
-    Check(BtOwnerStep(in) == BTA_PHONE_GIVEUP, "back: tries used up - given up");
+    Check(BtOwnerStep(in) == BTA_BT_RESTART, "back: tries used up - Bluetooth restarted once (the stack's own connect)");
+    in.restarted = true;
+    Check(BtOwnerStep(in) == BTA_PHONE_GIVEUP, "back: tries used up after the restart - given up");
     in.phone = true;
     Check(BtOwnerStep(in) == BTA_NONE, "back: tries used up but the phone came - nothing");
+}
+
+// HU 2026-12-02 (VestaLogs vhcan13, boots 5, 8): the handsfree's "connecting" (1) taken for a phone - the adapter never
+// tried while the phone was let go every 10 s, and "the phone came back" ended the phone's connects too early
+static void PhoneLinked()
+{
+    Check(!BtPhoneLinked(1, 0, false), "linked: handsfree connecting only - not a phone");
+    Check(!BtPhoneLinked(0, 0, false), "linked: nothing - not a phone");
+    Check(BtPhoneLinked(2, 0, false), "linked: handsfree connected");
+    Check(BtPhoneLinked(0, 1, false), "linked: music connected");
+    Check(BtPhoneLinked(1, 2, false), "linked: music playing");
+    Check(BtPhoneLinked(-1, -1, true), "linked: the BT modem up");
+    Check(!BtPhoneLinked(-1, -1, false), "linked: nothing known yet - not a phone");
+}
+
+// the phone's handsfree stuck "connecting" after we let it go (HU 2026-12-02, boot 5: Hf_Disconnect refused for 3 min):
+// Bluetooth off and on once (Deinit ends every link), the adapter not connected meanwhile
+static void ObdPhoneStuck()
+{
+    BtOwnerIn in = Obd();
+    in.lastAct = BTA_PHONE_OFF;
+    in.sinceAct = kBtoObdWaitMs;
+    in.hfStuckMs = kBtoStuckMs - 1;
+    Check(BtOwnerStep(in) == BTA_NONE, "stuck: the handsfree connecting - the adapter waits");
+    in.hfStuckMs = kBtoStuckMs;
+    Check(BtOwnerStep(in) == BTA_BT_RESTART, "stuck: connecting that long - Bluetooth restarted");
+    in.hold = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "stuck: a search on its way - no restart");
+    in.hold = false;
+    in.obdGone = false;
+    Check(BtOwnerStep(in) == BTA_NONE, "stuck: the adapter's link closing - no restart");
+    in.obdGone = true;
+    in.restarted = true;
+    Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "stuck: restarted once already - the adapter all the same");
+    Check(kBtoStuckMs == 15000 && kBtoPhoneTries == 3, "stuck: 15 s connecting; the phone's 3 tries");
+}
+
+// the adapter asks a pairing at each connect and refuses after it (HU 2026-12-02, boots 5-6: its key lost; boot 7 -
+// paired anew with the PIN, connected): paired anew once, then connected
+static void ObdKeyLost()
+{
+    BtOwnerIn in = Obd();
+    in.lastAct = BTA_OBD_CONNECT;
+    in.tries = 1;
+    in.keyLost = true;
+    Check(BtOwnerStep(in) == BTA_OBD_PAIR, "key: the adapter asked a pairing and failed - paired anew");
+    in.obdBusy = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "key: the adapter still connecting - no pairing");
+    in.obdBusy = false;
+    in.hold = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "key: a pairing on its way - waited");
+    in.hold = false;
+    in.repaired = true;
+    in.sinceAct = kBtoObdRetryMs;
+    Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "key: paired anew once already - connected");
+    in.lastAct = BTA_OBD_PAIR;
+    in.sinceAct = kBtoObdWaitMs - 1;
+    Check(BtOwnerStep(in) == BTA_NONE, "key: just paired - waited");
+    in.sinceAct = kBtoObdWaitMs;
+    Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "key: paired - connected");
 }
 
 // the adapter being stopped (its thread closing the port, up to 5 s): not stopped again, not connected meanwhile
@@ -191,8 +257,20 @@ static void ObdNoAdapter()
     Check(BtOwnerStep(in) == BTA_NONE, "obd: no adapter yet, a search on its way - waited");
 }
 
+// HU 2026-11-30: the adapter's pairing request accepted gave Bluetooth to the phone - the adapter cut off each time
+static void PairOwner()
+{
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:0F", "AA:BB:CC:DD:EE:0F") == BTO_OBD, "pair: the adapter's - stays the adapter's");
+    Check(BtOwnerForPair("aa-bb-cc-dd-ee-0f", "AA:BB:CC:DD:EE:0F") == BTO_OBD, "pair: the adapter's, other case and separators");
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:10", "AA:BB:CC:DD:EE:0F") == BTO_PHONE, "pair: another device - the phone's");
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:0", "AA:BB:CC:DD:EE:0F") == BTO_PHONE, "pair: a shorter address - not the adapter");
+    Check(BtOwnerForPair("AA:BB:CC:DD:EE:0F", "") == BTO_PHONE, "pair: no adapter chosen - the phone's");
+    Check(BtOwnerForPair("", "") == BTO_PHONE, "pair: no address at all - the phone's");
+}
+
 int main()
 {
+    PairOwner();
     PhoneOwner();
     PhoneBackWaits();
     PhoneBackNotNeeded();
@@ -203,6 +281,9 @@ int main()
     ObdConnect();
     ObdRetry();
     ObdNoAdapter();
+    PhoneLinked();
+    ObdPhoneStuck();
+    ObdKeyLost();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

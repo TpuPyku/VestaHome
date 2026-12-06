@@ -96,3 +96,10 @@ VestaTether/tools/adbkey_pc.pem
 # a head unit's support license (the author makes it per unit ID; never in the repo)
 VestaLicense.key
 VestaHome/VestaHome/Covers/
+VestaHome/VestaHome/boot.txt
+
+# VestaHome-Setup: the set, PyInstaller's work and output
+tools/vsetup/bundle/
+tools/vsetup/work/
+tools/vsetup/app/
+tools/vsetup/app.ico

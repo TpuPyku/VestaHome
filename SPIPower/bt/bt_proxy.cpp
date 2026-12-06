@@ -12,6 +12,7 @@
 #include "btshm.h"
 #include "panstate.h"
 #include "afhmap.h"
+#include "vlogfile.h"   // VestaCore: a log per boot
 
 extern "C" void* g_real[PROXY_COUNT] = {0};
 
@@ -29,7 +30,7 @@ static int Failed()   // stands in for every export when the original is missing
     return 1;
 }
 
-// \SDMemory\VestaLogs\BTProxy.log, only while \SDMMC\SPIPower.on exists (the MCU proxy's flag; the shell loads us
+// \SDMemory\VestaLogs\BTProxy_<boot>[_<date>].log (a file per boot, VestaCore vlogfile), only while \SDMMC\SPIPower.on exists (the MCU proxy's flag; the shell loads us
 // at boot, maybe before the cards are mounted: looked at again every 10 s, both ways - with \SDMMC\VestaLogs.on,
 // VestaHome's switch of all our logs)
 static int LogOn()
@@ -52,14 +53,16 @@ static void LogLine(const wchar_t* s)
     if (!LogOn())
         return;
     CreateDirectoryW(L"\\SDMemory\\VestaLogs", NULL);
+    wchar_t path[MAX_PATH];
+    if (!VLogPath(L"\\SDMemory\\VestaLogs", L"BTProxy", path))
+        return;
     HANDLE f = INVALID_HANDLE_VALUE;
     // the command thread and the stack's callback write at once (HU 2026-11-14: "POWER off" and "RESTART: PowerOff"
     // lines missing - the other one had the file): a few tries
     for (int i = 0; i < 5 && f == INVALID_HANDLE_VALUE; i++) {
         if (i)
             Sleep(10);
-        f = CreateFileW(L"\\SDMemory\\VestaLogs\\BTProxy.log", GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS,
-                        FILE_ATTRIBUTE_NORMAL, NULL);
+        f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     }
     if (f == INVALID_HANDLE_VALUE)
         return;
@@ -382,6 +385,8 @@ static bool PbEvent(int* ev)
 static HANDLE s_powEv;   // the stack's 0x01 / 0x02 seen: Init / Deinit done (BT_CMD_POWER)
 static HANDLE s_panEv;   // the stack's 0x46 seen: PAN disconnected (BT_CMD_PAN)
 static DWORD s_panAsked;  // the last connect / disconnect asked of the stack, its tick
+static char s_panAddr[18];            // the phone last asked for PAN (BT_CMD_PAN): LINKDROP's, the probe's
+static volatile LONG s_panPending;    // a connect on its way with no event yet (0x45 / 0x4B / 0x46)
 
 static void ProxyCb(int* ev)
 {
@@ -390,6 +395,8 @@ static void ProxyCb(int* ev)
         SetEvent(s_powEv);
     if (ev[0] == 0x46)
         SetEvent(s_panEv);
+    if (ev[0] == 0x45 || ev[0] == 0x4B || ev[0] == 0x46)
+        s_panPending = 0;
     LogEvent(ev);
     PairWatch(ev);
     bool hide = ev[0] >= 0x39 && ev[0] <= 0x3F && PbEvent(ev);
@@ -522,19 +529,25 @@ static void PanUnstick(const wchar_t* why)
     LogLine(b);
 }
 
+// btapi.dll's export by its ordinal (the stack's layer under the SDK, in this process); NULL: none
+static void* BtApi(int ordinal)
+{
+    HMODULE m = GetModuleHandleW(L"btapi.dll");
+#ifdef UNDER_CE
+    return m ? (void*)GetProcAddressW(m, (LPCWSTR)ordinal) : NULL;
+#else   // (VestaStub's PC build: no btapi.dll there)
+    return m ? (void*)GetProcAddress(m, (LPCSTR)ordinal) : NULL;
+#endif
+}
+
 // The layer under the SDK still holding the phone's PAN (HU sheet 30: after the state put back to "ready" every
 // XCBPAN_UserConnect answered 1, failed, till a reboot): XCBPAN_UserDisconnect (btapi.dll #162, as the SDK's own
 // Disconnect calls it - BD_ADDR, panstate.h PanAddr), its end the 0x46 awaited up to 3 s. Its answer, -1: not called.
 static int PanLowDisconnect(const char* addr)
 {
     unsigned char bd[6];
-    HMODULE m = GetModuleHandleW(L"btapi.dll");
     typedef int (*DiscFn)(unsigned char*);
-#ifdef UNDER_CE
-    DiscFn f = m ? (DiscFn)GetProcAddressW(m, (LPCWSTR)162) : NULL;
-#else   // (VestaStub's PC build: no btapi.dll there)
-    DiscFn f = m ? (DiscFn)GetProcAddress(m, (LPCSTR)162) : NULL;
-#endif
+    DiscFn f = (DiscFn)BtApi(162);
     if (!f || !PanAddr(addr, bd))
         return -1;
     ResetEvent(s_panEv);
@@ -551,6 +564,106 @@ static int PanLowDisconnect(const char* addr)
     return r;
 }
 
+// What the stack's lower layer holds of the phone's PAN and link (PROJECT.md "the BT modem's hang", Ghidra 2026-12-03),
+// logged at the first refusal after a connect left unanswered and after Bluetooth's off: btapi #162
+// XCBPAN_UserDisconnect, #160 XCBPAN_GetStatistics, #214 XCBM_GetConnections (how many, the phone among them),
+// #215 XCBM_GetLinkInfo. No addresses in the log. -1: not called.
+enum { kConnRoom = 64 };   // (addresses: the stack keeps 7 links at most)
+
+static void PanProbe(const wchar_t* why)
+{
+    typedef int (*BdFn)(unsigned char*);
+    typedef int (*BdOutFn)(unsigned char*, DWORD*);
+    BdFn disc = (BdFn)BtApi(162);
+    BdOutFn stats = (BdOutFn)BtApi(160), conns = (BdOutFn)BtApi(214), link = (BdOutFn)BtApi(215);
+    unsigned char bd[6], list[kConnRoom * 6];
+    DWORD st[4] = {0}, li[4] = {0}, n = 0;
+    int rd = -1, rs = -1, rc = -1, rl = -1;
+    bool have = PanAddr(s_panAddr, bd);
+    __try {
+        if (have && disc)
+            rd = disc(bd);
+        if (have && stats)
+            rs = stats(bd, st);
+        if (conns)
+            rc = conns(list, &n);
+        if (have && link)
+            rl = link(bd, li);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LogLine(L"PAN probe: exception");
+    }
+    wchar_t b[400];
+    wsprintfW(b, L"PAN probe (%s): phone known %s; UserDisconnect -> %d; GetStatistics -> %d [%u %u %u %u]; "
+              L"GetConnections -> %d: %u, the phone among them %s; GetLinkInfo -> %d: link %S [%08X %08X %08X %08X]",
+              why, have ? L"yes" : L"no", rd, rs, st[0], st[1], st[2], st[3], rc, n,
+              rc == 0 && have && PanPhoneAmong(list, n, kConnRoom, bd) ? L"yes" : L"no", rl,
+              PanLinkWord(rl), li[0], li[1], li[2], li[3]);
+    LogLine(b);
+}
+
+// BT_CMD_LINKDROP (btshm.h): the link to the PAN phone dropped. The stack's user (XCBM_RegisterUser(cb, all events,
+// ctx, &handle), as the SDK's own FUN_1000474c registers) taken once, given back at Bluetooth's off.
+static void XcbmCb(const unsigned char*, void*)   // (the stack's link events: only the handle is needed)
+{
+}
+
+static DWORD s_xcbmUser;
+static bool  s_xcbmOn;
+
+static void XcbmRelease()
+{
+    typedef void (*DeregFn)(DWORD);
+    DeregFn dereg = (DeregFn)BtApi(182);
+    if (!s_xcbmOn || !dereg)
+        return;
+    s_xcbmOn = false;
+    __try {
+        dereg(s_xcbmUser);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    LogLine(L"LINKDROP: the stack's user given back");
+}
+
+static int LinkDrop()
+{
+    typedef int (*RegFn)(void (*)(const unsigned char*, void*), DWORD, void*, DWORD*);
+    typedef int (*DropFn)(unsigned char*, unsigned char, DWORD);
+    typedef int (*InfoFn)(unsigned char*, DWORD*);
+    RegFn reg = (RegFn)BtApi(181);
+    DropFn drop = (DropFn)BtApi(219);
+    InfoFn info = (InfoFn)BtApi(215);
+    unsigned char bd[6];
+    if (!PanAddr(s_panAddr, bd)) {
+        LogLine(L"LINKDROP: no PAN phone known");
+        return 3;
+    }
+    if (!reg || !drop || !info)
+        return -1;
+    int rr = 0, rd = -1, ri = -1;
+    DWORD t0 = GetTickCount(), li[4];
+    __try {
+        if (!s_xcbmOn) {
+            rr = reg(XcbmCb, 0xFFFFFFFF, NULL, &s_xcbmUser);
+            s_xcbmOn = rr == 0;
+        }
+        if (s_xcbmOn)
+            rd = drop(bd, 0x13, s_xcbmUser);   // (0x13: the remote user ended the connection)
+        for (int i = 0; i < 25; i++) {   // 5 s at most (not sent: looked at once)
+            ri = info(bd, li);
+            if (!PanDropWaiting(rd, ri))
+                break;
+            Sleep(200);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        rd = -2;
+    }
+    wchar_t b[160];
+    wsprintfW(b, L"LINKDROP: RegisterUser -> %d, ForceDisconnect -> %d, link %s in %u ms (GetLinkInfo -> %d)", rr, rd,
+              ri == kBtNoLink ? L"gone" : L"STILL THERE", GetTickCount() - t0, ri);
+    LogLine(b);
+    return rd;
+}
+
 // Bluetooth kept off the Wi-Fi channel (BT_CMD_AFH, afhmap.h): the map to the stack (btapi #254
 // XCBM_SetChannelClassification(map, 1)), then read back (#253 XCBM_GetChannelClassification) - both into the log, so
 // the unit shows whether the stack took it. The channel kept: put back after Bluetooth's on. Its answer: #254's, -1 no btapi.
@@ -560,14 +673,8 @@ static int AfhApply(int ch)
 {
     typedef int (*SetFn)(unsigned char*, unsigned long);
     typedef int (*GetFn)(unsigned char*);
-    HMODULE m = GetModuleHandleW(L"btapi.dll");
-#ifdef UNDER_CE
-    SetFn set = m ? (SetFn)GetProcAddressW(m, (LPCWSTR)254) : NULL;
-    GetFn get = m ? (GetFn)GetProcAddressW(m, (LPCWSTR)253) : NULL;
-#else
-    SetFn set = m ? (SetFn)GetProcAddress(m, (LPCSTR)254) : NULL;
-    GetFn get = m ? (GetFn)GetProcAddress(m, (LPCSTR)253) : NULL;
-#endif
+    SetFn set = (SetFn)BtApi(254);
+    GetFn get = (GetFn)BtApi(253);
     unsigned char map[10], back[10];
     int bad = AfhMap(ch, map), r = -1, g = -1;
     memset(back, 0, sizeof(back));
@@ -650,6 +757,7 @@ static int PowerCmd(bool on)
         // Flc_Bluetooth_Deinit's worker calls PanServer_Disconnect and PanServer_Deinit itself, but that Deinit
         // resets the state only from "ready": a request stuck in it would survive the off and on (panstate.h).
         PanUnstick(L"power off");
+        XcbmRelease();   // (LINKDROP's user: the stack's handlers go with it)
         r = ((FlcFn0)s_orig[IDX_Flc_Bluetooth_Deinit])();   // 2: on its way (its thread), the end - event 0x02
         bool going = r == 0 || r == 2;
         if (going) {
@@ -658,6 +766,8 @@ static int PowerCmd(bool on)
             StateOff();
         }
         s_shm->power = going ? BT_POW_OFF : BT_POW_ON;
+        if (going)
+            PanProbe(L"Bluetooth off");
         wsprintfW(b, L"POWER off: Deinit -> %d, event 0x02 %s, %u ms", r, w == WAIT_OBJECT_0 ? L"yes" : L"NO",
                   GetTickCount() - t0);
     } else {
@@ -680,6 +790,40 @@ static int PowerCmd(bool on)
     if (on && r == 0 && s_afhCh)
         AfhApply(s_afhCh);   // (the stack started anew: its map too)
     return r;
+}
+
+// ---- the music sink's calls, one line each (field log VL6 2026-12-02: no sound till a reboot, and the shell's calls to
+// the stack were not in the log): the shell's (NCL_BT), VestaStub's and our commands' - the exports branch here
+// (gen_thunks_bt.py INTERCEPT). r0..r3 passed on as they came (none of them takes more), the answer logged with the
+// caller's process.
+typedef int (*AvFn)(unsigned, unsigned, unsigned, unsigned);
+
+static int AvCall(int idx, const wchar_t* name, bool arg, unsigned a, unsigned b, unsigned c, unsigned d)
+{
+    int r = ((AvFn)g_real[idx])(a, b, c, d);
+    wchar_t s[96];
+    if (arg)
+        wsprintfW(s, L"AV %s(%d) -> %d pid=%08X", name, (int)a, r, GetCurrentProcessId());
+    else
+        wsprintfW(s, L"AV %s -> %d pid=%08X", name, r, GetCurrentProcessId());
+    LogLine(s);
+    return r;
+}
+
+#define AV_LOGGED(name, arg) extern "C" int proxy_Flc_Bluetooth_##name(unsigned a, unsigned b, unsigned c, unsigned d) \
+    { return AvCall(IDX_Flc_Bluetooth_##name, L ## #name, arg, a, b, c, d); }
+AV_LOGGED(Av_Mute, true)
+AV_LOGGED(Av_SetWaveOutId, true)
+AV_LOGGED(Av_Play, false)
+AV_LOGGED(Av_Pause, false)
+AV_LOGGED(Av_Stop, false)
+AV_LOGGED(Av_Connect, false)
+
+static void AvStateLine(const wchar_t* what)   // the A2DP state when a command touches the sink
+{
+    wchar_t b[96];
+    wsprintfW(b, L"%s: A2DP %d, play %d, HF audio %d", what, s_shm->st.av, s_shm->st.playing, s_shm->st.hfAudio);
+    LogLine(b);
 }
 
 // VestaHome's commands, carried out in the shell's process by the SDK itself
@@ -735,8 +879,14 @@ static DWORD WINAPI CmdThread(LPVOID)
         } else if (cmd == BT_CMD_AVCONNECT) {
             r = ((FlcFn0)g_real[IDX_Flc_Bluetooth_Av_Connect])();
         } else if (cmd == BT_CMD_PLAYON) {   // as NCL_BT's play (FUN_10004a5c): unmute, then play
-            ((int (*)(int))g_real[IDX_Flc_Bluetooth_Av_Mute])(0);
-            r = ((FlcFn0)g_real[IDX_Flc_Bluetooth_Av_Play])();
+            AvStateLine(L"PLAYON");
+            proxy_Flc_Bluetooth_Av_Mute(0, 0, 0, 0);
+            r = proxy_Flc_Bluetooth_Av_Play(0, 0, 0, 0);
+        } else if (cmd == BT_CMD_AUDIOKICK) {   // the sink stopped and started again (btshm.h)
+            AvStateLine(L"AUDIOKICK");
+            proxy_Flc_Bluetooth_Av_Mute(1, 0, 0, 0);
+            Sleep(200);
+            r = proxy_Flc_Bluetooth_Av_Mute(0, 0, 0, 0);
         } else if (cmd == BT_CMD_SEARCH) {
             r = ((FlcFn0)g_real[IDX_Flc_Bluetooth_Conn_Search])();
         } else if (cmd == BT_CMD_SEARCHSTOP) {
@@ -788,6 +938,8 @@ static DWORD WINAPI CmdThread(LPVOID)
         } else if (cmd == BT_CMD_PAN) {   // the phone's internet: connect to its NAP (0x1116), or let it go
             char a[40];
             CopyText(a, s_shm->cmdText, 18);
+            if (a[0])
+                CopyText(s_panAddr, a, 18);
             bool busy = false;
             int first = -9;   // the first try's answer when it was tried again
             if (a[0]) {
@@ -802,6 +954,10 @@ static DWORD WINAPI CmdThread(LPVOID)
                     PanUnstick(L"connect");
                 s_panAsked = GetTickCount();
                 r = ((int (*)(char*, unsigned short))g_real[IDX_Flc_Bluetooth_PanServer_Connect])(a, 0x1116);
+                if (r == 1 && s_panPending) {   // the first refusal after one left unanswered: what is held below
+                    s_panPending = 0;
+                    PanProbe(L"refused after a connect left unanswered");
+                }
                 if (r == 1 && PanLowDisconnect(a) >= 0) {   // refused below the SDK: let the old link go, once more
                     first = r;
                     s_panAsked = GetTickCount();
@@ -810,6 +966,8 @@ static DWORD WINAPI CmdThread(LPVOID)
                 // 0 / 2: on its way - the event tells the end; but 0 is also the SDK's silent "not ready": nothing
                 // went out then, and the state tells which
                 busy = r == 0 && v && *v != PAN_ST_CONNECTING;
+                if ((r == 0 || r == 2) && !busy)
+                    s_panPending = 1;
                 InterlockedIncrement((LONG*)&s_shm->seq);
                 s_shm->st.pan = (r == 0 || r == 2) && !busy ? BT_PAN_CONNECTING : BT_PAN_FAILED;
                 s_shm->st.panTick = GetTickCount();
@@ -835,6 +993,8 @@ static DWORD WINAPI CmdThread(LPVOID)
             wsprintfW(b, L"PAN %S -> %d%s%s, state now %d", a[0] ? a : "off", r, busy ? L" (not ready: nothing sent)" : L"",
                       first != -9 ? L" (the first try -> 1, tried again)" : L"", after ? (int)*after : -1);
             LogLine(b);
+        } else if (cmd == BT_CMD_LINKDROP) {   // the PAN phone's link dropped (btshm.h)
+            r = LinkDrop();
         } else if (cmd == BT_CMD_PHONE) {   // the phone off for the OBD adapter / the stack's connects back
             if (s_shm->cmdText[0] == '0') {
                 ((int (*)(int))g_real[IDX_Flc_Bluetooth_Conn_EnablePowerOnConnect])(0);
@@ -934,6 +1094,11 @@ extern "C" void BtProxyAttach(HMODULE real)
 extern "C" int BtProxyInit(FlcCb cb)
 {
     return proxy_Flc_Bluetooth_Init(cb);
+}
+
+extern "C" void BtProxyStop()   // before the host's Deinit: LINKDROP's user given back
+{
+    XcbmRelease();
 }
 #else
 BOOL WINAPI DllMain(HANDLE hInstDLL, DWORD fdwReason, LPVOID)
