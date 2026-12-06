@@ -10,6 +10,7 @@
 #include "obd.h"
 #include "btrf.h"
 #include "obdmon.h"
+#include "vobdgw.h"
 
 #ifdef UNDER_CE
 static const REGSAM kRegRead = 0, kRegAll = 0;
@@ -441,6 +442,57 @@ static bool Monitor(HANDLE h, int id)   // false: the link lost
     return ok;
 }
 
+// ---- The adapter lent to another program (vobdgw.h, VestaTrip): its question n to the unit it names, the answer's
+// lines back as frames; the adapter pointed at a unit again only when it changes (*setFor: req << 12 | ans)
+static bool GwAsk(HANDLE h, LONG n, const unsigned char* q, int ans, int* setFor)
+{
+    static unsigned char f[kVObdGwFrames][16];
+    static char r[1200];   // (40 lines of a long answer)
+    int id;
+    char hex[16];
+    if (!VObdGwHex(q, &id, hex)) {
+        VObdGwPut(n, f, 0);
+        return true;
+    }
+    if ((id << 12 | ans) != *setFor) {
+        char cmd[kVObdGwCmdMax][16];
+        const char* p[kVObdGwCmdMax];
+        int k = VObdGwSetup(id, ans, cmd);
+        for (int i = 0; i < k; i++)
+            p[i] = cmd[i];
+        if (!ElmSteps(h, p, k))
+            return false;
+        *setFor = id << 12 | ans;
+    }
+    if (!Elm(h, hex, 3000, r, sizeof(r), true))
+        return false;
+    VObdGwPut(n, f, VObdGwAnswer(r, f, kVObdGwFrames));
+    return true;
+}
+
+// While the other program asks: the headers on, its questions; then the poll's settings back. false: the link lost
+static bool GwServe(HANDLE h)
+{
+    static const char* const on[1] = { "ATH1" };
+    static const char* const off[4] = { "ATH0", "ATAR", "ATSH7DF", "ATFCSM0" };
+    Say(L"адаптер отдан дополнению (вопросы через VestaHome)");
+    bool ok = ElmSteps(h, on, 1);
+    int setFor = -1;
+    while (ok && !s_stop && s_monWant < 0 && VObdGwWanted()) {
+        VObdGwBeat();
+        unsigned char q[16];
+        int ans;
+        LONG n = VObdGwTake(q, &ans);
+        if (n)
+            ok = GwAsk(h, n, q, ans, &setFor);
+        else
+            Sleep(10);
+    }
+    ok = ok && ElmSteps(h, off, 4);
+    Say(L"адаптер снова у VestaHome");
+    return ok;
+}
+
 void ObdMonStart(int id, const wchar_t* path, DWORD t0)
 {
     wcsncpy(s_monPath, path, MAX_PATH - 1);
@@ -605,16 +657,22 @@ static DWORD WINAPI ObdThread(LPVOID)
     memset(last, 0, sizeof(last));
     bool alive = true;
     while (!s_stop && alive) {
+        VObdGwBeat();   // (the add-ons see the adapter up)
         int mon = s_monWant;
         if (mon >= 0) {
             alive = Monitor(h, mon);
+            continue;
+        }
+        if (VObdGwWanted()) {   // (an add-on asks: its questions only, the poll waits)
+            alive = GwServe(h);
             continue;
         }
         if (s_dtcWant) {
             DtcDo(h);
             Changed();
         }
-        for (int i = 0; i < kPolls && !s_stop; i++) {
+        for (int i = 0; i < kPolls && !s_stop && !VObdGwWanted(); i++) {
+            VObdGwBeat();
             if (!Elm(h, kPoll[i], 3000, r, sizeof(r))) {
                 Say(L"связь потеряна (%lu)", GetLastError());
                 alive = false;
