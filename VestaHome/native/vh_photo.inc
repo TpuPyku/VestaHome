@@ -637,8 +637,10 @@ static void DoActionOn(const Btn& b)
             ControlsToCfg();
         if (b.arg == T_LOGS)
             LogsSet(s_on[T_LOGS]);
-        if (b.arg == T_CANPANEL)
-            CanPanelAutoSet(s_on[T_CANPANEL]);
+        if (b.arg == T_CANPANEL && !CanPanelAutoSet(s_on[T_CANPANEL])) {
+            s_on[T_CANPANEL] = CanPanelAutoOn();
+            wcscpy(s_status, L"CAN-панель: настройка не записана");
+        }
         if (b.arg == T_BT)
             BtPowerSet(s_on[T_BT]);
         if (b.arg == T_COEX) {   // the Wi-Fi driver's coexistence with BT (Diagnostics, the probe of 2026-11-28)

@@ -30,6 +30,8 @@ static volatile LONG s_updBusy;
 static wchar_t       s_updLast[200];   // the last update's outcome (VestaUpdate.res), "" none
 static wchar_t       s_setLast[600];   // the set's outcome (VestaBundle.res), "" none
 static bool          s_setShow;        // the screen opened for it once the cards are looked at
+static bool          s_updAuto;        // the look started by a card put in (UpdOnCard)
+static char          s_updOffered[64]; // what that offered already this run ("" none): not again for the same
 
 // A small file whole, 0-ended (cap with the 0); its length, -1 none.
 static int UpdFileRead(const wchar_t* path, char* t, int cap)
@@ -94,19 +96,6 @@ static void UpdCheckStart()
         s_updBusy = 0;
 }
 
-static void UpdTaken()   // WM_APP_UPDATE: the look is done
-{
-    s_upd = s_updNew;
-    s_updBusy = 0;
-    VLog(L"обновление: на карте %S%s%S, проверка %d", s_upd.ver[0] ? s_upd.ver : "-", s_upd.set[0] ? L", набор " : L"",
-         s_upd.set, s_upd.result);
-    if (s_setShow) {   // the set just installed: its outcome on the screen, once
-        s_setShow = false;
-        Go(S_UPDATE, true);
-        Redraw();
-    }
-}
-
 static int UpdVsMine()   // the card's version against ours (>0 newer)
 {
     char mine[32];
@@ -120,6 +109,36 @@ static bool UpdReady()   // a signed installer of a newer VestaHome, or of a set
         return false;
     int cmp = UpdVsMine();
     return cmp > 0 || (s_upd.set[0] && cmp == 0);
+}
+
+// A card put in (the timer's media check; the user 2026-12-06: "обновление предлагается если флешку вставить?"): the
+// cards looked at; something to install there - its screen opened (UpdTaken), once a run for the same.
+static void UpdOnCard()
+{
+    s_updAuto = true;
+    UpdCheckStart();
+}
+
+static void UpdTaken()   // WM_APP_UPDATE: the look is done
+{
+    s_upd = s_updNew;
+    s_updBusy = 0;
+    VLog(L"обновление: на карте %S%s%S, проверка %d", s_upd.ver[0] ? s_upd.ver : "-", s_upd.set[0] ? L", набор " : L"",
+         s_upd.set, s_upd.result);
+    char what[64];
+    _snprintf(what, 63, "%s|%s", s_upd.ver, s_upd.set);
+    what[63] = 0;
+    bool offer = s_updAuto && UpdReady() && s_screen != S_UPDATE && strcmp(what, s_updOffered);
+    s_updAuto = false;
+    if (offer) {
+        strcpy(s_updOffered, what);
+        VLog(L"обновление: вставлена карта с %S - экран обновления открыт", what);
+    }
+    if (s_setShow || offer) {   // the set just installed: its outcome on the screen, once; or the card's offer
+        s_setShow = false;
+        Go(S_UPDATE, true);
+        Redraw();
+    }
 }
 
 // The loader on the unit knows the boot job (stubcan.h): its file read whole (it is ~100 KB)

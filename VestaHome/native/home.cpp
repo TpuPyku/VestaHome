@@ -1161,7 +1161,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     VLog(L"%s вынут при источнике %d - радио", lost & 1 ? L"SD-карта:" : L"USB-диск:", src);
                     RadioOn();
                 }
+                bool came = (m & ~s_mediaMask) != 0;
                 s_mediaMask = m;
+                if (came)
+                    UpdOnCard();   // (a newer VestaHome or a set there: offered, vh_update.inc)
                 UserWidgetsScan();   // the card came or went: its widgets
                 PluginsStart();      // (and its add-ons: the ones running are left alone)
                 if (VhSeen())

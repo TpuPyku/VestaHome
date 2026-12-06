@@ -430,15 +430,17 @@ static void CanPanelOwnOff()
         }
 }
 
-// "CAN-панель при запуске" (Settings -> Car; the user 2026-12-04: on by default): off - the flag \SDMMC\CanPanel.off,
-// read at the boot by our loader in place of can_panel.exe (VestaStub panelstub.h; the installer puts it there) - from
-// the next start of the unit. PC: the flag in the exe's folder, the row always shown.
-static void CanPanelFlagPath(wchar_t* p)
+// "CAN-панель при запуске" (Settings -> Car; the user 2026-12-04: on by default): off - the flag CanPanel.off beside
+// the panel, read at the boot by our loader in place of can_panel.exe (VestaStub panelstub.h; the installer puts it
+// there) - from the next start of the unit. It was on \SDMMC till 2026-12-06 (a user: the panel started, the switch
+// back on - the card came up after the loader and VestaHome looked): that one still counts, taken away when switched.
+// PC: the flags in the exe's folder, the row always shown.
+static void CanPanelFlagPath(wchar_t* p, bool old)
 {
 #ifdef UNDER_CE
-    wcscpy(p, L"\\SDMMC\\CanPanel.off");
+    wcscpy(p, old ? L"\\SDMMC\\CanPanel.off" : L"\\ResidentFlash\\CAN\\CanPanel.off");
 #else
-    _snwprintf(p, MAX_PATH - 1, L"%sCanPanel.off", s_dir);
+    _snwprintf(p, MAX_PATH - 1, L"%s%s", s_dir, old ? L"CanPanelOld.off" : L"CanPanel.off");
     p[MAX_PATH - 1] = 0;
 #endif
 }
@@ -454,18 +456,27 @@ static bool CanPanelHere()   // the firmware with the CAN panel
 
 static bool CanPanelAutoOn()
 {
-    wchar_t p[MAX_PATH];
-    CanPanelFlagPath(p);
-    return !Exists(p);
+    wchar_t p[MAX_PATH], old[MAX_PATH];
+    CanPanelFlagPath(p, false);
+    CanPanelFlagPath(old, true);
+    return !Exists(p) && !Exists(old);
 }
 
-static void CanPanelAutoSet(bool on)
+static bool FlagGone(const wchar_t* p)
 {
-    wchar_t p[MAX_PATH];
-    CanPanelFlagPath(p);
-    bool ok = on ? DeleteFile(p) || !Exists(p) : FlagWrite(p);
+    return DeleteFile(p) || !Exists(p);
+}
+
+// The switch's flag as on says; false - not done (the switch then shows what is there)
+static bool CanPanelAutoSet(bool on)
+{
+    wchar_t p[MAX_PATH], old[MAX_PATH];
+    CanPanelFlagPath(p, false);
+    CanPanelFlagPath(old, true);
+    bool ok = (on ? FlagGone(p) : FlagWrite(p)) && FlagGone(old);
     VLog(L"CAN-панель при запуске: %s%s", on ? L"загружать" : L"не загружать",
          ok ? L" (со следующего включения ГУ)" : L" - флаг не записан / не удалён");
+    return ok;
 }
 
 // Navitel sets the system clock from its GPS time (Ghidra 2026-11-05: settings FixupClock, on by default, at most
