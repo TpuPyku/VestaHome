@@ -157,8 +157,9 @@ static const wchar_t* kBootSub   = L"SPIPower_boot";   // on the SD: proxy + job
 // Shown once a boot job is armed (the tester 2026-11-23: updated, took the card out before the reboot, changed its
 // files - every boot then went to the factory "Update Navi ... No Memory Device Detected!").
 static const wchar_t* kBootWarn  =
-    L"Выключите и включите ГУ кнопкой громкости СЕЙЧАС, не вынимая SD-карту.\n\n"
-    L"До перезагрузки карту не вынимать, файлы SwDnl.exe и папку SPIPower_boot на ней не трогать.\n\n"
+    L"Выключите и включите ГУ кнопкой громкости СЕЙЧАС.\n\n"
+    L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ (до запуска VestaHome); файлы SwDnl.exe и папку SPIPower_boot на ней "
+    L"не трогать.\n\n"
     L"Если всё же появился экран «Update Navi … No Memory Device Detected!»: положите этот установщик "
     L"в корень карты под именем SwDnl.exe, вставьте карту в выключенное ГУ и включите его.";
 static const wchar_t* kBootJob   = L"job.txt";
@@ -2130,7 +2131,8 @@ static void ProgShow(const wchar_t* line)
     SetBkMode(dc, TRANSPARENT);
     ProgText(dc, 120, 170, L"VestaHome: установка с карты", 32, FW_BOLD, RGB(0xff, 0x6b, 0x1a));
     ProgText(dc, 200, 300, line, 26, FW_NORMAL, RGB(0xf3, 0xf1, 0xec));
-    ProgText(dc, 380, 440, L"Не выключайте ГУ и не вынимайте карту", 20, FW_NORMAL, RGB(0xa3, 0xa8, 0xb0));
+    ProgText(dc, 340, 380, L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 28, FW_BOLD, RGB(0xe5, 0x39, 0x35));   // (the user
+    ProgText(dc, 390, 440, L"и не выключайте ГУ: затем откроется VestaHome", 20, FW_NORMAL, RGB(0xa3, 0xa8, 0xb0));   // 06.12: red)
     ReleaseDC(g_prog, dc);
     LogMsg(line);
 }
@@ -3009,14 +3011,11 @@ static int DoBootArm(const char* verb, int force)
     return 1;
 }
 
-// The set from the card for the next boot (the user 2026-12-04): the set checked now, the same gate as the setup, then
-// one job - VestaHome (from this installer), its loader, the old proxies off, the set.
-static int DoBundleArm()
+// The setup's job for the next boot (the gate as the setup's first): VestaHome from this installer, its loaders when
+// they change (SetupJobs), the old proxies off, the set when bundle.
+static int SetupArm(bool bundle)
 {
-    SetPaths();
-    wchar_t ver[64], gate[2048];
-    if (!BundleVerify(ver, 64))
-        return 0;
+    wchar_t gate[2048];
     gate[0] = 0;
     unsigned problems = GateRun(gate, 2048);
     LogMsg(gate);
@@ -3028,15 +3027,60 @@ static int DoBundleArm()
     int stubJob, proxyJob;
     SetupJobs(&stubJob, &proxyJob);
     char verb[48];
-    _snprintf(verb, 48, "vh %s%sbundle", stubJob ? "stub on " : "", proxyJob ? "rollback " : "");
+    _snprintf(verb, 48, "vh %s%s%s", stubJob ? "stub on " : "", proxyJob ? "rollback " : "", bundle ? "bundle" : "");
     verb[47] = 0;
-    if (!DoBootArm(verb, 0))
+    return DoBootArm(verb, 0);
+}
+
+// The set from the card for the next boot (the user 2026-12-04): the set checked now, then the setup's one job.
+static int DoBundleArm()
+{
+    SetPaths();
+    wchar_t ver[64];
+    if (!BundleVerify(ver, 64) || !SetupArm(true))
         return 0;
     wchar_t m[200];
     _snwprintf(m, 200, L"\n\nНабор с карты %s (VestaBundle) ставится тем же заданием, сразу после VestaHome.", ver);
     m[199] = 0;
     AppendStr(g_status, 4096, m);
     return 1;
+}
+
+// VestaHome's "Обновить" asks first (the user 2026-12-06: "Обновить" put VestaHome alone, the loaders only by
+// «Установить»): the loaders here other than the unit's - the boot install as the first one (Main.exe runs this as
+// SwDnl.exe: no shell, no loader running - VestaHome, the loaders, the set when this is its installer). Exit code
+// (updarm.h): 0 armed, 1 not needed (the same loaders: VestaHome's silent update), 2 not armed (the log says why).
+static int VhArm()
+{
+    SetPaths();
+    int stubJob, proxyJob;
+    SetupJobs(&stubJob, &proxyJob);
+    if (!stubJob) {
+        LogMsg(L"vh-arm: the loaders the same - VestaHome's silent update");
+        return 1;
+    }
+    wchar_t sd[MAX_PATH];
+    int ok = BundleHere(sd) ? DoBundleArm() : SetupArm(false);
+    LogMsg(g_status);
+    return ok ? 0 : 2;
+}
+
+// The silent update with loaders other than the unit's ("Обновить" of a VestaHome before 1.3.261206.10 - no vh-arm;
+// or its vh-arm failed): the loaders armed for the next boot (the shell's loader runs us now), the user asked on the
+// screen to turn the unit off and on once more - held till the loader's 3 minutes are nearly out; VestaHome then opens
+// its update screen (the flag armed).
+static void SilentLoaderArm()
+{
+    int stubJob, proxyJob;
+    SetupJobs(&stubJob, &proxyJob);
+    if (!stubJob)
+        return;
+    int armed = DoBootArm("stub on", 0);
+    LogMsg(g_status);
+    if (!armed)
+        return;
+    ProgShow(L"VestaHome обновлён. Выключите и включите ГУ кнопкой громкости ещё раз: ставится загрузчик");
+    Sleep(170000);
 }
 
 // Started by the stock shell as \SDMemory\UPDATE\Updater.exe on "Навигация" (the user 2026-12-04, B; the shell waits
@@ -3726,6 +3770,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmd, int nShow)
         else if (wcsstr(a, L"install")) DoBootArm(logging ? "install p2" : "install", force);
         else if (wcsstr(a, L"canrec")) DoBootArm("canrec", 0);   // (VestaHome's diagnostics: the CAN panel's COM3)
         else wcscpy(g_status, L"Способ: VestaHomeInstall.exe boot install [p2|p3] [force] | boot rollback | boot stub-on | boot stub-off | boot-off");
+    } else if (wcsstr(a, L"vh-arm")) {   // (VestaHome's "Обновить": the loaders changed - the boot install)
+        return VhArm();
     } else if (wcsstr(a, L"vh-silent")) {   // (VestaStub at boot, the update asked from VestaHome: no window)
         ProgShow(L"Установка VestaHome…");
         int ok = DoVhInstall();
@@ -3736,6 +3782,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmd, int nShow)
         ResWrite(L"\\SDMMC\\VestaUpdate.res", ok != 0, ver, g_status);   // what VestaHome shows after
         if (BundleHere(sd))   // the installer of the set (VestaHome's "Обновить" on \SDMemory\VestaBundle): the set too
             DoBundle(sd, ok != 0);
+        if (ok)
+            SilentLoaderArm();
         ProgDone();
         return ok ? 0 : 2;
     } else if (wcsstr(a, L"bundle")) {   // the set's parts at once, VestaHome as it is (the emulator's check)

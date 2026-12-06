@@ -694,6 +694,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s_on[T_CANPANEL] = CanPanelAutoOn();
         SetTimer(hwnd, 1, 1000, NULL);
         CanRecAtStart();   // (branch canrec: this boot left the CAN panel off for its COM3)
+        UpdArmedLook();    // (our boot install armed: the card must stay in - vh_update.inc)
         return 0;
     }
     case WM_TIMER: {

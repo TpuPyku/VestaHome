@@ -7,6 +7,7 @@
 // The set from the card (the PC program's VestaBundle\, 2026-12-04): its installer is taken first while the set is
 // still to install (VestaCore UpdateSetPending: bundle.txt against its result.txt) - the same boot job puts VestaHome
 // and the set's programs; the set's outcome (\SDMMC\VestaBundle.res) is shown once, the screen opened for it.
+#include "updarm.h"
 #define WM_APP_UPDATE (WM_APP + 35)
 
 enum { kUpdDirN = 3 };
@@ -32,6 +33,7 @@ static wchar_t       s_setLast[600];   // the set's outcome (VestaBundle.res), "
 static bool          s_setShow;        // the screen opened for it once the cards are looked at
 static bool          s_updAuto;        // the look started by a card put in (UpdOnCard)
 static char          s_updOffered[64]; // what that offered already this run ("" none): not again for the same
+static bool          s_updArmed;       // "Обновить" armed the boot install (UpdGo): the card must stay in
 
 // A small file whole, 0-ended (cap with the 0); its length, -1 none.
 static int UpdFileRead(const wchar_t* path, char* t, int cap)
@@ -169,14 +171,60 @@ static void UpdByHand()
     wcscpy(s_status, run ? L"загрузчик старый: открыт установщик, обновите в нём" : L"установщик не запустился");
 }
 
-// "Обновить": the boot job; the user turns the unit off and on (kOffOn: no restart of ours), the loader installs
-// before VestaHome starts.
+// At the start: our boot install still armed (the factory flag with our SwDnl.exe on the card: the silent update's
+// loader part, or "Обновить" not followed by the restart) - its screen with the red line, the card to stay in.
+static void UpdArmedLook()
+{
+    if (GetFileAttributes(L"\\ResidentFlash\\SwUpdate.flag") == 0xFFFFFFFF ||
+        GetFileAttributes(L"\\SDMemory\\SwDnl.exe") == 0xFFFFFFFF)
+        return;
+    s_updArmed = true;
+    VLog(L"обновление: установка при загрузке заряжена - экран обновления, карту не вынимать");
+    Go(S_UPDATE, true);
+    UpdCheckStart();
+}
+
+// The installer asked first (updarm.h): its loaders other than the unit's - it arms the boot install as the first one
+// (Main.exe runs it in place of the shell: the loaders change too). What follows (UPDARM_*).
+static int UpdArmAsk()
+{
+    wcscpy(s_status, L"готовлю установку…");
+    Redraw();
+    UpdateWindow(s_wnd);
+    wchar_t cmd[16] = L"vh-arm";
+    PROCESS_INFORMATION pi;
+    bool started = CreateProcess(s_upd.exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi) != 0;
+    bool finished = false;
+    DWORD code = 2;
+    if (started) {
+        finished = WaitForSingleObject(pi.hProcess, 90000) == WAIT_OBJECT_0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    int what = UpdArmWhat(started, finished, code);
+    VLog(L"обновление: установщик vh-arm - %s, код %u -> %d", started ? (finished ? L"ответил" : L"не ответил за 90 с")
+                                                             : L"не запустился", (unsigned)code, what);
+    return what;
+}
+
+// "Обновить": the installer asked (UpdArmAsk) - the boot install armed (the loaders change), or the loader's boot job
+// (VestaHome alone); the user turns the unit off and on (kOffOn: no restart of ours), it installs before VestaHome
+// starts.
 static void UpdGo()
 {
-    if (!UpdReady())
+    if (!UpdReady() || s_updArmed)
         return;
     if (!StubCanUpdate()) {
         UpdByHand();
+        return;
+    }
+    int arm = UpdArmAsk();
+    if (arm == UPDARM_ARMED || arm == UPDARM_UNKNOWN) {   // (unknown: it may arm yet - the card stays in all the same)
+        s_updArmed = true;
+        VLog(L"обновление: до %S с загрузчиком - установка при загрузке, как первая", s_upd.ver);
+        _snwprintf(s_status, 96, L"%s - установка пройдёт при загрузке", kOffOn);
+        s_status[95] = 0;
         return;
     }
     char t[700];
@@ -195,7 +243,8 @@ static void UpdGo()
     }
     DeleteFile(kUpdRes);
     VLog(L"обновление: задание до %S (%s), просьба выключить и включить ГУ", s_upd.ver, s_upd.exe);
-    _snwprintf(s_status, 96, L"%s - обновление пройдёт при загрузке", kOffOn);
+    _snwprintf(s_status, 96, arm == UPDARM_SILENT ? L"%s - обновление пройдёт при загрузке"
+                                                   : L"%s - обновится VestaHome, загрузчик прежний", kOffOn);
     s_status[95] = 0;
 }
 
@@ -259,7 +308,10 @@ static void ScrUpdate(HDC dc)
     MultiByteToWideChar(CP_ACP, 0, s_upd.ver, -1, v, 40);
     const wchar_t* line;
     COLORREF c = kText;
-    if (s_upd.state < 2) {
+    if (s_updArmed) {
+        line = L"Установка заряжена: пройдёт при следующей загрузке ГУ, вместе с загрузчиком VestaHome";
+        c = kOrange;
+    } else if (s_upd.state < 2) {
         line = L"Ищу установщик на SD-карте и флешке…";
     } else if (s_upd.result < 0) {
         line = L"Установщика нет: положите папку VestaHomeInstall из архива в корень SD-карты или флешки";
@@ -294,8 +346,13 @@ static void ScrUpdate(HDC dc)
         TWrap(dc, 40, 250, s_setLast, 13, kMuted, 400, 720, 4, 17);
     else if (s_updLast[0])
         TWrap(dc, 40, 266, s_updLast, 14, kMuted, 400, 720, 2, 20);
-    TWrap(dc, 40, 318, L"После «Обновить» выключите и включите ГУ кнопкой громкости: установка пройдёт до запуска VestaHome.",
+    bool ready = UpdReady() && !s_updArmed;
+    if (ready || s_updArmed)   // (the user 2026-12-06: red, the card out before the end - the factory updater's screen)
+        T(dc, 40, 288, L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 17, kStop, 700);
+    TWrap(dc, 40, 318, s_updArmed ? L"Выключите и включите ГУ кнопкой громкости: установка пройдёт при загрузке."
+                                  : L"После «Обновить» выключите и включите ГУ кнопкой громкости: установка пройдёт до запуска VestaHome.",
           13, kDim, 400, 720, 2, 18);
-    Button(dc, 40, 338, 260, 56, L"Проверить снова", s_upd.state == 1 ? B_DIS : B_N, IC_REFRESH, 15, 26, A_UPDCHECK);
-    Button(dc, 316, 338, 444, 56, L"Обновить", UpdReady() ? B_SEL : B_DIS, IC_DOWN, 15, 26, A_UPDGO);
+    Button(dc, 40, 338, 260, 56, L"Проверить снова", s_upd.state == 1 || s_updArmed ? B_DIS : B_N, IC_REFRESH, 15, 26,
+           A_UPDCHECK);
+    Button(dc, 316, 338, 444, 56, L"Обновить", ready ? B_SEL : B_DIS, IC_DOWN, 15, 26, A_UPDGO);
 }
