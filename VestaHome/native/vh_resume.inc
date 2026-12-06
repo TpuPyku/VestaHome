@@ -508,7 +508,7 @@ static void ResumeSourceTick()
     } else if (!wcscmp(s_cfg.uiSource, L"music")) {
         VLog(L"запуск: музыка «%s»", s_cfg.musicFile);
         if (!s_chan && s_cfg.musicDir[0])
-            PlayerLoadDir(s_cfg.musicDir, s_cfg.musicFile, s_cfg.musicTree);
+            PlayerLoadDir(s_cfg.musicDir, s_cfg.musicFile, s_cfg.musicTree, false, s_cfg.musicPos);
     } else if (!wcscmp(s_cfg.uiSource, L"bt")) {
         static DWORD s_srcAsked;
         static int s_tries;
@@ -570,6 +570,8 @@ static void UiRememberTick()
     }
     if (!s_resumed)
         return;
+    PlayerPosTick();   // the music's and the video's places in their files (music.pos, video.pos)
+    VidPosTick();
     const wchar_t* sc = UiScreenKey();
     const wchar_t* so = UiSourceKey();
     const wchar_t* sm = NULL;

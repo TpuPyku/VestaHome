@@ -359,7 +359,9 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         p.Line(f, 3);
         break;
     }
-    case IC_REPEAT: {
+    case IC_REPEAT:
+    case IC_REPEAT_DIR:   // (the skin's picture; drawn - as the repeat, RepeatBtn adds its badge)
+    case IC_REPEAT_ONE: {
         double a[] = { 33, 7, 38, 12, 33, 17 };
         double b[] = { 15, 31, 10, 36, 15, 41 };
         p.L2(8, 22, 8, 18);

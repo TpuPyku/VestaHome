@@ -75,6 +75,8 @@ struct Cfg {
     int     balance, fader;            // -8..8, 0 = centre (CAudioFieldDlg)
     wchar_t musicDir[MAX_PATH];        // the player's folder and track, to come back to
     wchar_t musicFile[MAX_PATH];
+    int     musicPos;                  // the place in that track, s (musicpos.h)
+    int     videoPos;                  // the place in videoFile, s (the same)
     bool    shuffle;
     int     repeat;                    // RPT_* (playorder.h): off, the folder, the track, everything
     bool    musicTree;                 // the playlist takes the subfolders too ("ИГРАТЬ ВСЁ")
@@ -551,6 +553,10 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"music.file")) {
             wcsncpy(s_cfg.musicFile, v, MAX_PATH - 1);
             s_cfg.musicFile[MAX_PATH - 1] = 0;
+        } else if (!wcscmp(k, L"music.pos")) {
+            s_cfg.musicPos = _wtoi(v) > 0 ? _wtoi(v) : 0;
+        } else if (!wcscmp(k, L"video.pos")) {
+            s_cfg.videoPos = _wtoi(v) > 0 ? _wtoi(v) : 0;
         } else if (!wcscmp(k, L"music.tree")) {
             s_cfg.musicTree = CfgBool(v);
         } else if (!wcscmp(k, L"music.shuffle")) {
@@ -776,10 +782,11 @@ static void SaveCfg()
         L"# audio: equalizer low,mid,high -6..6; balance/fader -8..8 (sent to the MCU when changed)\r\n"
         L"audio.eq=%d,%d,%d\r\naudio.balance=%d\r\naudio.fader=%d\r\n"
         L"# music.tree: the playlist is music.dir with all its subfolders (music.file a path inside it);\r\n"
-        L"# music.repeat: 0 off, 1 the folder, 2 the track, 3 everything (the next folder at the end)\r\n"
-        L"music.dir=%s\r\nmusic.file=%s\r\nmusic.shuffle=%d\r\nmusic.repeat=%d\r\nmusic.tree=%d\r\n"
+        L"# music.repeat: 0 off, 1 the folder, 2 the track, 3 everything (the next folder at the end);\r\n"
+        L"# music.pos: the place in music.file, s (the next start goes on from it)\r\n"
+        L"music.dir=%s\r\nmusic.file=%s\r\nmusic.pos=%d\r\nmusic.shuffle=%d\r\nmusic.repeat=%d\r\nmusic.tree=%d\r\n"
         L"# video.moving: the video also while the car moves (0: paused)\r\n"
-        L"video.dir=%s\r\nvideo.file=%s\r\nvideo.stretch=%d\r\nvideo.moving=%d\r\nradio.station=%s\r\n"
+        L"video.dir=%s\r\nvideo.file=%s\r\nvideo.pos=%d\r\nvideo.stretch=%d\r\nvideo.moving=%d\r\nradio.station=%s\r\n"
         L"# rvc.invert: the rear view camera's trajectory mirrored (the camera: always VestaHome's)\r\n"
         L"rvc.invert=%d\r\nwifi.on=%d\r\n"
         L"# gps.nmeaport: a COM port for the navigators - only the NMEA of the GPS stream (Settings -> Car);\r\n"
@@ -820,7 +827,7 @@ static void SaveCfg()
         s_cfg.gpsPort, (unsigned)s_cfg.gpsBaud, s_cfg.gpsTime, s_cfg.tzMin, s_cfg.camAlert, s_cfg.camSound,
         s_cfg.camOver, s_cfg.camOverBy, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, countries, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
         s_cfg.eq[0], s_cfg.eq[1], s_cfg.eq[2], s_cfg.balance, s_cfg.fader, s_cfg.musicDir, s_cfg.musicFile,
-        s_cfg.shuffle, s_cfg.repeat, s_cfg.musicTree, s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoStretch, s_cfg.videoMoving,
+        s_cfg.musicPos, s_cfg.shuffle, s_cfg.repeat, s_cfg.musicTree, s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoPos, s_cfg.videoStretch, s_cfg.videoMoving,
         s_cfg.radioStation, s_cfg.rvcInvert, s_cfg.wifiOn, s_cfg.nmeaPort, s_cfg.nmeaCom, s_cfg.saverMin, s_cfg.startMax, s_cfg.keyVol, s_cfg.time12, s_cfg.carSens[0], s_cfg.carSens[1], s_cfg.carSens[2], s_cfg.tank, s_cfg.themeMode, s_cfg.lightMode, homeWg, s_cfg.uiScreen, s_cfg.uiSource, s_cfg.uiMedia, s_cfg.btLast,
         s_cfg.btOwner == BTO_OBD ? L"obd" : L"phone", s_cfg.btPower ? 1 : 0, s_cfg.favs, s_obdAddr, s_cfg.photoDir, s_cfg.photoFile, s_cfg.photoInterval, s_cfg.photoFill,
         s_cfg.photoSlides, s_cfg.photoAutoRot,

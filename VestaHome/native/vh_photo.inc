@@ -1207,7 +1207,7 @@ static void ResumeMedia()   // the file of the screen the start went back to (be
             if (!_wcsicmp(s_vp[i], s_cfg.videoFile)) {
                 s_vpCur = i;
                 s_vidParked = true;
-                s_vidParkPos = 0;
+                s_vidParkPos = s_cfg.videoPos;   // (on from its place: video.pos)
                 s_vidState = VID_PAUSED;
                 VLog(L"запуск: видео «%s»", s_cfg.videoFile);
             }
@@ -1328,6 +1328,39 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
         BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV);
     else if (src == 0)
         RadioPresetStep(dir);
+}
+
+// MUTE (the panel's or the wheel's, the MCU's own - 0x3109) as a pause (mutepause.h): muted - the music, the video or
+// the phone's music paused; the mute taken off - what it paused on again. The radios: the sound off only.
+static void MuteMedia(bool muted)
+{
+    static int s_paused = MPK_NONE;   // what MUTE paused
+    BtState bt;
+    int vol, mu, src;
+    bool phone = BtGet(&bt, NULL) && VolGet(&vol, &mu, &src) && src == 9 && BtPlayingNow(bt);
+    int playing = PlayerPlaying() ? MPK_MUSIC : s_vidState == VID_PLAYING ? MPK_VIDEO : phone ? MPK_BT : MPK_NONE;
+    int act = MutePauseStep(muted, playing, s_paused);
+    if (act == MPA_PAUSE) {
+        if (playing == MPK_MUSIC)
+            PlayerToggle(false);
+        else if (playing == MPK_VIDEO)
+            VidToggle();
+        else
+            BtCmd(BT_CMD_PAUSE);
+        s_paused = playing;
+        VLog(L"MUTE: пауза (%d)", playing);
+    } else if (act == MPA_RESUME) {
+        if (s_paused == MPK_MUSIC)
+            PlayerToggle(false);
+        else if (s_paused == MPK_VIDEO)
+            VidToggle();
+        else
+            BtCmd(BT_CMD_PLAY);
+        VLog(L"MUTE: снова играть (%d)", s_paused);
+        s_paused = MPK_NONE;
+    } else if (!muted) {
+        s_paused = MPK_NONE;   // (played again by hand meanwhile)
+    }
 }
 
 static void HwKey(int key, int st, int kind)

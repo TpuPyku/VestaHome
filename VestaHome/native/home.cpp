@@ -115,6 +115,8 @@
 #include "skinline.h"  // a line of skin.ini / user_skin.ini
 #include "themelist.h" // the themes: folders in VHContent\Skin
 #include "accentsel.h" // the accent tiles: the theme's own colour after the paints
+#include "musicpos.h"  // the music's place in its track over a restart (music.pos)
+#include "mutepause.h" // MUTE as a pause of the music, the video, the phone's music
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
 #include "wglayout.h"  // the main screen's widgets in their places
@@ -157,7 +159,7 @@ enum Icon { IC_NONE, IC_MAP, IC_NAV, IC_RADIO, IC_MUSIC, IC_PHONE, IC_GEAR, IC_H
             IC_BT, IC_USB, IC_LIST, IC_VOL, IC_SEARCH, IC_SHUFFLE, IC_REPEAT, IC_CALL, IC_HANGUP, IC_WIFI,
             IC_STAR, IC_STAR_F, IC_USER, IC_USERS, IC_CLOCK, IC_KEYPAD, IC_MIC_OFF, IC_HANDOVER, IC_PLAY,
             IC_ROT_L, IC_ROT_R, IC_WARN, IC_CALL_IN, IC_CALL_OUT, IC_CALL_MISS, IC_LOCK, IC_REFRESH, IC_EQ,
-            IC_DISC, IC_EYE, IC_POWER, IC_EDIT, IC_ADD, IC_FILE, IC_UP, IC_CAR, IC_CLOUD, IC_TASKS, IC_SD, IC_DOWN, IC_GALLERY, IC_FULL, IC_UNFULL, IC_NETRADIO, IC_BTMUSIC, IC_RETURN, IC_EYE_OFF, IC_SIGNAL, IC_AAUTO, IC_SERVICE, IC_ASSISTANT, IC_MIC, IC_PLUGIN, IC_COUNT };
+            IC_DISC, IC_EYE, IC_POWER, IC_EDIT, IC_ADD, IC_FILE, IC_UP, IC_CAR, IC_CLOUD, IC_TASKS, IC_SD, IC_DOWN, IC_GALLERY, IC_FULL, IC_UNFULL, IC_NETRADIO, IC_BTMUSIC, IC_RETURN, IC_EYE_OFF, IC_SIGNAL, IC_AAUTO, IC_SERVICE, IC_ASSISTANT, IC_MIC, IC_PLUGIN, IC_REPEAT_DIR, IC_REPEAT_ONE, IC_COUNT };
 
 // Picture names in skin.ini (and Skin\<name>.png), by icon; NULL = no picture, always the built-in drawing. Since
 // design 0.6 (2026-10-23) every icon has one: Lucide's, drawn by skin/make_icons.py (the built-in drawing - when the
@@ -171,7 +173,8 @@ static const wchar_t* kIconKey[IC_COUNT] = { NULL, L"map", L"nav", L"radio", L"m
     L"gallery", L"full", L"unfull", L"netradio", L"btmusic", L"return", L"eye_off", L"signal",
     NULL, NULL,   // (IC_AAUTO, IC_SERVICE: the built-in drawing alone)
     L"assistant", L"mic",   // the phone's assistant (2026-11-27: Lucide bot-message-square, mic-audio-lines)
-    L"puzzle" };   // the add-ons page (2026-12-01: Lucide puzzle; Blue Mist - Tabler's filled one)
+    L"puzzle",   // the add-ons page (2026-12-01: Lucide puzzle; Blue Mist - Tabler's filled one)
+    L"repeat_dir", L"repeat_one" };   // the repeat of the folder / the track (2026-12-06: the arrows in a folder / a file)
 typedef char kIconKeyCount[sizeof(kIconKey) / sizeof(kIconKey[0]) == IC_COUNT ? 1 : -1];
 
 // A_NAV opens a main screen from the bottom bar (no history), A_SCREEN opens a screen over the current one,
@@ -1398,6 +1401,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 static DWORD s_muteOn;
                 if (mu != s_muteWas) {
                     VLog(L"MUTE: %d", mu);   // (HU sheet 30: only 0x3109 00 seen - does "on" come at all?)
+                    if (s_muteWas >= 0 && McuHostOn())
+                        MuteMedia(mu != 0);   // MUTE as a pause of the music, the video, the phone's music
                     if (mu)
                         s_muteOn = GetTickCount();
                     else if (s_muteWas == 1 && GetTickCount() - s_muteOn < 1500 &&

@@ -123,7 +123,7 @@ accent = 2E7DD7
 
 Основные имена значков (полный список — раздел `[images]` в `Skin\skin.ini` программы): `home`, `radio`, `music`, `phone`, `apps`, `puzzle` (страница «Дополнения»), `settings`, `map`,
 `nav`, `night`, `day`, `prev`, `next`, `play`, `pause`, `rew`, `fwd`, `exit`, `folder`, `shift`, `backspace`,
-`aux_ico`, `photo`, `video`, `info`, `bt`, `usb`, `list`, `vol`, `search`, `shuffle`, `repeat`, `call`, `hangup`,
+`aux_ico`, `photo`, `video`, `info`, `bt`, `usb`, `list`, `vol`, `search`, `shuffle`, `repeat`, `repeat_dir` (повтор папки), `repeat_one` (повтор трека), `call`, `hangup`,
 `wifi`, `star`, `star_f`, `user`, `users`, `clock`, `keypad`, `mic_off`, `handover`, `rot_l`, `rot_r`, `warn`.
 
 `<имя>_down` — отдельная картинка нажатой кнопки (например, `radio_down = radio_pressed.png`). Без неё нажатый

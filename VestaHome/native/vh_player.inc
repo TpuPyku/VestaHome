@@ -312,7 +312,8 @@ static void PlayerStopStream()
     }
 }
 
-static bool PlayerPlay(int i)
+// at: the place to start from, s (the remembered track's music.pos; musicpos.h MusicPosStart)
+static bool PlayerPlay(int i, int at = 0)
 {
     ResumeByUser();
     s_mediaLast = 1;
@@ -339,6 +340,13 @@ static bool PlayerPlay(int i)
     }
     if (s_bass.setSync)
         s_bass.setSync(s_chan, BASS_SYNC_END_F, 0, PlayerEnd, NULL);
+    QWORD lenB = s_bass.getLength(s_chan, 0);
+    int lenS = lenB != (QWORD)-1 ? (int)s_bass.b2s(s_chan, lenB) : 0;
+    s_cfg.musicPos = MusicPosStart(at, lenS);
+    if (s_cfg.musicPos) {
+        s_bass.setPos(s_chan, (QWORD)((double)lenB * s_cfg.musicPos / lenS), 0);
+        VLog(L"плеер: %s - с места %d:%02d", s_pl[i], s_cfg.musicPos / 60, s_cfg.musicPos % 60);
+    }
     s_bass.play(s_chan, FALSE);
     MediaSource();
     PlayerReadTags();
@@ -357,8 +365,8 @@ static void PlayerReorder()
 }
 
 // The playlist = the audio files of `dir` (tree: with all its subfolders), starting with `file` (or the first; last:
-// the last - "everything" going back a folder).
-static bool PlayerLoadDir(const wchar_t* dir, const wchar_t* file, bool tree = false, bool last = false)
+// the last - "everything" going back a folder); at: `file` from that place, s (music.pos after a restart).
+static bool PlayerLoadDir(const wchar_t* dir, const wchar_t* file, bool tree = false, bool last = false, int at = 0)
 {
     FreeNames(s_pl, &s_plCount);
     wcsncpy(s_plDir, dir, MAX_PATH - 1);
@@ -372,12 +380,15 @@ static bool PlayerLoadDir(const wchar_t* dir, const wchar_t* file, bool tree = f
     if (!s_plCount)
         return false;
     int start = last && !s_cfg.shuffle ? s_plCount - 1 : 0;
+    bool found = false;
     for (int i = 0; file && i < s_plCount; i++)
-        if (!_wcsicmp(s_pl[i], file))
+        if (!_wcsicmp(s_pl[i], file)) {
             start = i;
+            found = true;
+        }
     s_plCur = start;
     PlayerReorder();
-    return PlayerPlay(start);
+    return PlayerPlay(start, found ? at : 0);
 }
 
 static bool PlayerPlaying()
@@ -444,7 +455,8 @@ static void PlayerToggle(bool pick = true)
         return;
     }
     if (!s_chan) {   // nothing loaded: the last track, otherwise the list
-        if ((!s_cfg.musicDir[0] || !PlayerLoadDir(s_cfg.musicDir, s_cfg.musicFile, s_cfg.musicTree)) && pick)
+        if ((!s_cfg.musicDir[0] ||
+             !PlayerLoadDir(s_cfg.musicDir, s_cfg.musicFile, s_cfg.musicTree, false, s_cfg.musicPos)) && pick)
             Go(S_AUDIO_LIST, true);
         return;
     }
@@ -462,6 +474,21 @@ static void PlayerToggle(bool pick = true)
         VidPauseForAudio();
         s_bass.play(s_chan, a == 0);   // stopped at the end: from the start
         MediaSource();
+    }
+}
+
+// Once a second: the track's place into the ini (musicpos.h: paused - at once, a long track playing - every minute).
+static void PlayerPosTick()
+{
+    if (!s_chan || s_plCur < 0)
+        return;
+    QWORD lenB = s_bass.getLength(s_chan, 0), posB = s_bass.getPos(s_chan, 0);
+    if (lenB == (QWORD)-1 || posB == (QWORD)-1)
+        return;
+    int pos = (int)s_bass.b2s(s_chan, posB);
+    if (MusicPosSave(PlayerPlaying(), pos, s_cfg.musicPos, (int)s_bass.b2s(s_chan, lenB))) {
+        s_cfg.musicPos = pos;
+        CfgSoon(5000);
     }
 }
 
@@ -509,12 +536,14 @@ static void PlayDisc(HDC dc, int cx, int cy, int r, int isz, Action a, bool play
 
 static bool CoverArt(int x, int y, int s, int rad);             // (vh_cover.inc)
 
-// The repeat's one button (the user 2026-12-04): dim - off; lit - everything; lit with a badge "1" - the track, with a
-// folder - the folder. A tap: the next mode (RepeatNext).
+// The repeat's one button (the user 2026-12-04): dim - off; lit - everything; the track's - the arrows in a file, the
+// folder's - in a folder (the user 2026-12-06; a skin without these pictures: the repeat with a badge "1" / a folder).
+// A tap: the next mode (RepeatNext).
 static void RepeatBtn(HDC dc, int x, int y, int size)
 {
-    IconBtn(dc, IC_REPEAT, x, y, size, s_cfg.repeat ? kOrange : kDim, A_REPEAT);
-    if (s_cfg.repeat != RPT_ONE && s_cfg.repeat != RPT_FOLDER)
+    Icon ic = s_cfg.repeat == RPT_ONE ? IC_REPEAT_ONE : s_cfg.repeat == RPT_FOLDER ? IC_REPEAT_DIR : IC_REPEAT;
+    IconBtn(dc, ic, x, y, size, s_cfg.repeat ? kOrange : kDim, A_REPEAT);
+    if (ic == IC_REPEAT || s_icons[ic][0].px)
         return;
     int cx = x + size - 2, cy = y + 4;
     Disc(dc, cx, cy, 12, kOrange);
