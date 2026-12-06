@@ -335,7 +335,7 @@ static unsigned GateRun(wchar_t* rep, int cap)
     if (f.shellSw)
         _snwprintf(line, 200, L"проверка: штатная оболочка SW 27.0.0.%d\n", f.shellSw);
     else
-        wcscpy(line, L"проверка: у штатной оболочки нет строки версии — прошивка не этой ГУ\n");
+        wcscpy(line, L"проверка: у штатной оболочки нет строки версии — другая сборка оболочки, можно\n");
     AppendStr(rep, cap, line);
     GateLine(rep, cap, L"SPIPowerMgr (MCU: кнопки, звук, радио)", f.spm, GATE_N(kNeedSpm));
     GateLine(rep, cap, L"FLC_BLUETOOTH_SDK (Bluetooth)", f.flc, GATE_N(kNeedFlc));
