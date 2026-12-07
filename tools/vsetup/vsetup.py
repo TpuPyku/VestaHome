@@ -27,6 +27,7 @@ TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Лого�
           'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)'}
 STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Оформление', 'Карты областей', 'Запись', 'Готово')
 LOOK, REGIONS, WRITE, DONE = 3, 4, 5, 6
+MAP_W, MAP_H = 470, 330   # the regions' map beside their list
 HIDDEN = {'themes'}   # parts not offered: always written (the look's step picks one of the themes)
 KEEP = '*'            # the theme as it is on the unit (no folder is named so)
 # VestaHome's accents (VestaCore vtheme kVAccents): paint code, name, colour; the theme's own colour after them - 0
@@ -115,6 +116,15 @@ def region_row(cat, r):
 
 def picked_rows(shown, chosen):
     return [i for i, r in enumerate(shown) if r['name'] in chosen]
+
+
+def map_states(cat, drive):
+    """The regions on the card against the catalog (the map's colours, maps_app.region_look); no card: all new."""
+    return maps_app.states(cat, maps_app.installed(drive) if drive else {})
+
+
+def map_title(cat, name):   # the region under the mouse on the map
+    return next((maps_app.row_title(r) for r in cat['regions'] if r['name'] == name), name)
 
 
 def buttons(step, osm):
@@ -209,13 +219,14 @@ class Wizard:
         self.tk, self.ttk, self.src = tk, ttk, src
         self.root = tk.Tk()
         self.root.title('%s %s.%s' % (APP, RELEASE, time.strftime('%y%m%d')))
-        self.root.geometry('760x540')
+        self.root.geometry('860x560')   # (the regions' map, 2026-12-07: was 760 x 540)
         self.root.iconbitmap(default=icon_path(bundle_base()))   # (not Tk's feather; '' - none built yet)
         self.text = vbundle.text_of(src)
         self.keep = {p: tk.BooleanVar(value=True) for p, _ in vbundle.parts(self.text)}
         self.cams = tk.BooleanVar(value=True)
         self.theme, self.accent = tk.StringVar(value=KEEP), tk.IntVar(value=KEEP_ACCENT)
         self.drive, self.cat, self.chosen, self.step = None, None, set(), 0
+        self.shapes = None   # the regions' outlines (maps_app.load_outlines; {} - none to be had)
         self.news, self.stop = queue.Queue(), threading.Event()
         self.head = ttk.Label(self.root, font=('Segoe UI', 14, 'bold'))
         self.head.pack(anchor='w', padx=16, pady=(12, 4))
@@ -247,7 +258,7 @@ class Wizard:
          self.page_done)[step]()
 
     def note(self, text, **kw):
-        lab = self.ttk.Label(self.body, text=text, wraplength=700, justify='left', **kw)
+        lab = self.ttk.Label(self.body, text=text, wraplength=800, justify='left', **kw)
         lab.pack(anchor='w', pady=4)
         return lab
 
@@ -373,14 +384,24 @@ class Wizard:
 
     # 5. the regions
     def page_regions(self):
-        self.note('Карты для OSMapsCE: отметьте области (можно ни одной — карты потом запишет OSMCE-PC-Downloader). '
-                  'Обзорная карта страны добавится сама.')
+        self.note('Карты для OSMapsCE: отметьте области в списке или щелчком на карте (можно ни одной — карты потом '
+                  'запишет OSMCE-PC-Downloader). Обзорная карта страны добавится сама. На карте: колесо — ближе, '
+                  'перетаскивание — сдвинуть; зелёные — уже на карте памяти.')
+        cols = self.ttk.Frame(self.body)   # (the user 2026-12-07: the map beside the list, the window a little wider)
+        cols.pack(fill='both', expand=True, pady=4)
+        left = self.ttk.Frame(cols)
+        left.pack(side='left', fill='both', expand=True)
         self.find = self.tk.StringVar()
-        self.ttk.Entry(self.body, textvariable=self.find).pack(fill='x')
+        self.ttk.Entry(left, textvariable=self.find).pack(fill='x')
         self.find.trace_add('write', lambda *_: self.fill_regions())
-        self.list = self.tk.Listbox(self.body, height=12, selectmode='multiple', exportselection=False)
-        self.list.pack(fill='both', expand=True, pady=4)
+        self.list = self.tk.Listbox(left, height=12, selectmode='multiple', exportselection=False)
+        self.list.pack(fill='both', expand=True, pady=(4, 0))
         self.list.bind('<<ListboxSelect>>', self.regions_picked)
+        self.regmap = maps_app.RegionMap(self.tk, cols, MAP_W, MAP_H, self.map_pick,
+                                         lambda name: map_title(self.cat or {'regions': []}, name))
+        self.regmap.canvas.pack(side='right', padx=(8, 0))
+        if self.shapes is not None:
+            self.regmap.show(self.shapes)
         self.ttk.Checkbutton(self.body, text='Камеры и опасности в выбранных областях (данные New Navitel)',
                              variable=self.cams).pack(anchor='w')
         self.tip = self.note('Загрузка списка областей…')
@@ -394,6 +415,12 @@ class Wizard:
             self.news.put(('catalog', maps_app.load_catalog()))
         except (OSError, ValueError) as e:
             self.news.put(('tip', 'Список областей не загружен (%s): можно записать без карт.' % e))
+            return
+        try:
+            shapes = maps_app.load_outlines()
+        except (OSError, ValueError):
+            shapes = {}   # (no map: the list alone)
+        self.news.put(('outlines', shapes))
 
     def fill_regions(self):
         self.shown = region_list(self.cat, self.find.get())
@@ -420,6 +447,13 @@ class Wizard:
     def regions_said(self):
         self.tip.configure(text='Выбрано областей: %d, скачать %s' % (len(self.chosen), human(self.maps_bytes())),
                            foreground='')
+        if self.cat:
+            self.regmap.paint(self.chosen, map_states(self.cat, self.drive))
+
+    def map_pick(self, name):   # a click on the map: the region picked or let go, the list with it
+        if name in {r['name'] for r in (self.cat or {'regions': []})['regions']}:
+            self.chosen = maps_app.toggled(self.chosen, name)
+            self.fill_regions()
 
     # 6. the writing
     def page_write(self):
@@ -462,6 +496,12 @@ class Wizard:
     def on_catalog(self, cat):
         self.cat = cat if self.step == REGIONS or not self.cat else self.cat
         self.fill_regions() if self.step == REGIONS else None
+
+    def on_outlines(self, shapes):
+        self.shapes = shapes
+        if self.step == REGIONS:
+            self.regmap.show(shapes)
+            self.regions_said()
 
     def on_done(self, starter):
         self.starter = starter

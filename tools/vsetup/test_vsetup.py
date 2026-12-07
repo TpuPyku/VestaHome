@@ -5,6 +5,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -97,6 +98,23 @@ class Regions(unittest.TestCase):
         self.assertEqual(vsetup.region_row(cat, cat['regions'][0]), 'A — 30.0 МБ')
         self.assertEqual(vsetup.region_row(cat, cat['regions'][1]), 'B — нет архива')
         self.assertEqual(vsetup.picked_rows(cat['regions'], {'b', 'x'}), [1])
+
+    def test_the_maps_states_on_the_card(self):   # (the map's colours: fresh on the card, an update, none)
+        a, b, c = region('a'), region('b'), region('c')
+        a['date'], b['date'], c['date'] = '2026-12-07', '2026-12-07', '2026-12-07'
+        cat = catalog([a, b, c])
+        with tempfile.TemporaryDirectory() as card:
+            for name, day in (('a', '2026-12-07'), ('b', '2026-11-30')):
+                os.makedirs(os.path.join(card, 'OSMapsData', name))
+                with open(os.path.join(card, 'OSMapsData', name, 'region.txt'), 'w', encoding='utf-8') as f:
+                    f.write('name=%s\ndate=%s\n' % (name, day))
+            self.assertEqual(vsetup.map_states(cat, card), {'a': 'ok', 'b': 'update', 'c': 'new'})
+        self.assertEqual(vsetup.map_states(cat, None), {'a': 'new', 'b': 'new', 'c': 'new'})   # (no card yet)
+
+    def test_the_map_title(self):
+        cat = catalog([region('a')])
+        self.assertEqual(vsetup.map_title(cat, 'a'), 'A')
+        self.assertEqual(vsetup.map_title(cat, 'x'), 'x')   # (an outline the catalog has not: its name)
 
     def test_the_list_by_title_far_last(self):
         a, b, c = region('a'), region('b'), region('c')
@@ -197,6 +215,81 @@ class End(unittest.TestCase):
 
     def test_maps_said(self):
         self.assertTrue(any('OSMapsData' in s for s in vsetup.hu_steps('ok', True)))
+
+
+class Window(unittest.TestCase):   # the regions' step in its window (tkinter, off the screen)
+    def wizard(self, tmp, outlines):
+        import tkinter
+        import tkinter.ttk
+        src = os.path.join(tmp, 'set')
+        os.makedirs(src)
+        with open(os.path.join(src, 'bundle.txt'), 'w', encoding='utf-8') as f:
+            f.write('part=osmapsce\n')
+        w = vsetup.Wizard(tkinter, tkinter.ttk, src)
+        w.root.geometry('+-3000+-3000')
+        w.drive = os.path.join(tmp, 'card')
+        os.makedirs(os.path.join(w.drive, 'OSMapsData', 'b_oblast'))
+        with open(os.path.join(w.drive, 'OSMapsData', 'b_oblast', 'region.txt'), 'w', encoding='utf-8') as f:
+            f.write('name=b_oblast\ndate=d2\n')
+        a, b = region('a_oblast'), region('b_oblast')
+        a['date'] = b['date'] = 'd2'
+        cat = catalog([a, b])
+        from unittest import mock
+        with mock.patch.object(vsetup.maps_app, 'load_catalog', lambda: cat), \
+                mock.patch.object(vsetup.maps_app, 'load_outlines', outlines):
+            w.show(vsetup.REGIONS)
+            for _ in range(250):   # (the catalog and the outlines in a thread)
+                w.root.update()
+                if w.cat and w.shapes is not None:
+                    break
+                time.sleep(0.02)
+            w.root.update()
+        return w
+
+    def test_the_regions_map(self):
+        """The map beside the list (the user 2026-12-07): a click on a region picks it in the list too, again lets it
+        go; a region fresh on the card lit green; the title under the mouse; the map again on coming back."""
+        shapes = {'a_oblast': [[[40, 50], [44, 50], [44, 54], [40, 54], [40, 50]]],
+                  'b_oblast': [[[50, 50], [54, 50], [54, 54], [50, 54], [50, 50]]]}
+        with tempfile.TemporaryDirectory() as tmp:
+            w = self.wizard(tmp, lambda: shapes)
+            try:
+                c = w.regmap.canvas
+                item = c.find_withtag('r:a_oblast')[0]
+                x0, y0, x1, y1 = c.bbox(item)
+                ev = type('E', (), {'x': (x0 + x1) // 2, 'y': (y0 + y1) // 2})()
+                w.regmap.press_at(ev)
+                w.regmap.release(ev)
+                self.assertEqual(w.chosen, {'a_oblast'})
+                self.assertEqual([w.shown[i]['name'] for i in w.list.curselection()], ['a_oblast'])   # the list too
+                self.assertEqual(c.itemcget(item, 'fill'), vsetup.maps_app.ACCENT)
+                self.assertEqual(c.itemcget(c.find_withtag('r:b_oblast')[0], 'fill'), vsetup.maps_app.FRESH)
+                w.regmap.motion(ev)
+                self.assertEqual(c.itemcget(w.regmap.hover, 'text'), 'A_OBLAST')
+                self.assertIn('Выбрано областей: 1', w.tip.cget('text'))
+                w.regmap.press_at(ev)
+                w.regmap.release(ev)
+                self.assertEqual((w.chosen, w.list.curselection()), (set(), ()))   # again: let go
+                w.map_pick('x_oblast')
+                self.assertEqual(w.chosen, set())   # (an outline not in the catalog: nothing)
+                w.show(vsetup.LOOK)
+                w.show(vsetup.REGIONS)
+                w.root.update()
+                self.assertEqual(len(w.regmap.canvas.find_withtag('region')), 2)   # back: drawn from the kept ones
+            finally:
+                w.root.destroy()
+
+    def test_no_outlines_the_list_alone(self):
+        def no_map():
+            raise OSError('not reached')
+        with tempfile.TemporaryDirectory() as tmp:
+            w = self.wizard(tmp, no_map)
+            try:
+                self.assertEqual(w.shapes, {})
+                self.assertEqual(w.regmap.canvas.find_withtag('region'), ())
+                self.assertEqual(w.list.size(), 2)
+            finally:
+                w.root.destroy()
 
 
 if __name__ == '__main__':
