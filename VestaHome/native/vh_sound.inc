@@ -370,6 +370,7 @@ static void OpenCfgKeys(int which)
         break;
     case K_NETPASS:
         OpenKeysFor(s_cfg.netPass, 31, L"Пароль", S_SET_NET3G);
+        s_keysSecret = true;   // (hidden, the eye shows it; the user 2026-12-07)
         break;
     case K_ODO: case K_SVCKM: case K_SVCDATE: case K_SVCEVERY:   // the trip widget's service (vh_widgetset.inc)
         SvcKeys(which);
@@ -443,6 +444,7 @@ static void WifiTap(int i)
     _snwprintf(s_wifiTitle, 64, L"ПАРОЛЬ · %s", n.ssid);
     s_wifiTitle[63] = 0;
     OpenKeysFor(s_wifiPass, 63, s_wifiTitle, S_SET_WIFI);
+    s_keysSecret = true;   // (hidden, the eye shows it; its spaces kept; the user 2026-12-07)
 }
 
 static void WifiForgetTap(int i)

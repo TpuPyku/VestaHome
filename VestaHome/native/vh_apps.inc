@@ -67,6 +67,7 @@ static wchar_t*       s_keysTarget;   // the text being typed: a shortcut's fiel
 static const wchar_t* s_keysTitle;
 static Screen         s_keysBack;     // where "Done" and "Cancel" return to
 static bool           s_keysSecret;   // a password: shown as stars, typed at the end only, no copy / paste
+static bool           s_keysShown;    // ... its characters shown (the eye, the user 2026-12-07; hidden at each start)
 static wchar_t        s_plugText[64]; // an add-on's text field being typed (vh_plugins.inc PlugTextDone)
 static void PlugTextDone();
 // The text and its cursor (2026-10-22, the user: long lines are edited in the middle) - VestaCore vkeys (moved there
@@ -1083,6 +1084,7 @@ static void OpenKeysFor(wchar_t* target, int cap, const wchar_t* title, Screen b
     s_kbd.k.en = en;
     s_clipMenu = false;
     s_keysSecret = false;
+    s_keysShown = false;
     s_keysNum = NUM_TEXT;
     s_screen = S_KEYS;
 }
@@ -1464,17 +1466,19 @@ static void DrawKeys(HDC dc)
         Button(dc, 219, 68, 194, 60, L"Вставить", B_FILL, IC_NONE, 17, 0, A_CLIPPASTE);
         Button(dc, 422, 68, 194, 60, L"Очистить", s_kbd.k.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
                s_kbd.k.text[0] ? A_CLIPCLEAR : A_NONE);
-    } else if (s_keysSecret) {   // dots for the characters (the last that fit), the cursor after them
-        Zone(16, 68, 600, 70, A_KEYFIELD);   // held still: paste / clear (the cursor stays at the end)
+    } else if (s_keysSecret) {   // dots for the characters (or they, the eye on), the last that fit, the cursor after
+        Zone(16, 68, 536, 70, A_KEYFIELD);   // held still: paste / clear (the cursor stays at the end)
         R(dc, 16, 68, 600, 60, 16, kPanel);
+        Button(dc, 556, 72, 56, 52, NULL, s_keysShown ? B_SEL : B_N, s_keysShown ? IC_EYE : IC_EYE_OFF, 15, 26,
+               A_KEYEYE);   // (crossed out: hidden)
         wchar_t dots[VKEYS_MAX];
         int n = (int)wcslen(s_kbd.k.text);
         for (int i = 0; i < n; i++)
-            dots[i] = L'•';
+            dots[i] = s_keysShown ? s_kbd.k.text[i] : L'•';
         HGDIOBJ of = SelectObject(dc, Font(26, 700));
         SIZE sz = { 0, 0 };
         int from = 0;
-        while (from < n && GetTextExtentPoint32(dc, dots + from, n - from, &sz) && sz.cx > kKeyFieldW)
+        while (from < n && GetTextExtentPoint32(dc, dots + from, n - from, &sz) && sz.cx > kKeyFieldW - 64)
             from++;
         SelectObject(dc, of);
         dots[n] = 0;
