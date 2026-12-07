@@ -100,6 +100,7 @@
 #include "vpic.h"
 #include "vtheme.h"    // VestaCore: the accents' table (kVAccents)
 #include "vkbd.h"      // VestaCore: the keyboard's keys (their places)
+#include "vclip.h"     // VestaCore: the clipboard's text
 #include "musdir.h"
 #include "tagtext.h"   // tags: one-byte text 1251 / 866
 #include "cardpic.h"   // the skin's card picture: the mask, the pixel, the blend
@@ -1533,7 +1534,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         VTouchDown(&s_vt, s_lastTouch, s_downX, s_downY);
         if (s_screen == S_TEST_TOUCH && s_pressed < 0)
             TouchTestDown(s_downX, s_downY);
-        if (s_pressed >= 0 && s_btns[s_pressed].action == A_KEYFIELD)   // the keyboard's cursor to the finger
+        if (s_pressed >= 0 && s_btns[s_pressed].action == A_KEYFIELD && !s_keysSecret)   // the cursor to the finger
             VKeysCursorAt(&s_kbd.k, (short)LOWORD(lp) - kKeyFieldX, kKeyFieldW);
         if (s_pressed >= 0 && (s_btns[s_pressed].action == A_KEYFIELD || s_btns[s_pressed].action == A_PRESET ||
                                (s_btns[s_pressed].action == A_KEY && s_btns[s_pressed].arg == K_DIAL * 65536 + L'0') ||
@@ -1561,7 +1562,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             int dx = (short)LOWORD(lp) - s_downX, dy = (short)HIWORD(lp) - s_downY;
             if (dx > 6 || dx < -6 || dy > 6 || dy < -6)
                 KillTimer(hwnd, TIMER_LONG);   // moved: not a hold for copy / paste
-            VKeysCursorAt(&s_kbd.k, (short)LOWORD(lp) - kKeyFieldX, kKeyFieldW);
+            if (!s_keysSecret)   // (a password's cursor: at its end)
+                VKeysCursorAt(&s_kbd.k, (short)LOWORD(lp) - kKeyFieldX, kKeyFieldW);
             RedrawArea(0, 60, 800, 140);
             return 0;
         }

@@ -1121,55 +1121,30 @@ static void OpenKeys(int field)
         OpenKeysFor(s_edit.params, 199, L"Параметры запуска", S_EDIT);
 }
 
-// ---- the clipboard on the keyboard screen: a long press on the text field (TIMER_LONG) shows "Copy",
-// "Paste" and "Clear" in its place. The text is copied whole; pasting goes in at the cursor, without line breaks and
+// ---- the clipboard on the keyboard screen (VestaCore vclip): a long press on the text field (TIMER_LONG) shows
+// "Copy", "Paste" and "Clear" in its place - a password's (the user 2026-12-07: an add-on's, the broker's) "Paste" and
+// "Clear" only, never copied out. The text is copied whole; pasting goes in at the cursor, without line breaks and
 // tabs, up to the field's length.
 
 static void ClipCopy()
 {
-    int n = (int)wcslen(s_kbd.k.text) + 1;
-    bool ok = false;
-    if (OpenClipboard(s_wnd)) {
-        EmptyClipboard();
-#ifdef UNDER_CE
-        HANDLE h = LocalAlloc(LMEM_FIXED, n * sizeof(wchar_t));   // CE: the clipboard takes local memory as is
-        if (h)
-            memcpy(h, s_kbd.k.text, n * sizeof(wchar_t));
-#else
-        HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, n * sizeof(wchar_t));
-        if (h) {
-            memcpy(GlobalLock(h), s_kbd.k.text, n * sizeof(wchar_t));
-            GlobalUnlock(h);
-        }
-#endif
-        ok = h && SetClipboardData(CF_UNICODETEXT, h);
-        CloseClipboard();
-    }
-    wcscpy(s_status, ok ? L"скопировано" : L"не скопировано");
+    wcscpy(s_status, !s_keysSecret && VClipPut(s_wnd, s_kbd.k.text) ? L"скопировано" : L"не скопировано");
 }
 
 static void ClipPaste()
 {
     int n = (int)wcslen(s_kbd.k.text), cap = s_kbd.k.cap;
     bool got = false;
-    if (OpenClipboard(s_wnd)) {
-        HANDLE h = GetClipboardData(CF_UNICODETEXT);
-#ifdef UNDER_CE
-        const wchar_t* p = (const wchar_t*)h;
-#else
-        const wchar_t* p = h ? (const wchar_t*)GlobalLock(h) : NULL;
-#endif
-        for (; p && *p && n < cap; p++)
-            if (*p >= L' ') {
-                VKeysType(&s_kbd.k, *p);   // at the cursor
-                n++;
-                got = true;
-            }
-#ifndef UNDER_CE
-        if (h)
-            GlobalUnlock(h);
-#endif
-        CloseClipboard();
+    wchar_t* clip = VClipGet(s_wnd);
+    for (const wchar_t* p = clip; p && *p && n < cap; p++)
+        if (*p >= L' ') {
+            VKeysType(&s_kbd.k, *p);   // at the cursor (a password's: its end)
+            n++;
+            got = true;
+        }
+    if (clip) {
+        memset(clip, 0, wcslen(clip) * sizeof(wchar_t));   // (it may be a password)
+        free(clip);
     }
     wcscpy(s_status, got ? L"вставлено" : L"в буфере нет текста");
 }
@@ -1484,12 +1459,13 @@ static void DrawKeys(HDC dc)
 {
     Frame(dc, s_keysTitle, A_CANCEL);
     if (s_clipMenu) {   // after a long press on the field, in its place; any other tap closes it
-        Button(dc, 16, 68, 194, 60, L"Копировать", s_kbd.k.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
-               s_kbd.k.text[0] ? A_CLIPCOPY : A_NONE);
+        bool copy = s_kbd.k.text[0] && !s_keysSecret;   // (a password: never copied out)
+        Button(dc, 16, 68, 194, 60, L"Копировать", copy ? B_FILL : B_DIS, IC_NONE, 17, 0, copy ? A_CLIPCOPY : A_NONE);
         Button(dc, 219, 68, 194, 60, L"Вставить", B_FILL, IC_NONE, 17, 0, A_CLIPPASTE);
         Button(dc, 422, 68, 194, 60, L"Очистить", s_kbd.k.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
                s_kbd.k.text[0] ? A_CLIPCLEAR : A_NONE);
     } else if (s_keysSecret) {   // dots for the characters (the last that fit), the cursor after them
+        Zone(16, 68, 600, 70, A_KEYFIELD);   // held still: paste / clear (the cursor stays at the end)
         R(dc, 16, 68, 600, 60, 16, kPanel);
         wchar_t dots[VKEYS_MAX];
         int n = (int)wcslen(s_kbd.k.text);
