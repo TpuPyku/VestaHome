@@ -6,9 +6,14 @@ and the installer as <card>\\UPDATE\\Updater.exe, the file the stock shell's "Н
 arms the boot job). An Updater.exe not ours (no VestaHome installer's version mark) is kept: VestaHome's own update
 screen offers the set then, or VestaHomeInstall by hand. VestaHome's theme and accent chosen go as set= lines of
 bundle.txt (the installer puts them into VestaHome.ini).
+Again (the user 2026-12-07): a file already right on the card (its size and CRC as its line says) - in the old set or
+in the VestaBundle.new a stopped write left - is kept, not written again (moved into the new set only once the files
+written are checked); a folder held a while (the antivirus checks the new exes, Explorer open there) waited for.
 """
 import os
 import shutil
+import stat
+import time
 import zlib
 
 SUB = 'VestaBundle'
@@ -16,10 +21,12 @@ MARK = b'VHINSTVER:'
 INSTALLER = 'VestaHomeInstall.exe'
 ALWAYS = (INSTALLER, 'VestaHomeInstall.sig')   # VestaHome: in every set
 SKINS = 'ResidentFlash\\VHContent\\Skin\\'   # the themes: a folder each there
+TRIES, PAUSE = 20, 0.5   # a folder held: waited for 10 s
 
 
 class SetError(Exception):
-    """kind: 'crc' (arg: the file), 'room' (arg: MB needed) - the app says it in its language."""
+    """kind: 'crc' (arg: the file), 'room' (arg: MB needed), 'busy' (arg: the path held) - the app says it in its
+    language."""
     def __init__(self, kind, arg=''):
         super().__init__(kind, arg)
         self.kind, self.arg = kind, arg
@@ -132,11 +139,71 @@ def ours(path):
         return MARK in f.read()
 
 
-def copy_all(src, dst, text, tell, total):
-    """The set's files of text and VestaHome into dst, then text as its bundle.txt."""
+def at(folder, where):
+    return os.path.join(folder, *where.split('\\'))
+
+
+def right(path, want, n):
+    return os.path.isfile(path) and os.path.getsize(path) == n and crc(path) == want
+
+
+def lines(src, text):
+    """[(crc, size, where)] of the set's files of text and VestaHome's two."""
+    return read(text)[1] + [(crc(at(src, n)), os.path.getsize(at(src, n)), n) for n in ALWAYS]
+
+
+def found(files, folder):
+    """{where: size} of the files right in folder already."""
+    return {w: n for want, n, w in files if right(at(folder, w), want, n)}
+
+
+def patient(do, path):
+    """do(), again while the file system says it is held (TRIES times); SetError('busy', path) - held still."""
+    for n in range(TRIES):
+        try:
+            return do()
+        except PermissionError:
+            if n == TRIES - 1:
+                raise SetError('busy', path)
+            time.sleep(PAUSE)
+
+
+def writable(do, path, _exc=None):
+    os.chmod(path, stat.S_IWRITE)
+    do(path)
+
+
+def remove(path):
+    """The folder gone (its read-only files too)."""
+    def gone():
+        if os.path.exists(path):
+            shutil.rmtree(path, onexc=writable)
+    patient(gone, path)
+
+
+def prune(folder, keep):
+    """Every file in folder but those of keep (wheres) gone: a stopped write's leftovers, its bundle.txt."""
+    for r, _, fs in os.walk(folder):
+        for f in fs:
+            p = os.path.join(r, f)
+            if os.path.relpath(p, folder).replace(os.sep, '\\') not in keep:
+                patient(lambda: writable(os.remove, p), p)
+
+
+def move(wheres, old, new):
+    for w in wheres:
+        os.makedirs(os.path.dirname(at(new, w)), exist_ok=True)
+        patient(lambda: os.rename(at(old, w), at(new, w)), at(old, w))
+
+
+def copy_all(src, dst, text, tell, total, skip=()):
+    """The set's files of text and VestaHome (but those of skip) into dst, then text as its bundle.txt."""
     done = 0
+    os.makedirs(dst, exist_ok=True)
     for where in [w for _, _, w in read(text)[1]] + list(ALWAYS):
-        s, d = os.path.join(src, *where.split('\\')), os.path.join(dst, *where.split('\\'))
+        if where in skip:
+            continue
+        s, d = at(src, where), at(dst, where)
         os.makedirs(os.path.dirname(d), exist_ok=True)
         shutil.copyfile(s, d)
         done += os.path.getsize(s)
@@ -145,52 +212,68 @@ def copy_all(src, dst, text, tell, total):
         f.write(text)
 
 
-def check(dst, src):
-    """Every file of bundle.txt (and the installer's two) as it should be; SetError - the first that is not."""
-    for want, n, where in read_file(dst)[1]:
-        p = os.path.join(dst, *where.split('\\'))
-        if not os.path.isfile(p) or os.path.getsize(p) != n or crc(p) != want:
+def check(dst, src, skip=()):
+    """Every file of bundle.txt (and the installer's two; but those of skip) as it should be; SetError - the first that
+    is not."""
+    for want, n, where in lines(src, text_of(dst)):
+        if where not in skip and not right(at(dst, where), want, n):
             raise SetError('crc', where)
-    for name in ALWAYS:
-        if crc(os.path.join(dst, name)) != crc(os.path.join(src, name)):
-            raise SetError('crc', name)
 
 
-def room(need, drive, free):
-    """True: the new set fits beside the old one; False: only with the old one gone first; SetError: not even so."""
+def room(need, drive, free, kept):
+    """True: the new set fits beside the old one; False: only with the old one gone first (kept: its bytes that stay);
+    SetError: not even so."""
     have = free(drive)
     if need <= have:
         return True
-    if need <= have + folder_bytes(os.path.join(drive, SUB)):
+    if need <= have + folder_bytes(os.path.join(drive, SUB)) - kept:
         return False
     raise SetError('room', need / 1e6)
 
 
-def write(src, drive, tell, free=lambda path: shutil.disk_usage(path).free, keep=None, sets=()):
-    """The set (keep: the parts chosen, None - all; sets: VestaHome's settings) onto the card; 'ok', or 'foreign' - the
-    card's UPDATE\\Updater.exe
-    is not ours, kept. tell(part 0..1, text). SetError: nothing usable written (the old set kept whenever there was
-    room for both)."""
-    old, new = os.path.join(drive, SUB), os.path.join(drive, SUB + '.new')
-    text, need = chosen(src, keep, sets), size(src, keep, sets)
-    shutil.rmtree(new, ignore_errors=True)
-    if not room(need, drive, free):
-        shutil.rmtree(old, ignore_errors=True)
-    try:
-        copy_all(src, new, text, tell, need)
-        check(new, src)
-    except Exception:
-        shutil.rmtree(new, ignore_errors=True)
-        raise
-    shutil.rmtree(old, ignore_errors=True)
-    os.rename(new, old)
-    starter = os.path.join(drive, 'UPDATE', 'Updater.exe')
-    got = 'foreign'
-    if ours(starter):
+def starter_to(drive, src):
+    """The installer as the card's UPDATE\\Updater.exe (not written again when it is there); 'ok', or 'foreign' - an
+    Updater.exe not ours there, kept."""
+    starter, inst = os.path.join(drive, 'UPDATE', 'Updater.exe'), os.path.join(src, INSTALLER)
+    if not ours(starter):
+        return 'foreign'
+    if not right(starter, crc(inst), os.path.getsize(inst)):
         os.makedirs(os.path.dirname(starter), exist_ok=True)
-        shutil.copyfile(os.path.join(src, INSTALLER), starter)
-        if crc(starter) != crc(os.path.join(src, INSTALLER)):
+        shutil.copyfile(inst, starter)
+        if crc(starter) != crc(inst):
             raise SetError('crc', 'UPDATE\\Updater.exe')
-        got = 'ok'
+    return 'ok'
+
+
+def write(src, drive, tell, free=lambda path: shutil.disk_usage(path).free, keep=None, sets=(), kept=None):
+    """The set (keep: the parts chosen, None - all; sets: VestaHome's settings) onto the card; 'ok', or 'foreign' - the
+    card's UPDATE\\Updater.exe is not ours, kept. tell(part 0..1, text); kept (a list): the wheres not written again
+    added. SetError: nothing usable written (the old set kept whenever there was room for both; VestaBundle.new kept
+    but on a bad file: written on from there next time)."""
+    old, new = os.path.join(drive, SUB), os.path.join(drive, SUB + '.new')
+    text = chosen(src, keep, sets)
+    files = lines(src, text)
+    here = found(files, new)
+    prune(new, here)
+    there = found([f for f in files if f[2] not in here], old)
+    need = size(src, keep, sets) - sum(here.values()) - sum(there.values())
+    late = there   # moved once the files written are right
+    if not room(need, drive, free, sum(there.values())):
+        move(there, old, new)
+        remove(old)
+        late = {}
+    try:
+        copy_all(src, new, text, tell, need, set(here) | set(there))
+        check(new, src, late)
+    except SetError:
+        remove(new)
+        raise
+    move(late, old, new)
+    check(new, src)
+    remove(old)
+    patient(lambda: os.rename(new, old), new)
+    if kept is not None:
+        kept.extend(list(here) + list(there))
+    got = starter_to(drive, src)
     tell(1.0, '')
     return got

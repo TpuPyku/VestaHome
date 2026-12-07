@@ -140,6 +140,11 @@ def done_tip(missing):
     return 'Нет готовых архивов для: %s' % ', '.join(missing) if missing else ''
 
 
+def kept_text(n):
+    """The set's files already right on the card (the user 2026-12-07: not written again)."""
+    return 'Не изменились и не записаны заново файлов: %d.' % n if n else ''
+
+
 def jobs_bytes(groups):
     return sum(whole_size(e, s) for s, jobs in groups for _, e in jobs)
 
@@ -161,6 +166,9 @@ def error_text(e):
         return 'Остановлено.'
     if isinstance(e, vbundle.SetError) and e.kind == 'room':
         return 'На карте мало места: нужно %.0f МБ. Набор не записан.' % e.arg
+    if isinstance(e, vbundle.SetError) and e.kind == 'busy':
+        return ('%s занят другой программой (открыт в проводнике или проверяется антивирусом). Закройте его или '
+                'подождите минуту.' % e.arg)
     if isinstance(e, vbundle.SetError):
         return 'Файл %s после записи не совпал с исходным: карта неисправна или вынута. Набор не записан.' % e.arg
     return 'Ошибка: %s' % e
@@ -206,7 +214,9 @@ def write_all(src, drive, keep, sets, cat, groups, cams, news, stop):
     head = lambda h: lambda part, text: Maps.tell(m, h, part, text)   # noqa: E731
     m = Maps(cat, news, stop)
     try:
-        starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep, sets=sets)
+        same = []
+        starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep, sets=sets, kept=same)
+        news.put(('kept', len(same)))
         for source, jobs in groups:
             m.fetch_ready(jobs, source, drive, cams)
         news.put(('done', starter))
@@ -465,6 +475,7 @@ class Wizard:
         self.stop_button.pack(anchor='w')
         self.back.state(['disabled'])
         self.stop.clear()
+        self.same = 0
         groups, self.missing = self.jobs() if self.osm() else ([], [])
         self.maps_written = bool(groups)
         threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.sets(), self.cat, groups,
@@ -475,7 +486,7 @@ class Wizard:
         self.note('Записано на %s. Что дальше:' % self.drive, font=('Segoe UI', 10, 'bold'))
         for i, s in enumerate(hu_steps(self.starter, self.maps_written), 1):
             self.note('%d. %s' % (i, s))
-        self.tip = self.note(done_tip(self.missing))
+        self.tip = self.note(' '.join(t for t in (kept_text(self.same), done_tip(self.missing)) if t))
 
     # the news of the threads
     def poll(self):
@@ -507,9 +518,14 @@ class Wizard:
         self.starter = starter
         self.show(DONE)
 
+    def on_kept(self, n):
+        self.same = n
+        self.tip.configure(text=kept_text(n))
+
     def on_error(self, text):
-        self.tip.configure(text=text + ' Нажмите «Назад» и попробуйте снова.', foreground='#b00')
-        self.stop_button.state(['disabled'])
+        self.tip.configure(text=text + ' «Продолжить» — записать дальше (что уже записано, заново не пишется), '
+                           '«Назад» — к выбору.', foreground='#b00')
+        self.stop_button.configure(text='Продолжить', command=lambda: self.show(WRITE))
         self.back.state(['!disabled'])
 
 

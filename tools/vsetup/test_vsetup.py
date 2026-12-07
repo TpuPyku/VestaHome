@@ -194,6 +194,13 @@ class Steps(unittest.TestCase):
         self.assertIn('1500 МБ', vsetup.error_text(vsetup.vbundle.SetError('room', 1500.2)))
         self.assertEqual(vsetup.error_text(vsetup.maps_app.Cancelled()), 'Остановлено.')
         self.assertEqual(vsetup.error_text(OSError('нет сети')), 'Ошибка: нет сети')
+        held = vsetup.error_text(vsetup.vbundle.SetError('busy', 'I:\\VestaBundle.new'))
+        self.assertIn('I:\\VestaBundle.new', held)
+        self.assertIn('антивирус', held)
+
+    def test_the_kept_said(self):
+        self.assertEqual(vsetup.kept_text(0), '')
+        self.assertEqual(vsetup.kept_text(12), 'Не изменились и не записаны заново файлов: 12.')
 
     def test_the_room(self):
         self.assertIsNone(vsetup.space_problem(10, 10))
@@ -288,6 +295,38 @@ class Window(unittest.TestCase):   # the regions' step in its window (tkinter, o
                 self.assertEqual(w.shapes, {})
                 self.assertEqual(w.regmap.canvas.find_withtag('region'), ())
                 self.assertEqual(w.list.size(), 2)
+            finally:
+                w.root.destroy()
+
+
+    def test_stopped_gone_on(self):
+        """After a stop (an error) on the writing step: «Продолжить» writes on (the user 2026-12-07), «Назад» too;
+        the files kept are said at the end."""
+        from unittest import mock
+        import tkinter
+        import tkinter.ttk
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(vsetup, 'write_all') as run:
+            src = os.path.join(tmp, 'set')
+            os.makedirs(src)
+            with open(os.path.join(src, 'bundle.txt'), 'w', encoding='utf-8') as f:
+                f.write('part=p\n')
+            w = vsetup.Wizard(tkinter, tkinter.ttk, src)
+            try:
+                w.root.geometry('+-3000+-3000')
+                w.drive = tmp
+                w.show(vsetup.WRITE)
+                w.on_error('Остановлено.')
+                self.assertEqual(w.stop_button.cget('text'), 'Продолжить')
+                self.assertIn('Продолжить', w.tip.cget('text'))
+                self.assertFalse(w.back.instate(['disabled']))
+                w.stop_button.invoke()
+                w.root.update()
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual((w.stop_button.cget('text'), w.same), ('Остановить', 0))
+                self.assertTrue(w.back.instate(['disabled']))
+                w.on_kept(3)
+                w.on_done('ok')
+                self.assertIn('файлов: 3', w.tip.cget('text'))
             finally:
                 w.root.destroy()
 
