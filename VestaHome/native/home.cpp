@@ -287,6 +287,7 @@ static wchar_t s_dir[MAX_PATH];
 // LogDir: VestaLogs folder), never the built-in flash; without a card the lines wait in RAM for one (ramlog.h). What
 // happened just before a hang of the unit. Opened and closed for every line, so a reset keeps it; past kLogMax it
 // becomes <its name>.old.log. Uptime first - the clock may jump.
+#include "logflag.h"
 static CRITICAL_SECTION s_logLock;
 static const DWORD kLogMax = 1024 * 1024;
 
@@ -354,6 +355,13 @@ static void ResumeByUser()
 
 void VLog(const wchar_t* fmt, ...)
 {
+    static DWORD s_flagLast;
+    if (LogFlagAgain(s_logsOn, GetTickCount(), s_flagLast)) {   // (\SDMMC mounted late: the switch seen then)
+        wchar_t p[MAX_PATH];
+        s_flagLast = GetTickCount();
+        LogsOnPath(p);
+        s_logsOn = s_on[T_LOGS] = GetFileAttributes(p) != 0xFFFFFFFF;
+    }
     if (!s_logsOn)
         return;
     wchar_t s[400];
