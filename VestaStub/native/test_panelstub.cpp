@@ -42,6 +42,18 @@ static void Orig()
     Check(!wcscmp(o, L"\\ResidentFlash\\CAN\\") && o[20] == L'X', "cut to its room, nothing past it");
 }
 
+static void Flag()   // the switch's flag beside the stub (the user 2026-12-06: \SDMMC came up too late)
+{
+    wchar_t f[64];
+    PanelStubFlag(kSelf, f, 64);
+    Check(!wcscmp(f, L"\\ResidentFlash\\CAN\\CanPanel.off"), "the flag beside the stub");
+    PanelStubFlag(L"can_panel.exe", f, 64);
+    Check(!wcscmp(f, L"CanPanel.off"), "a bare name: the bare flag");
+    wmemset(f, L'X', 64);
+    PanelStubFlag(kSelf, f, 20);
+    Check(!wcscmp(f, L"\\ResidentFlash\\CAN\\") && f[20] == L'X', "the flag cut to its room, nothing past it");
+}
+
 static void Proc()
 {
     Check(PanelProcIs(L"can_panel.exe") && PanelProcIs(L"CAN_PANEL_ORIG.EXE"), "the panel runs under either name");
@@ -52,6 +64,7 @@ int main()
 {
     Verdict();
     Orig();
+    Flag();
     Proc();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;

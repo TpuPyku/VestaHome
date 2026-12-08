@@ -1328,16 +1328,20 @@ static void BootClean()
 }
 
 // In place of the CAN panel (panelstub.h): \Windows\Init.exe started us as can_panel.exe after the shell. VestaHome's
-// switch off - the flag on the built-in card (it comes up a little after us) - nothing; else the panel itself.
+// switch off - the flag beside us, or the older VestaHome's on the built-in card (it comes up a little after us, on
+// some units later than we wait: the user 2026-12-06) - nothing; else the panel itself.
 static int PanelRun(const wchar_t* self, const wchar_t* args)
 {
     s_logName = L"VestaPanel";
     wchar_t card[MAX_PATH], flag[MAX_PATH], orig[MAX_PATH];
-    HuPath(card, L"\\SDMMC");
-    DWORD t0 = GetTickCount();
-    while (!There(card) && GetTickCount() - t0 < 5000)
-        Sleep(250);
-    HuPath(flag, L"\\SDMMC\\CanPanel.off");
+    PanelStubFlag(self, flag, MAX_PATH);
+    if (!There(flag)) {
+        HuPath(card, L"\\SDMMC");
+        DWORD t0 = GetTickCount();
+        while (!There(card) && GetTickCount() - t0 < 5000)
+            Sleep(250);
+        HuPath(flag, L"\\SDMMC\\CanPanel.off");
+    }
     PanelStubOrig(self, orig, MAX_PATH);
     int v = PanelStubVerdict(self, There(flag), There(orig));
     if (v != PANEL_START) {

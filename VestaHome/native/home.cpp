@@ -100,6 +100,7 @@
 #include "vpic.h"
 #include "vtheme.h"    // VestaCore: the accents' table (kVAccents)
 #include "vkbd.h"      // VestaCore: the keyboard's keys (their places)
+#include "vclip.h"     // VestaCore: the clipboard's text
 #include "musdir.h"
 #include "tagtext.h"   // tags: one-byte text 1251 / 866
 #include "cardpic.h"   // the skin's card picture: the mask, the pixel, the blend
@@ -187,7 +188,7 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_GPSPORT, A_GPSBAUD, A_HOUR, A_MINUTE, A_CANLOG, A_CANMARK, A_CANREC, A_CANRECMARK, A_MCULOG, A_MCUREQ, A_EQ, A_EQPRESET,
               A_BAL, A_FADE, A_BALCENTER, A_BALXY, A_AVTEST, A_AVDEV, A_PRESET, A_RKEY, A_REBOOTNO, A_BTMUSIC, A_BTCMD, A_RPAGE, A_RLIST, A_RSCAN, A_SNDVOL, A_PLAY, A_PREVTRK, A_NEXTTRK, A_SEEK, A_SHUFFLE, A_REPEAT,
               A_MFILE, A_MUP, A_MALL, A_PHONECALL, A_PHONEANS, A_PHONEEND, A_PBCONTACT, A_PBDIAL, A_PBRELOAD, A_PBFAV, A_FAVDIAL, A_PBFIND, A_PBSIM, A_PBDEL, A_BTCONNECT, A_SHELL, A_PTYSEL, A_PTYGO, A_CARSENS, A_THEME, A_LIGHT, A_WGVIS, A_WGMOVE, A_PHFILE, A_PHSTEP, A_PHROT, A_PHSHOW, A_PHINT, A_SCROLL, A_USERWG, A_TASKTAB, A_TASKSORT, A_TASKKILL, A_TASKSWITCH, A_NAVCHIP,
-              A_TASKCLOSE, A_KEYFIELD, A_CLIPCOPY, A_CLIPPASTE, A_CLIPCLEAR,
+              A_TASKCLOSE, A_KEYFIELD, A_CLIPCOPY, A_CLIPPASTE, A_CLIPCLEAR, A_KEYEYE,
               A_VFILE, A_VUP, A_VPLAY, A_VPREV, A_VNEXT, A_VSEEK, A_VFULL,
               A_NRPLAY, A_NRSTEP, A_NRPICK, A_WIFINET, A_WIFIFORGET, A_WIFISCAN, A_PAGESTEP, A_WIFIAP,
               A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SKIN, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
@@ -694,6 +695,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s_on[T_CANPANEL] = CanPanelAutoOn();
         SetTimer(hwnd, 1, 1000, NULL);
         CanRecAtStart();   // (branch canrec: this boot left the CAN panel off for its COM3)
+        UpdArmedLook();    // (our boot install armed: the card must stay in - vh_update.inc)
         return 0;
     }
     case WM_TIMER: {
@@ -1161,7 +1163,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     VLog(L"%s вынут при источнике %d - радио", lost & 1 ? L"SD-карта:" : L"USB-диск:", src);
                     RadioOn();
                 }
+                bool came = (m & ~s_mediaMask) != 0;
                 s_mediaMask = m;
+                if (came)
+                    UpdOnCard();   // (a newer VestaHome or a set there: offered, vh_update.inc)
                 UserWidgetsScan();   // the card came or went: its widgets
                 PluginsStart();      // (and its add-ons: the ones running are left alone)
                 if (VhSeen())
@@ -1529,7 +1534,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         VTouchDown(&s_vt, s_lastTouch, s_downX, s_downY);
         if (s_screen == S_TEST_TOUCH && s_pressed < 0)
             TouchTestDown(s_downX, s_downY);
-        if (s_pressed >= 0 && s_btns[s_pressed].action == A_KEYFIELD)   // the keyboard's cursor to the finger
+        if (s_pressed >= 0 && s_btns[s_pressed].action == A_KEYFIELD && !s_keysSecret)   // the cursor to the finger
             VKeysCursorAt(&s_kbd.k, (short)LOWORD(lp) - kKeyFieldX, kKeyFieldW);
         if (s_pressed >= 0 && (s_btns[s_pressed].action == A_KEYFIELD || s_btns[s_pressed].action == A_PRESET ||
                                (s_btns[s_pressed].action == A_KEY && s_btns[s_pressed].arg == K_DIAL * 65536 + L'0') ||
@@ -1557,7 +1562,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             int dx = (short)LOWORD(lp) - s_downX, dy = (short)HIWORD(lp) - s_downY;
             if (dx > 6 || dx < -6 || dy > 6 || dy < -6)
                 KillTimer(hwnd, TIMER_LONG);   // moved: not a hold for copy / paste
-            VKeysCursorAt(&s_kbd.k, (short)LOWORD(lp) - kKeyFieldX, kKeyFieldW);
+            if (!s_keysSecret)   // (a password's cursor: at its end)
+                VKeysCursorAt(&s_kbd.k, (short)LOWORD(lp) - kKeyFieldX, kKeyFieldW);
             RedrawArea(0, 60, 800, 140);
             return 0;
         }

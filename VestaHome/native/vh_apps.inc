@@ -67,6 +67,7 @@ static wchar_t*       s_keysTarget;   // the text being typed: a shortcut's fiel
 static const wchar_t* s_keysTitle;
 static Screen         s_keysBack;     // where "Done" and "Cancel" return to
 static bool           s_keysSecret;   // a password: shown as stars, typed at the end only, no copy / paste
+static bool           s_keysShown;    // ... its characters shown (the eye, the user 2026-12-07; hidden at each start)
 static wchar_t        s_plugText[64]; // an add-on's text field being typed (vh_plugins.inc PlugTextDone)
 static void PlugTextDone();
 // The text and its cursor (2026-10-22, the user: long lines are edited in the middle) - VestaCore vkeys (moved there
@@ -430,15 +431,18 @@ static void CanPanelOwnOff()
         }
 }
 
-// "CAN-панель при запуске" (Settings -> Car; the user 2026-12-04: on by default): off - the flag \SDMMC\CanPanel.off,
-// read at the boot by our loader in place of can_panel.exe (VestaStub panelstub.h; the installer puts it there) - from
-// the next start of the unit. PC: the flag in the exe's folder, the row always shown.
-static void CanPanelFlagPath(wchar_t* p)
+// "CAN-панель при запуске" (Settings -> Car; the user 2026-12-04: on by default): off - the flag CanPanel.off beside
+// the panel, read at the boot by our loader in place of can_panel.exe (VestaStub panelstub.h; the installer puts it
+// there) - from the next start of the unit. It was on \SDMMC till 2026-12-06 (a user: the panel started, the switch
+// back on - the card came up after the loader and VestaHome looked): that one is still written beside it - a loader
+// from before reads only it ("Обновить" puts VestaHome alone, not the loader). PC: the flags in the exe's folder, the
+// row always shown.
+static void CanPanelFlagPath(wchar_t* p, bool old)
 {
 #ifdef UNDER_CE
-    wcscpy(p, L"\\SDMMC\\CanPanel.off");
+    wcscpy(p, old ? L"\\SDMMC\\CanPanel.off" : L"\\ResidentFlash\\CAN\\CanPanel.off");
 #else
-    _snwprintf(p, MAX_PATH - 1, L"%sCanPanel.off", s_dir);
+    _snwprintf(p, MAX_PATH - 1, L"%s%s", s_dir, old ? L"CanPanelOld.off" : L"CanPanel.off");
     p[MAX_PATH - 1] = 0;
 #endif
 }
@@ -454,18 +458,29 @@ static bool CanPanelHere()   // the firmware with the CAN panel
 
 static bool CanPanelAutoOn()
 {
-    wchar_t p[MAX_PATH];
-    CanPanelFlagPath(p);
-    return !Exists(p);
+    wchar_t p[MAX_PATH], old[MAX_PATH];
+    CanPanelFlagPath(p, false);
+    CanPanelFlagPath(old, true);
+    return !Exists(p) && !Exists(old);
 }
 
-static void CanPanelAutoSet(bool on)
+static bool FlagGone(const wchar_t* p)
 {
-    wchar_t p[MAX_PATH];
-    CanPanelFlagPath(p);
-    bool ok = on ? DeleteFile(p) || !Exists(p) : FlagWrite(p);
+    return DeleteFile(p) || !Exists(p);
+}
+
+// The switch's flag as on says; false - not done (the switch then shows what is there)
+static bool CanPanelAutoSet(bool on)
+{
+    wchar_t p[MAX_PATH], old[MAX_PATH];
+    CanPanelFlagPath(p, false);
+    CanPanelFlagPath(old, true);
+    bool ok = on ? FlagGone(p) && FlagGone(old) : FlagWrite(p);
+    if (!on)
+        FlagWrite(old);   // (for an older loader; the new one has its own: not a failure)
     VLog(L"CAN-панель при запуске: %s%s", on ? L"загружать" : L"не загружать",
          ok ? L" (со следующего включения ГУ)" : L" - флаг не записан / не удалён");
+    return ok;
 }
 
 // Navitel sets the system clock from its GPS time (Ghidra 2026-11-05: settings FixupClock, on by default, at most
@@ -1069,6 +1084,7 @@ static void OpenKeysFor(wchar_t* target, int cap, const wchar_t* title, Screen b
     s_kbd.k.en = en;
     s_clipMenu = false;
     s_keysSecret = false;
+    s_keysShown = false;
     s_keysNum = NUM_TEXT;
     s_screen = S_KEYS;
 }
@@ -1107,55 +1123,30 @@ static void OpenKeys(int field)
         OpenKeysFor(s_edit.params, 199, L"Параметры запуска", S_EDIT);
 }
 
-// ---- the clipboard on the keyboard screen: a long press on the text field (TIMER_LONG) shows "Copy",
-// "Paste" and "Clear" in its place. The text is copied whole; pasting goes in at the cursor, without line breaks and
+// ---- the clipboard on the keyboard screen (VestaCore vclip): a long press on the text field (TIMER_LONG) shows
+// "Copy", "Paste" and "Clear" in its place - a password's (the user 2026-12-07: an add-on's, the broker's) "Paste" and
+// "Clear" only, never copied out. The text is copied whole; pasting goes in at the cursor, without line breaks and
 // tabs, up to the field's length.
 
 static void ClipCopy()
 {
-    int n = (int)wcslen(s_kbd.k.text) + 1;
-    bool ok = false;
-    if (OpenClipboard(s_wnd)) {
-        EmptyClipboard();
-#ifdef UNDER_CE
-        HANDLE h = LocalAlloc(LMEM_FIXED, n * sizeof(wchar_t));   // CE: the clipboard takes local memory as is
-        if (h)
-            memcpy(h, s_kbd.k.text, n * sizeof(wchar_t));
-#else
-        HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, n * sizeof(wchar_t));
-        if (h) {
-            memcpy(GlobalLock(h), s_kbd.k.text, n * sizeof(wchar_t));
-            GlobalUnlock(h);
-        }
-#endif
-        ok = h && SetClipboardData(CF_UNICODETEXT, h);
-        CloseClipboard();
-    }
-    wcscpy(s_status, ok ? L"скопировано" : L"не скопировано");
+    wcscpy(s_status, !s_keysSecret && VClipPut(s_wnd, s_kbd.k.text) ? L"скопировано" : L"не скопировано");
 }
 
 static void ClipPaste()
 {
     int n = (int)wcslen(s_kbd.k.text), cap = s_kbd.k.cap;
     bool got = false;
-    if (OpenClipboard(s_wnd)) {
-        HANDLE h = GetClipboardData(CF_UNICODETEXT);
-#ifdef UNDER_CE
-        const wchar_t* p = (const wchar_t*)h;
-#else
-        const wchar_t* p = h ? (const wchar_t*)GlobalLock(h) : NULL;
-#endif
-        for (; p && *p && n < cap; p++)
-            if (*p >= L' ') {
-                VKeysType(&s_kbd.k, *p);   // at the cursor
-                n++;
-                got = true;
-            }
-#ifndef UNDER_CE
-        if (h)
-            GlobalUnlock(h);
-#endif
-        CloseClipboard();
+    wchar_t* clip = VClipGet(s_wnd);
+    for (const wchar_t* p = clip; p && *p && n < cap; p++)
+        if (*p >= L' ') {
+            VKeysType(&s_kbd.k, *p);   // at the cursor (a password's: its end)
+            n++;
+            got = true;
+        }
+    if (clip) {
+        memset(clip, 0, wcslen(clip) * sizeof(wchar_t));   // (it may be a password)
+        free(clip);
     }
     wcscpy(s_status, got ? L"вставлено" : L"в буфере нет текста");
 }
@@ -1470,21 +1461,24 @@ static void DrawKeys(HDC dc)
 {
     Frame(dc, s_keysTitle, A_CANCEL);
     if (s_clipMenu) {   // after a long press on the field, in its place; any other tap closes it
-        Button(dc, 16, 68, 194, 60, L"Копировать", s_kbd.k.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
-               s_kbd.k.text[0] ? A_CLIPCOPY : A_NONE);
+        bool copy = s_kbd.k.text[0] && !s_keysSecret;   // (a password: never copied out)
+        Button(dc, 16, 68, 194, 60, L"Копировать", copy ? B_FILL : B_DIS, IC_NONE, 17, 0, copy ? A_CLIPCOPY : A_NONE);
         Button(dc, 219, 68, 194, 60, L"Вставить", B_FILL, IC_NONE, 17, 0, A_CLIPPASTE);
         Button(dc, 422, 68, 194, 60, L"Очистить", s_kbd.k.text[0] ? B_FILL : B_DIS, IC_NONE, 17, 0,
                s_kbd.k.text[0] ? A_CLIPCLEAR : A_NONE);
-    } else if (s_keysSecret) {   // dots for the characters (the last that fit), the cursor after them
+    } else if (s_keysSecret) {   // dots for the characters (or they, the eye on), the last that fit, the cursor after
+        Zone(16, 68, 536, 70, A_KEYFIELD);   // held still: paste / clear (the cursor stays at the end)
         R(dc, 16, 68, 600, 60, 16, kPanel);
+        Button(dc, 556, 72, 56, 52, NULL, s_keysShown ? B_SEL : B_N, s_keysShown ? IC_EYE : IC_EYE_OFF, 15, 26,
+               A_KEYEYE);   // (crossed out: hidden)
         wchar_t dots[VKEYS_MAX];
         int n = (int)wcslen(s_kbd.k.text);
         for (int i = 0; i < n; i++)
-            dots[i] = L'•';
+            dots[i] = s_keysShown ? s_kbd.k.text[i] : L'•';
         HGDIOBJ of = SelectObject(dc, Font(26, 700));
         SIZE sz = { 0, 0 };
         int from = 0;
-        while (from < n && GetTextExtentPoint32(dc, dots + from, n - from, &sz) && sz.cx > kKeyFieldW)
+        while (from < n && GetTextExtentPoint32(dc, dots + from, n - from, &sz) && sz.cx > kKeyFieldW - 64)
             from++;
         SelectObject(dc, of);
         dots[n] = 0;

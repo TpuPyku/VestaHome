@@ -5,10 +5,12 @@ shell's starter beside it.
 """
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import unittest
 import zlib
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vbundle   # noqa: E402
@@ -134,8 +136,9 @@ class Write(unittest.TestCase):
         need = vbundle.size(src)   # (room for it only with the old set's gone first)
         self.assertEqual(vbundle.write(src, self.card, lambda p, t: None, free=lambda path: need - 100), 'ok')
         self.assertFalse(os.path.exists(os.path.join(self.card, 'VestaBundle', 'big.bin')))
+        other = make_set(os.path.join(self.d, 'o'), {w: d.upper() for w, d in FILES.items()})   # (none kept)
         with self.assertRaises(vbundle.SetError):   # one byte short even so
-            vbundle.write(src, self.card, lambda p, t: None, free=lambda path: need - vbundle.size(
+            vbundle.write(other, self.card, lambda p, t: None, free=lambda path: need - vbundle.size(
                 os.path.join(self.card, 'VestaBundle')) - 1)
 
     def test_just_the_room_for_both_the_old_kept_on_a_failure(self):
@@ -220,6 +223,134 @@ class Write(unittest.TestCase):
         full = open(os.path.join(src, 'bundle.txt'), encoding='utf-8', newline='').read()
         self.assertEqual(vbundle.size(src, sets=['screen.skin=']) - vbundle.size(src), len('set=screen.skin=\r\n'))
         self.assertEqual(vbundle.chosen(src, None, ['screen.accent=1']), full + 'set=screen.accent=1\r\n')
+
+
+class Again(unittest.TestCase):
+    """Files already right on the card (the old set, a stopped write's VestaBundle.new) kept, not written again; a
+    folder held for a while (the antivirus checks the new exes, Explorer open there) waited for."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.card = os.path.join(self.d, 'card')
+        os.makedirs(self.card)
+        self.new = os.path.join(self.card, 'VestaBundle.new')
+        self.was = vbundle.PAUSE
+        vbundle.PAUSE = 0
+
+    def tearDown(self):
+        vbundle.PAUSE = self.was
+        for r, ds, fs in os.walk(self.d):
+            for n in ds + fs:
+                os.chmod(os.path.join(r, n), stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+        shutil.rmtree(self.d)
+
+    def write(self, src, kept=None, tell=lambda p, t: None, **room):
+        return vbundle.write(src, self.card, tell, kept=kept, **room)
+
+    def copied(self, src, kept, **room):
+        """The files written from src (the starter too) when the set goes to the card again."""
+        got = []
+        real = shutil.copyfile
+        with mock.patch.object(vbundle.shutil, 'copyfile', side_effect=lambda s, d: got.append(s) or real(s, d)):
+            self.assertEqual(self.write(src, kept, **room), 'ok')
+        vbundle.check(os.path.join(self.card, 'VestaBundle'), src)
+        return [os.path.relpath(s, src) for s in got]
+
+    def test_the_same_set_again_nothing_written(self):
+        src = make_set(self.d, FILES)
+        self.write(src)
+        kept = []
+        self.assertEqual(self.copied(src, kept), [])
+        self.assertEqual(sorted(kept), sorted(list(FILES) + list(vbundle.ALWAYS)))
+        self.assertEqual(open(os.path.join(self.card, 'UPDATE', 'Updater.exe'), 'rb').read(), INST)
+        self.assertFalse(os.path.exists(self.new))
+
+    def test_only_the_changed_written(self):
+        self.write(make_set(self.d, FILES))
+        src = make_set(os.path.join(self.d, 'n'), dict(FILES, **{'SDMMC\\OSMapsCE\\A.exe': b'app2'}))
+        kept = []
+        self.assertEqual(self.copied(src, kept), [os.path.join('SDMMC', 'OSMapsCE', 'A.exe')])
+        self.assertNotIn('SDMMC\\OSMapsCE\\A.exe', kept)
+        self.assertIn('ResidentFlash\\VHContent\\VHWidgets\\w.ini', kept)
+
+    def test_a_stopped_write_kept_and_gone_on(self):
+        src = make_set(self.d, FILES)
+
+        def stop(part, text):
+            raise RuntimeError('stop')   # (the app's Cancelled: any exception but a SetError)
+        with self.assertRaises(RuntimeError):
+            self.write(src, tell=stop)
+        self.assertTrue(os.path.isfile(os.path.join(self.new, 'SDMMC', 'OSMapsCE', 'A.exe')))
+        kept = []
+        just = vbundle.size(src) - 3   # (just the room for what is not there yet)
+        self.assertNotIn(os.path.join('SDMMC', 'OSMapsCE', 'A.exe'), self.copied(src, kept, free=lambda path: just))
+        self.assertEqual(kept, ['SDMMC\\OSMapsCE\\A.exe'])
+
+    def test_a_leftover_read_only_cleared(self):
+        src = make_set(self.d, FILES)
+        for where, data in (('SDMMC\\OSMapsCE\\A.exe', b'bad'), ('stale\\x.bin', b'x'), ('bundle.txt', b'old')):
+            p = os.path.join(self.new, *where.split('\\'))
+            put(p, data)
+            os.chmod(p, stat.S_IREAD)
+        self.assertEqual(self.copied(src, []).count(os.path.join('SDMMC', 'OSMapsCE', 'A.exe')), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.card, 'VestaBundle', 'stale', 'x.bin')))
+
+    def test_a_read_only_old_set_replaced(self):
+        put(os.path.join(self.card, 'VestaBundle', 'r.txt'), b'r')
+        os.chmod(os.path.join(self.card, 'VestaBundle', 'r.txt'), stat.S_IREAD)
+        self.assertEqual(self.copied(make_set(self.d, FILES), []).count('VestaHomeInstall.exe'), 2)
+        self.assertFalse(os.path.exists(os.path.join(self.card, 'VestaBundle', 'r.txt')))
+
+    def test_the_new_set_held_a_while_waited_for(self):
+        real, held = os.rename, [2]
+
+        def rename(a, b):
+            if a == self.new and held[0]:
+                held[0] -= 1
+                raise PermissionError(5, 'held')
+            return real(a, b)
+        with mock.patch.object(vbundle.os, 'rename', side_effect=rename):
+            self.assertEqual(self.write(make_set(self.d, FILES)), 'ok')
+        self.assertEqual(held, [0])
+
+    def test_held_on_a_stop_kept(self):
+        src = make_set(self.d, FILES)
+        with mock.patch.object(vbundle.os, 'rename', side_effect=PermissionError(5, 'held')):
+            with self.assertRaises(vbundle.SetError) as e:
+                self.write(src)
+        self.assertEqual((e.exception.kind, e.exception.arg), ('busy', self.new))
+        kept = []
+        self.assertEqual(self.copied(src, kept), ['VestaHomeInstall.exe'])   # (the starter: not there yet)
+        self.assertEqual(len(kept), len(FILES) + 2)
+
+    def test_the_old_sets_files_kept_on_a_bad_new_one(self):
+        old = make_set(self.d, FILES)
+        self.write(old)
+        src = make_set(os.path.join(self.d, 'n'), dict(FILES, **{'SDMMC\\X.exe': b'x'}), bad='SDMMC\\X.exe')
+        with self.assertRaises(vbundle.SetError):
+            self.write(src)
+        vbundle.check(os.path.join(self.card, 'VestaBundle'), old)
+        self.assertFalse(os.path.exists(self.new))
+
+    def test_kept_with_no_room_beside_the_old(self):
+        self.write(make_set(self.d, FILES))
+        src = make_set(os.path.join(self.d, 'n'), dict(FILES, **{'SDMMC\\X.exe': b'xx'}))
+        kept = []
+        need = 2 + os.path.getsize(os.path.join(src, 'bundle.txt')) + len(INST)   # (X.exe, bundle.txt, the starter)
+        need -= os.path.getsize(os.path.join(self.card, 'VestaBundle', 'bundle.txt'))   # (the old set's bytes going)
+        with self.assertRaises(vbundle.SetError):   # (a byte short: nothing moved)
+            self.write(src, free=lambda path: need - 1)
+        self.assertEqual(self.write(src, kept, free=lambda path: need), 'ok')
+        vbundle.check(os.path.join(self.card, 'VestaBundle'), src)
+        self.assertIn('SDMMC\\OSMapsCE\\A.exe', kept)
+
+    def test_held_for_good(self):
+        p = os.path.join(self.d, 'f')
+        held = mock.Mock(side_effect=PermissionError(5, 'held'))
+        with self.assertRaises(vbundle.SetError) as e:
+            vbundle.patient(held, p)
+        self.assertEqual((e.exception.kind, e.exception.arg, held.call_count), ('busy', p, vbundle.TRIES))
+        with self.assertRaises(FileNotFoundError):   # (not held: no waiting)
+            vbundle.patient(mock.Mock(side_effect=FileNotFoundError(2, 'gone')), p)
 
 
 if __name__ == '__main__':

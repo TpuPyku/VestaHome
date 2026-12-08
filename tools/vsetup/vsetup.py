@@ -27,6 +27,7 @@ TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Лого�
           'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)'}
 STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Оформление', 'Карты областей', 'Запись', 'Готово')
 LOOK, REGIONS, WRITE, DONE = 3, 4, 5, 6
+MAP_W, MAP_H = 470, 330   # the regions' map beside their list
 HIDDEN = {'themes'}   # parts not offered: always written (the look's step picks one of the themes)
 KEEP = '*'            # the theme as it is on the unit (no folder is named so)
 # VestaHome's accents (VestaCore vtheme kVAccents): paint code, name, colour; the theme's own colour after them - 0
@@ -117,6 +118,15 @@ def picked_rows(shown, chosen):
     return [i for i, r in enumerate(shown) if r['name'] in chosen]
 
 
+def map_states(cat, drive):
+    """The regions on the card against the catalog (the map's colours, maps_app.region_look); no card: all new."""
+    return maps_app.states(cat, maps_app.installed(drive) if drive else {})
+
+
+def map_title(cat, name):   # the region under the mouse on the map
+    return next((maps_app.row_title(r) for r in cat['regions'] if r['name'] == name), name)
+
+
 def buttons(step, osm):
     """(back on, next on, next's text) at the step."""
     return 0 < step < WRITE, step < WRITE, 'Записать' if next_step(step, osm) == WRITE else 'Далее >'
@@ -128,6 +138,11 @@ def on_off(on):
 
 def done_tip(missing):
     return 'Нет готовых архивов для: %s' % ', '.join(missing) if missing else ''
+
+
+def kept_text(n):
+    """The set's files already right on the card (the user 2026-12-07: not written again)."""
+    return 'Не изменились и не записаны заново файлов: %d.' % n if n else ''
 
 
 def jobs_bytes(groups):
@@ -151,6 +166,9 @@ def error_text(e):
         return 'Остановлено.'
     if isinstance(e, vbundle.SetError) and e.kind == 'room':
         return 'На карте мало места: нужно %.0f МБ. Набор не записан.' % e.arg
+    if isinstance(e, vbundle.SetError) and e.kind == 'busy':
+        return ('%s занят другой программой (открыт в проводнике или проверяется антивирусом). Закройте его или '
+                'подождите минуту.' % e.arg)
     if isinstance(e, vbundle.SetError):
         return 'Файл %s после записи не совпал с исходным: карта неисправна или вынута. Набор не записан.' % e.arg
     return 'Ошибка: %s' % e
@@ -170,11 +188,13 @@ def hu_steps(starter, maps):
     else:
         steps.append('На карте уже был чужой UPDATE\\Updater.exe — он оставлен, и «Навигация» запустит его. Удалите '
                      'его с карты и запишите набор снова.')
-    steps += ['Выключите и снова включите ГУ кнопкой громкости. При загрузке на чёрном экране «VestaHome: установка с карты» идёт '
-              'установка — не вынимайте карту.',
+    steps += ['Перезагрузите ГУ: зажмите крутилку громкости на 10 секунд. При загрузке на чёрном экране «VestaHome: '
+              'установка с карты» идёт установка — не вынимайте карту.',
               'Затем сам откроется VestaHome с итогом установки; ярлыки программ — в «Программах».',
-              'Если VestaHome уже стоит: «О системе» → «Обновить»; на экране строка «Набор программ … — можно '
-              'установить» → кнопка «Обновить», затем выключите и включите ГУ кнопкой громкости.']
+              'Если VestaHome уже стоит (так же — чтобы позже добавить или обновить любую программу или дополнение из '
+              'списка: OSMapsCE, VestaTrip, VestaAuto…): экран обновления откроется сам, когда VestaHome увидит карту; '
+              'строка «Набор программ … — можно установить» (или «…его программы, VestaHome останется прежним») → кнопка '
+              '«Обновить», затем перезагрузите ГУ (зажмите крутилку громкости на 10 секунд).']
     if maps:
         steps.append('Карты областей — в папке OSMapsData в корне карты: OSMapsCE найдёт их сам, карту не вынимайте.')
     return steps
@@ -196,7 +216,9 @@ def write_all(src, drive, keep, sets, cat, groups, cams, news, stop):
     head = lambda h: lambda part, text: Maps.tell(m, h, part, text)   # noqa: E731
     m = Maps(cat, news, stop)
     try:
-        starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep, sets=sets)
+        same = []
+        starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep, sets=sets, kept=same)
+        news.put(('kept', len(same)))
         for source, jobs in groups:
             m.fetch_ready(jobs, source, drive, cams)
         news.put(('done', starter))
@@ -209,13 +231,14 @@ class Wizard:
         self.tk, self.ttk, self.src = tk, ttk, src
         self.root = tk.Tk()
         self.root.title('%s %s.%s' % (APP, RELEASE, time.strftime('%y%m%d')))
-        self.root.geometry('760x540')
+        self.root.geometry('860x560')   # (the regions' map, 2026-12-07: was 760 x 540)
         self.root.iconbitmap(default=icon_path(bundle_base()))   # (not Tk's feather; '' - none built yet)
         self.text = vbundle.text_of(src)
         self.keep = {p: tk.BooleanVar(value=True) for p, _ in vbundle.parts(self.text)}
         self.cams = tk.BooleanVar(value=True)
         self.theme, self.accent = tk.StringVar(value=KEEP), tk.IntVar(value=KEEP_ACCENT)
         self.drive, self.cat, self.chosen, self.step = None, None, set(), 0
+        self.shapes = None   # the regions' outlines (maps_app.load_outlines; {} - none to be had)
         self.news, self.stop = queue.Queue(), threading.Event()
         self.head = ttk.Label(self.root, font=('Segoe UI', 14, 'bold'))
         self.head.pack(anchor='w', padx=16, pady=(12, 4))
@@ -247,7 +270,7 @@ class Wizard:
          self.page_done)[step]()
 
     def note(self, text, **kw):
-        lab = self.ttk.Label(self.body, text=text, wraplength=700, justify='left', **kw)
+        lab = self.ttk.Label(self.body, text=text, wraplength=800, justify='left', **kw)
         lab.pack(anchor='w', pady=4)
         return lab
 
@@ -373,14 +396,24 @@ class Wizard:
 
     # 5. the regions
     def page_regions(self):
-        self.note('Карты для OSMapsCE: отметьте области (можно ни одной — карты потом запишет OSMCE-PC-Downloader). '
-                  'Обзорная карта страны добавится сама.')
+        self.note('Карты для OSMapsCE: отметьте области в списке или щелчком на карте (можно ни одной — карты потом '
+                  'запишет OSMCE-PC-Downloader). Обзорная карта страны добавится сама. На карте: колесо — ближе, '
+                  'перетаскивание — сдвинуть; зелёные — уже на карте памяти.')
+        cols = self.ttk.Frame(self.body)   # (the user 2026-12-07: the map beside the list, the window a little wider)
+        cols.pack(fill='both', expand=True, pady=4)
+        left = self.ttk.Frame(cols)
+        left.pack(side='left', fill='both', expand=True)
         self.find = self.tk.StringVar()
-        self.ttk.Entry(self.body, textvariable=self.find).pack(fill='x')
+        self.ttk.Entry(left, textvariable=self.find).pack(fill='x')
         self.find.trace_add('write', lambda *_: self.fill_regions())
-        self.list = self.tk.Listbox(self.body, height=12, selectmode='multiple', exportselection=False)
-        self.list.pack(fill='both', expand=True, pady=4)
+        self.list = self.tk.Listbox(left, height=12, selectmode='multiple', exportselection=False)
+        self.list.pack(fill='both', expand=True, pady=(4, 0))
         self.list.bind('<<ListboxSelect>>', self.regions_picked)
+        self.regmap = maps_app.RegionMap(self.tk, cols, MAP_W, MAP_H, self.map_pick,
+                                         lambda name: map_title(self.cat or {'regions': []}, name))
+        self.regmap.canvas.pack(side='right', padx=(8, 0))
+        if self.shapes is not None:
+            self.regmap.show(self.shapes)
         self.ttk.Checkbutton(self.body, text='Камеры и опасности в выбранных областях (данные New Navitel)',
                              variable=self.cams).pack(anchor='w')
         self.tip = self.note('Загрузка списка областей…')
@@ -394,6 +427,12 @@ class Wizard:
             self.news.put(('catalog', maps_app.load_catalog()))
         except (OSError, ValueError) as e:
             self.news.put(('tip', 'Список областей не загружен (%s): можно записать без карт.' % e))
+            return
+        try:
+            shapes = maps_app.load_outlines()
+        except (OSError, ValueError):
+            shapes = {}   # (no map: the list alone)
+        self.news.put(('outlines', shapes))
 
     def fill_regions(self):
         self.shown = region_list(self.cat, self.find.get())
@@ -420,6 +459,13 @@ class Wizard:
     def regions_said(self):
         self.tip.configure(text='Выбрано областей: %d, скачать %s' % (len(self.chosen), human(self.maps_bytes())),
                            foreground='')
+        if self.cat:
+            self.regmap.paint(self.chosen, map_states(self.cat, self.drive))
+
+    def map_pick(self, name):   # a click on the map: the region picked or let go, the list with it
+        if name in {r['name'] for r in (self.cat or {'regions': []})['regions']}:
+            self.chosen = maps_app.toggled(self.chosen, name)
+            self.fill_regions()
 
     # 6. the writing
     def page_write(self):
@@ -431,6 +477,7 @@ class Wizard:
         self.stop_button.pack(anchor='w')
         self.back.state(['disabled'])
         self.stop.clear()
+        self.same = 0
         groups, self.missing = self.jobs() if self.osm() else ([], [])
         self.maps_written = bool(groups)
         threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.sets(), self.cat, groups,
@@ -441,7 +488,7 @@ class Wizard:
         self.note('Записано на %s. Что дальше:' % self.drive, font=('Segoe UI', 10, 'bold'))
         for i, s in enumerate(hu_steps(self.starter, self.maps_written), 1):
             self.note('%d. %s' % (i, s))
-        self.tip = self.note(done_tip(self.missing))
+        self.tip = self.note(' '.join(t for t in (kept_text(self.same), done_tip(self.missing)) if t))
 
     # the news of the threads
     def poll(self):
@@ -463,13 +510,24 @@ class Wizard:
         self.cat = cat if self.step == REGIONS or not self.cat else self.cat
         self.fill_regions() if self.step == REGIONS else None
 
+    def on_outlines(self, shapes):
+        self.shapes = shapes
+        if self.step == REGIONS:
+            self.regmap.show(shapes)
+            self.regions_said()
+
     def on_done(self, starter):
         self.starter = starter
         self.show(DONE)
 
+    def on_kept(self, n):
+        self.same = n
+        self.tip.configure(text=kept_text(n))
+
     def on_error(self, text):
-        self.tip.configure(text=text + ' Нажмите «Назад» и попробуйте снова.', foreground='#b00')
-        self.stop_button.state(['disabled'])
+        self.tip.configure(text=text + ' «Продолжить» — записать дальше (что уже записано, заново не пишется), '
+                           '«Назад» — к выбору.', foreground='#b00')
+        self.stop_button.configure(text='Продолжить', command=lambda: self.show(WRITE))
         self.back.state(['!disabled'])
 
 
