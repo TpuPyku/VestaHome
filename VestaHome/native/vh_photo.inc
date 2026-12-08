@@ -663,6 +663,8 @@ static void DoActionOn(const Btn& b)
             s_cfg.naviMix = s_on[T_NAVI_MIX];
             SaveCfg();
         }
+        if (b.arg == T_OBD_WIFI)
+            ObdWifiSet(s_on[T_OBD_WIFI]);
         if (b.arg == T_PB_AUTO) {   // the phone book at each connect (the user 2026-11-12: off by default)
             s_cfg.pbAuto = s_on[T_PB_AUTO] ? 1 : 0;
             SaveCfg();
@@ -1065,7 +1067,7 @@ static void DoActionOn(const Btn& b)
         ObdInfo o;
         ObdGet(&o);
         BtState bt;
-        if (o.state == OBD_CONNECTING || o.state == OBD_ON) {
+        if (!ObdOverTcp() && (o.state == OBD_CONNECTING || o.state == OBD_ON)) {   // (Bluetooth's; Wi-Fi's: Car)
             BtPhoneBack(L"OBD отключён");
         } else if (BtGet(&bt, NULL) && BtPhoneOn(bt)) {   // the phone let go, the adapter 5 s later (BtOwnerTick)
             BtOwnerSet(BTO_OBD);

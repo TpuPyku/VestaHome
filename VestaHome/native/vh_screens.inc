@@ -1892,7 +1892,7 @@ static void ScrSetObd(HDC dc)
         Button(dc, 304 + i * 88, 270, 80, 40, p, i == s_obdPin ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPIN, i);
     }
     bool can = addr[0] != 0;
-    bool busy = o.state == OBD_CONNECTING || o.state == OBD_ON;
+    bool busy = !ObdOverTcp() && (o.state == OBD_CONNECTING || o.state == OBD_ON);   // (Bluetooth's link)
     Button(dc, 488, 270, 136, 40, L"Сопрячь", can && proxy ? B_N : B_DIS, IC_NONE, 15, 0,
            can && proxy ? A_OBDPAIR : A_NONE);
     bool pairing = s_obdPairTick && GetTickCount() - s_obdPairTick < 30000;

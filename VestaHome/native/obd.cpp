@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include "obd.h"
 #include "btrf.h"
+#include "obdtcp.h"
 #include "obdmon.h"
 #include "vobdgw.h"
 
@@ -27,10 +28,11 @@ static UINT           s_msg;
 static ObdLogFn       s_log;
 static HANDLE         s_thread;
 static volatile bool  s_stop;
-static char           s_devAddr[18];
+static char           s_devAddr[24];     // Bluetooth's "A4:E2:87:98:D6:9F" or a Wi-Fi adapter's (obdtcp.h)
 static volatile int   s_dtcWant;         // 1 read the trouble codes, 2 clear them (the thread does it)
 static ObdSppAddrFn   s_sppAddr;
 static bool           s_rf;              // the adapter on the direct RFCOMM channel, not the stack's serial port
+static bool           s_tcp;             // the adapter on Wi-Fi: its socket (obdtcp.h)
 static volatile LONG  s_monWant = -1;    // the CAN ID to listen to (ObdMonStart), -1 none
 static wchar_t        s_monPath[MAX_PATH];
 static DWORD          s_monT0;
@@ -130,24 +132,28 @@ static void PortRelease(HANDLE h)
     Say(L"порт отпущен: состояние %ld за %lu мс", (long)st, GetTickCount() - t0);
 }
 
-// The adapter's bytes: the serial port (its read timeouts 300 ms), or the direct channel (s_rf)
+// The adapter's bytes: the serial port (its read timeouts 300 ms), the direct channel (s_rf) or Wi-Fi's socket (s_tcp)
 static bool LinkWrite(HANDLE h, const char* p, int n)
 {
     DWORD w = 0;
-    return s_rf ? BtRfWrite(p, n) : WriteFile(h, p, n, &w, NULL) && (int)w == n;
+    return s_tcp ? ObdTcpWrite(p, n) : s_rf ? BtRfWrite(p, n) : WriteFile(h, p, n, &w, NULL) && (int)w == n;
 }
 
 static bool LinkRead(HANDLE h, char* b, int cap, DWORD* got)
 {
-    if (!s_rf)
+    if (!s_rf && !s_tcp)
         return ReadFile(h, b, cap, got, NULL) != 0;
-    int n = BtRfRead(b, cap, 300);
+    int n = s_tcp ? ObdTcpRead(b, cap, 300) : BtRfRead(b, cap, 300);
     *got = n > 0 ? n : 0;
     return n >= 0;
 }
 
 static void LinkClose(HANDLE h)
 {
+    if (s_tcp) {
+        ObdTcpClose();
+        return;
+    }
     if (s_rf) {
         BtRfClose();
         s_rf = false;
@@ -556,9 +562,9 @@ static void HciEvents(DWORD t0, DWORD wait)   // the stack's 200 / 201 that came
     }
 }
 
-static DWORD WINAPI ObdThread(LPVOID)
+// Bluetooth's link: the stack's serial port (*h), else the direct channel (s_rf). false: none.
+static bool BtLink(HANDLE* ph)
 {
-    SetState(OBD_CONNECTING);
     if (s_sppAddr)
         Say(L"адрес через SDK оболочки (Spp_SetAddr): %d", s_sppAddr(s_devAddr));
     HKEY k;
@@ -574,10 +580,10 @@ static DWORD WINAPI ObdThread(LPVOID)
     Say(L"адрес %S в XCBTSER1: %s", s_devAddr, rr == ERROR_SUCCESS ? L"записан" : L"ошибка");
     wchar_t port[40];
     HANDLE h = OpenPort(port, 40);
+    *ph = h;
     if (h == INVALID_HANDLE_VALUE) {
         Say(L"порт Bluetooth не открылся (Bluetooth оболочки включён?)");
-        SetState(OBD_FAILED);
-        return 0;
+        return false;
     }
     COMMTIMEOUTS to = { MAXDWORD, 0, 300, 0, 2000 };
     BOOL tok = SetCommTimeouts(h, &to);
@@ -623,17 +629,46 @@ static DWORD WINAPI ObdThread(LPVOID)
     if (!ok && !s_stop) {
         PortRelease(h);
         CloseHandle(h);
-        h = INVALID_HANDLE_VALUE;
-        if (!DirectChannel()) {
-            SetState(OBD_FAILED);
-            return 0;
-        }
+        *ph = INVALID_HANDLE_VALUE;
+        return DirectChannel();
+    }
+    return true;
+}
+
+// The Wi-Fi adapter's socket (s_tcp): up to 5 s, the address given (the unit in the adapter's network)
+static bool TcpLink(unsigned long ip, int port)
+{
+    s_tcp = ObdTcpOpen(ip, port, 5000);
+    Say(L"Wi-Fi: адаптер %S %s", s_devAddr, s_tcp ? L"ответил" : L"не отвечает (ГУ в его сети Wi-Fi? адрес и порт?)");
+    return s_tcp;
+}
+
+static void ObdSession(HANDLE h);
+
+static DWORD WINAPI ObdThread(LPVOID)
+{
+    SetState(OBD_CONNECTING);
+    HANDLE h = INVALID_HANDLE_VALUE;
+    unsigned long ip;
+    int port;
+    if (!(ObdTcpAddr(s_devAddr, &ip, &port) ? TcpLink(ip, port) : BtLink(&h))) {
+        SetState(OBD_FAILED);
+        return 0;
     }
     if (s_stop) {
         LinkClose(h);
+        s_tcp = false;
         SetState(OBD_IDLE);
         return 0;
     }
+    ObdSession(h);
+    s_tcp = false;
+    return 0;
+}
+
+// Connected: the ELM327's start, then the poll until stopped or the link lost (the link closed)
+static void ObdSession(HANDLE h)
+{
     // 0100 again with the headers: each block answering into the log with its CAN id (the user 2026-11-03: which
     // blocks the car has - the body's, the climate's may need their own start); then without, for the polls
     enum { kInits = 9, kSearch = 5 };
@@ -716,7 +751,6 @@ static DWORD WINAPI ObdThread(LPVOID)
     LinkClose(h);
     Say(L"отключено");
     SetState(alive ? OBD_IDLE : OBD_FAILED);
-    return 0;
 }
 
 void ObdInit(HWND notify, UINT msg, ObdLogFn log)
@@ -787,8 +821,8 @@ void ObdConnect(const char* addr)
     ObdStop();
     if (s_thread)   // still stuck in the stack: leave it
         return;
-    strncpy(s_devAddr, addr, 17);
-    s_devAddr[17] = 0;
+    strncpy(s_devAddr, addr, sizeof(s_devAddr) - 1);
+    s_devAddr[sizeof(s_devAddr) - 1] = 0;
     EnterCriticalSection(&s_cs);
     s_info.rpm = s_info.speed = s_info.coolant = s_info.load = s_info.throttle = s_info.fuel = s_info.maf100 = -1;
     s_info.mil = s_info.dtcs = -1;
@@ -798,6 +832,13 @@ void ObdConnect(const char* addr)
     s_stop = false;
     s_monWant = -1;   // (a new link: polled first)
     s_thread = CreateThread(NULL, 0, ObdThread, NULL, 0, NULL);
+}
+
+bool ObdOverTcp()
+{
+    unsigned long ip;
+    int port;
+    return ObdTcpAddr(s_devAddr, &ip, &port);
 }
 
 void ObdGet(ObdInfo* out)

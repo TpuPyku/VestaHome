@@ -113,6 +113,8 @@ struct Cfg {
     wchar_t btLast[18];                // the phone connected last, "A4:E2:87:98:D6:9F"
     int     btOwner;                   // Bluetooth's one device (btowner.h): BTO_PHONE / BTO_OBD
     bool    btPower;                   // Bluetooth on (the proxy's BT_CMD_POWER; ini bt.power)
+    bool    obdWifi;                   // the OBD adapter on Wi-Fi (obdtcp.h; ini obd.wifi), not Bluetooth's
+    wchar_t obdWifiAddr[24];           // its address and port: "192.168.0.10:35000" (ini obd.wifiaddr)
     wchar_t favs[640];                 // the phone's favourites: "name|number;" each (Phone -> Favourites)
     wchar_t photoDir[MAX_PATH];        // the photos' folder last opened
     wchar_t photoFile[MAX_PATH];       // the picture last viewed there (the start goes back to it)
@@ -167,6 +169,7 @@ static void CfgDefaults()
     s_cfg.nmeaCom = 6;
     s_cfg.saverMin = 5;
     s_cfg.tank = 55;
+    wcscpy(s_cfg.obdWifiAddr, OBD_TCP_DEFAULT);
     s_cfg.odoKm = -1;
     s_cfg.startMax = 10;
     s_cfg.keyVol = -1;
@@ -614,6 +617,11 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"obd.addr")) {
             wcsncpy(s_obdAddr, v, 17);
             s_obdAddr[17] = 0;
+        } else if (!wcscmp(k, L"obd.wifi")) {
+            s_cfg.obdWifi = CfgBool(v);
+        } else if (!wcscmp(k, L"obd.wifiaddr") && v[0]) {
+            wcsncpy(s_cfg.obdWifiAddr, v, 23);
+            s_cfg.obdWifiAddr[23] = 0;
         } else if (!wcscmp(k, L"ui.source")) {
             wcsncpy(s_cfg.uiSource, v, 7);
             s_cfg.uiSource[7] = 0;
@@ -813,6 +821,8 @@ static void SaveCfg()
         L"# phone.fav: the phone's favourites, name|number; each\r\nphone.fav=%s\r\n"
         L"# obd.addr: the OBD-II Bluetooth adapter (ELM327; Settings -> Bluetooth -> OBD)\r\n"
         L"obd.addr=%s\r\n"
+        L"# obd.wifi: the OBD-II adapter on Wi-Fi (1; the unit in its network) at obd.wifiaddr (Settings -> Car)\r\n"
+        L"obd.wifi=%d\r\nobd.wifiaddr=%s\r\n"
         L"# photo.*: the photos' folder, the slide show's seconds, fill the screen, the slide show on opening, EXIF turn\r\n"
         L"photo.dir=%s\r\nphoto.file=%s\r\nphoto.interval=%d\r\nphoto.fill=%d\r\nphoto.slides=%d\r\nphoto.autorotate=%d\r\n"
         L"# wifi.ap.*: the unit's own access point for a phone with its hotspot on 5 GHz (auto: when no known network)\r\n"
@@ -829,7 +839,7 @@ static void SaveCfg()
         s_cfg.eq[0], s_cfg.eq[1], s_cfg.eq[2], s_cfg.balance, s_cfg.fader, s_cfg.musicDir, s_cfg.musicFile,
         s_cfg.musicPos, s_cfg.shuffle, s_cfg.repeat, s_cfg.musicTree, s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoPos, s_cfg.videoStretch, s_cfg.videoMoving,
         s_cfg.radioStation, s_cfg.rvcInvert, s_cfg.wifiOn, s_cfg.nmeaPort, s_cfg.nmeaCom, s_cfg.saverMin, s_cfg.startMax, s_cfg.keyVol, s_cfg.time12, s_cfg.carSens[0], s_cfg.carSens[1], s_cfg.carSens[2], s_cfg.tank, s_cfg.themeMode, s_cfg.lightMode, homeWg, s_cfg.uiScreen, s_cfg.uiSource, s_cfg.uiMedia, s_cfg.btLast,
-        s_cfg.btOwner == BTO_OBD ? L"obd" : L"phone", s_cfg.btPower ? 1 : 0, s_cfg.favs, s_obdAddr, s_cfg.photoDir, s_cfg.photoFile, s_cfg.photoInterval, s_cfg.photoFill,
+        s_cfg.btOwner == BTO_OBD ? L"obd" : L"phone", s_cfg.btPower ? 1 : 0, s_cfg.favs, s_obdAddr, s_cfg.obdWifi ? 1 : 0, s_cfg.obdWifiAddr, s_cfg.photoDir, s_cfg.photoFile, s_cfg.photoInterval, s_cfg.photoFill,
         s_cfg.photoSlides, s_cfg.photoAutoRot,
         s_cfg.wifiApSsid, s_cfg.wifiApPass, s_cfg.wifiApAuto, s_cfg.netOp, s_cfg.netApn, s_cfg.netUser,
         s_cfg.netPass, s_cfg.netAuto, s_cfg.phoneUsb, s_cfg.phoneAny, s_cfg.volAlgo, s_cfg.naviMix);

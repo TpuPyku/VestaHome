@@ -372,6 +372,10 @@ static void OpenCfgKeys(int which)
         OpenKeysFor(s_cfg.netPass, 31, L"Пароль", S_SET_NET3G);
         s_keysSecret = true;   // (hidden, the eye shows it; the user 2026-12-07)
         break;
+    case K_OBDWIFI:   // the Wi-Fi OBD adapter's address (Settings -> Car): kept when it reads (ObdWifiAddrDone)
+        wcscpy(s_obdWifiText, s_cfg.obdWifiAddr);
+        OpenKeysFor(s_obdWifiText, 23, L"Адрес OBD-адаптера Wi-Fi (IP:порт)", S_SET_CAR);
+        break;
     case K_ODO: case K_SVCKM: case K_SVCDATE: case K_SVCEVERY:   // the trip widget's service (vh_widgetset.inc)
         SvcKeys(which);
         break;
@@ -470,6 +474,10 @@ static void CfgKeysDone()
         ObdMonHexDone();
         return;
     }
+    if (s_keysTarget == s_obdWifiText) {
+        ObdWifiAddrDone();
+        return;
+    }
     if (s_keysTarget == s_ncQuery) {   // the radio catalogue's search
         NcSearchDone();
         return;
@@ -501,6 +509,7 @@ static void CfgToControls()
     s_on[T_PB_AUTO] = s_cfg.pbAuto != 0;
     s_on[T_BT_VIRTUAL] = s_cfg.btVirtualDown;
     s_on[T_COEX] = s_cfg.wifiCoex;
+    s_on[T_OBD_WIFI] = s_cfg.obdWifi;
     s_seg[G_TIME_FMT] = s_cfg.time12 ? 0 : 1;
     s_seg[G_CAMSND] = !s_cfg.camSound ? 0 : s_cfg.camOver < 0 ? 1 : 2;   // off / always / over (cam.overby)
     s_on[T_CAM_WEEKLY] = s_cfg.camWeekly;

@@ -1,4 +1,5 @@
-// OBD-II through a Bluetooth ELM327 adapter (a test, 2026-10-20). The unit's Bluetooth stack (iAnywhere, in the
+// OBD-II through a Bluetooth ELM327 adapter (a test, 2026-10-20), or a Wi-Fi one (2026-12-08: its socket, obdtcp.h;
+// the same ELM327 dialogue). The unit's Bluetooth stack (iAnywhere, in the
 // firmware) has a serial port over SPP: BTCELegacy.dll as \Drivers\BT\XCBTSER2 (COM12), loaded by the shell's
 // Flc_Bluetooth_PowerOn. Asked to connect (its IOCTL 0x1B0324), the stack takes the device's address from
 // HKLM\Drivers\BT\XCBTSER1 "BtAddress" (where the SDK's Flc_Bluetooth_Spp_SetAddr writes it). The adapter must be
@@ -36,7 +37,9 @@ void ObdInit(HWND notify, UINT msg, ObdLogFn log);   // msg is posted when ObdIn
 // the stack first asks its device chooser for 5 s, only then reads XCBTSER1. Returns the SDK's result, -1 none.
 typedef int (*ObdSppAddrFn)(const char* addr);
 void ObdSetSppAddrFn(ObdSppAddrFn fn);
-void ObdConnect(const char* addr);                   // "A4:E2:87:98:D6:9F": connect and poll until ObdStop
+// "A4:E2:87:98:D6:9F" (Bluetooth) or "192.168.0.10:35000" (a Wi-Fi adapter, obdtcp.h): connect and poll until ObdStop
+void ObdConnect(const char* addr);
+bool ObdOverTcp();                                   // the address given last is a Wi-Fi adapter's
 void ObdStop();
 // Its thread ended (or none): the link fully closed (the port released). Bluetooth goes back to the phone only then
 // (the user 2026-11-29: the phone's connect while the adapter's link was closing - the phone gone until a reboot).

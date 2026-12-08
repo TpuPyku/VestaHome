@@ -143,8 +143,12 @@ static bool BtPhoneOn(const BtState& bt)   // handsfree, music or internet conne
     return BtPhoneLinked(bt.hf, bt.av, bt.pan == BT_PAN_ONLINE || bt.pan == BT_PAN_CONNECTING);
 }
 
+static void ObdWifiSet(bool on);
+
 static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter connected by hand
 {
+    if (owner == BTO_OBD && s_cfg.obdWifi)   // (one adapter: the Bluetooth one chosen - the Wi-Fi one off)
+        ObdWifiSet(false);
     s_btoTries = 0;
     s_btoRestarted = s_btoRepaired = s_obdKeyLost = false;
     if (owner == s_cfg.btOwner)
@@ -154,7 +158,8 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
     SaveCfg();
     VLog(L"bt: Bluetooth отдан %s", owner == BTO_OBD ? L"OBD-адаптеру (телефон отключаю)" : L"телефону");
     if (owner == BTO_PHONE) {
-        ObdStop();
+        if (!ObdOverTcp())   // (the Wi-Fi adapter's link is not Bluetooth's)
+            ObdStop();
         BtCmdText(BT_CMD_PHONE, L"1");   // the stack's connects as they were
     }
     NetModeSet(NetModeForOwner(owner, s_cfg.netMode), L"Bluetooth у OBD-адаптера - BT-модема нет");
@@ -371,9 +376,10 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     BtOwnerIn in;
     in.owner = s_cfg.btOwner;
     in.phone = BtPhoneOn(bt);
-    in.obdBusy = (o.state == OBD_CONNECTING || o.state == OBD_ON) && !ObdStopping();
-    in.obdGone = gone;
-    in.sinceObd = gone ? now - s_btoObdGoneTick : 0;
+    bool tcp = ObdOverTcp();   // (the Wi-Fi adapter's link: Bluetooth is the phone's meanwhile)
+    in.obdBusy = !tcp && (o.state == OBD_CONNECTING || o.state == OBD_ON) && !ObdStopping();
+    in.obdGone = gone || tcp;
+    in.sinceObd = gone ? now - s_btoObdGoneTick : tcp ? 0x7FFFFFFF : 0;
     if (in.phone && in.owner == BTO_PHONE && s_btoLetGo) {
         VLog(L"bt: телефон снова подключён");
         s_btoLetGo = false;
@@ -421,7 +427,8 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         break;
     case BTA_OBD_STOP:
         VLog(L"obd: Bluetooth у телефона - адаптер отключаю");
-        ObdStop();
+        if (!tcp)
+            ObdStop();
         break;
     case BTA_BT_RESTART:
         if (BtPowerState() != BT_POW_ON)   // (switched off by the user: left so)
@@ -433,6 +440,53 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         VLog(L"obd: адаптер просит сопряжение при каждом подключении (ключ потерян) - сопрягаю заново");
         s_btoRepaired = true;
         ObdPairNow();
+        break;
+    }
+}
+
+// Settings -> Car -> "OBD-адаптер Wi-Fi" (obdtcp.h): on - Bluetooth back to the phone (one adapter at a time), the
+// adapter connected while the unit is in its network (ObdWifiTick); off - its link closed
+static void ObdWifiSet(bool on)
+{
+    s_cfg.obdWifi = on;
+    s_on[T_OBD_WIFI] = on;
+    s_obdWifiTry = 0;
+    SaveCfg();
+    VLog(L"obd: адаптер Wi-Fi %s (%s)", on ? L"включён" : L"выключен", s_cfg.obdWifiAddr);
+    if (on && s_cfg.btOwner == BTO_OBD)
+        BtPhoneBack(L"OBD-адаптер по Wi-Fi");
+}
+
+static void ObdWifiTick()   // once a second: its step (obdtcp.h ObdWifiStep)
+{
+    char a[24];
+    WideCharToMultiByte(CP_ACP, 0, s_cfg.obdWifiAddr, -1, a, 24, NULL, NULL);
+    a[23] = 0;
+    unsigned long ip;
+    int port;
+    bool addr = ObdTcpAddr(a, &ip, &port);
+    WifiInfo w;
+    WifiGet(&w);
+    ObdInfo o;
+    ObdGet(&o);
+    DWORD now = GetTickCount();
+    ObdWifiIn in;
+    in.on = s_cfg.obdWifi && addr;
+    in.netUp = addr && w.state == WIFI_CONNECTED && ObdTcpSameNet(w.ip, ip);
+    in.tcp = ObdOverTcp();
+    in.busy = (o.state == OBD_CONNECTING || o.state == OBD_ON) && !ObdStopping();
+    in.gone = ObdGone();
+    in.sinceTry = s_obdWifiTry ? now - s_obdWifiTry : 0x7FFFFFFF;
+    switch (ObdWifiStep(in)) {
+    case OWA_CONNECT:
+        s_obdWifiTry = now | 1;
+        VLog(L"obd: адаптер Wi-Fi %S - подключаю (ГУ %S в сети «%s»)", a, w.ip, w.ssid);
+        ObdConnect(a);
+        break;
+    case OWA_STOP:
+        VLog(L"obd: %s - адаптер отключаю", !in.tcp ? L"выбран адаптер Wi-Fi, Bluetooth-адаптер"
+                                            : !in.on ? L"адаптер Wi-Fi выключен" : L"ГУ вышло из сети адаптера Wi-Fi");
+        ObdStop();
         break;
     }
 }

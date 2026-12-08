@@ -201,6 +201,49 @@ static void CanStatusText(wchar_t* s, int n)
     s[n - 1] = 0;
 }
 
+// Settings -> Car -> "OBD-адаптер Wi-Fi" (obdtcp.h; vh_resume.inc ObdWifiTick): its address typed, its state
+static wchar_t s_obdWifiText[24];   // the keyboard's
+static DWORD   s_obdWifiTry;        // our last connect (0 none yet)
+
+static void ObdWifiAddrDone()   // (CfgKeysDone) kept when it reads; the link anew to it
+{
+    char a[24];
+    WideCharToMultiByte(CP_ACP, 0, s_obdWifiText, -1, a, 24, NULL, NULL);
+    a[23] = 0;
+    unsigned long ip;
+    int port;
+    if (!ObdTcpAddr(a, &ip, &port)) {
+        wcscpy(s_status, L"адрес — как 192.168.0.10:35000");
+        return;
+    }
+    wcscpy(s_cfg.obdWifiAddr, s_obdWifiText);
+    SaveCfg();
+    s_obdWifiTry = 0;
+    if (ObdOverTcp())
+        ObdStop();   // (connected again to the new one by ObdWifiTick)
+}
+
+static void ObdWifiText(wchar_t* s, int n)   // the row's second line
+{
+    ObdInfo o;
+    ObdGet(&o);
+    WifiInfo w;
+    WifiGet(&w);
+    bool tcp = ObdOverTcp();
+    if (!s_cfg.obdWifi)
+        _snwprintf(s, n, L"%s · ГУ в его сети Wi-Fi: интернета по Wi-Fi нет", s_cfg.obdWifiAddr);
+    else if (tcp && o.state == OBD_ON)
+        _snwprintf(s, n, L"подключён · %s · сеть «%s»", s_cfg.obdWifiAddr, w.ssid);
+    else if (tcp && o.state == OBD_CONNECTING)
+        _snwprintf(s, n, L"подключаю %s…", s_cfg.obdWifiAddr);
+    else if (w.state != WIFI_CONNECTED)
+        _snwprintf(s, n, L"Wi-Fi: подключите сеть адаптера (WiFi_OBDII…)");
+    else
+        _snwprintf(s, n, L"%s · сеть «%s»%s", s_cfg.obdWifiAddr, w.ssid,
+                   tcp && o.state == OBD_FAILED ? L" · не отвечает" : L" · не сеть адаптера?");
+    s[n - 1] = 0;
+}
+
 // Settings -> "Car": the data port (the shell's NMEA port is the CAN module's stream), the climate widget, what
 // the CAN stream gives, its monitor. CAN settings gather here as they are decoded.
 static void ScrSetCar(HDC dc)
@@ -212,7 +255,7 @@ static void ScrSetCar(HDC dc)
     CanStatusText(can, 64);
     Settings(dc, S_SET_CAR);
     bool panel = CanPanelHere();
-    int y = SetScrollBegin(dc, panel ? 8 : 7);   // (seven rows with the camera's lines, 2026-11-25: scrolled)
+    int y = SetScrollBegin(dc, panel ? 9 : 8);   // (seven rows with the camera's lines, 2026-11-25: scrolled; + OBD Wi-Fi)
     SetRowS(dc, y, L"Порт GPS · CAN", gps);
     Stepper(dc, 464, y + 6 + kSetPad, 248, port, 44, 19, A_GPSPORT);
     SetRowS(dc, y += kSetHS, L"Скорость порта", L"по умолчанию 115200");
@@ -236,6 +279,10 @@ static void ScrSetCar(HDC dc)
     Chevron(dc, 680, y + 12 + kSetPad);
     wchar_t tank[16];   // (the camera: always ours - the user 2026-10-29; shown by hand from "Diagnostics")
     _snwprintf(tank, 16, L"%d Л", s_cfg.tank);
+    wchar_t ow[96];   // (the user 2026-12-08: a Wi-Fi adapter; the Bluetooth one - Settings -> Bluetooth)
+    ObdWifiText(ow, 96);
+    SetRowS(dc, y += kSetHS, L"OBD-адаптер Wi-Fi", ow, false, A_KEYS, K_OBDWIFI);
+    Toggle(dc, 640, y + 10 + kSetPad, T_OBD_WIFI);
     SetRowS(dc, y += kSetHS, L"Объём бака", L"для запаса хода");
     Stepper(dc, 512, y + 6 + kSetPad, 200, tank, 44, 19, A_TANK);
     wchar_t nm[64], com[8];   // the navigators' port (vh_gps.inc), its number by the arrows
