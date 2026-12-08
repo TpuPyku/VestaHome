@@ -46,6 +46,7 @@
 #include "vappwait.h"   // VestaCore: a started program's window: which, how long (vh_apps.inc)
 #include "obd.h"
 #include "obdmon.h"   // listening to one CAN ID through the adapter (OBD -> "Слушать ID")
+#include "carcan.h"   // the car's sensors: the CAN module's first, OBD's what it has not (vh_tasks.inc)
 #include "obdtcp.h"   // a Wi-Fi OBD adapter: its address, its step (Settings -> Car)
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search
 #include "btowner.h"   // Bluetooth for the phone or the OBD adapter, one at a time

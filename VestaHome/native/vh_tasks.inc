@@ -1269,18 +1269,20 @@ static bool ShellStart()
 }
 
 // ---- the car's sensors (2026-10-22): what VestaHome knows of the car and the unit, for the car widget's lines and
-// the "Car" screen. The CAN module gives only the speed and the steering angle (its firmware, PROJECT.md), the
-// MCU the unit's temperatures (System status 0x7905), the OBD adapter the engine once it connects.
+// the "Car" screen. The CAN module's state (VestaCore vcan3shm: VestaHome's own COM3 reader or VestaTrip's) the
+// revs, the coolant, the speed, outside, the tank, the range (carcan.h); the OBD adapter the engine's others and those
+// the module has not (the user 2026-12-08); the @ lines the speed and the steering angle; the MCU the unit's
+// temperatures (System status 0x7905).
 enum { kCarSensors = 27 };
 static const wchar_t* const kCarSensor[kCarSensors][2] = {
     { L"Скорость (CAN)", L"км/ч" }, { L"Угол руля", L"°" }, { L"Пробег поездки", L"км" },
     { L"В движении", L"ч:мин" }, { L"Средняя скорость", L"км/ч" }, { L"Макс. скорость", L"км/ч" },
-    { L"Обороты (OBD)", L"об/мин" }, { L"Охл. жидкость (OBD)", L"°C" }, { L"Напряжение (OBD)", L"В" },
-    { L"Скорость (OBD)", L"км/ч" }, { L"Плата ГУ", L"°C" }, { L"Усилитель", L"°C" }, { L"Экран", L"°C" },
+    { L"Обороты", L"об/мин" }, { L"Охл. жидкость", L"°C" }, { L"Напряжение (OBD)", L"В" },
+    { L"Скорость", L"км/ч" }, { L"Плата ГУ", L"°C" }, { L"Усилитель", L"°C" }, { L"Экран", L"°C" },
     { L"Поле тюнера", L"дБ" }, { L"CAN-модуль", L"" }, { L"Спутники GPS", L"" }, { L"Высота GPS", L"м" },
-    { L"Нагрузка (OBD)", L"%" }, { L"Дроссель (OBD)", L"%" }, { L"Впуск (OBD)", L"°C" }, { L"За бортом (OBD)", L"°C" },
-    { L"Топливо (OBD)", L"%" }, { L"Расход (OBD)", L"л/100 км" }, { L"Расход стоя (OBD)", L"л/ч" },
-    { L"Ошибки (OBD)", L"" }, { L"Расход поездки (OBD)", L"л/100 км" }, { L"Запас хода (OBD)", L"км" } };
+    { L"Нагрузка (OBD)", L"%" }, { L"Дроссель (OBD)", L"%" }, { L"Впуск (OBD)", L"°C" }, { L"За бортом", L"°C" },
+    { L"Топливо", L"%" }, { L"Расход (OBD)", L"л/100 км" }, { L"Расход стоя (OBD)", L"л/ч" },
+    { L"Ошибки (OBD)", L"" }, { L"Расход поездки (OBD)", L"л/100 км" }, { L"Запас хода", L"км" } };
 
 static const wchar_t* CarSensorName(int id)
 {
@@ -1295,6 +1297,10 @@ static bool CarSensorShown(int id)   // the OBD adapter's (6-9, 17 on) - only wi
 static bool CarSensor(int id, wchar_t* v, int n)   // its value with the unit; false = no data
 {
     v[0] = 0;
+    VCan3 can;   // the CAN module's first, OBD's what it has not (carcan.h; the user 2026-12-08)
+    DWORD age;
+    if (VCan3ShmGet(&can, &age) && age < kVCan3FreshMs && CarCanText(id, &can, v, n))
+        return true;
     Gps g;
     GpsGet(&g);
     DWORD now = GetTickCount();

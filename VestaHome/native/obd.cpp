@@ -10,6 +10,7 @@
 #include "obd.h"
 #include "btrf.h"
 #include "obdtcp.h"
+#include "obdtake.h"
 #include "obdmon.h"
 #include "vobdgw.h"
 
@@ -213,29 +214,6 @@ static bool Elm(HANDLE h, const char* cmd, int waitMs, char* out, int cap, bool 
 }
 
 // "41 0C 0B B8" -> the data bytes after "410C" (spaces ignored); the count found
-static int PidBytes(const char* r, const char* want, int* v, int maxN)
-{
-    char s[128];
-    int n = 0;
-    for (int i = 0; r[i] && n < 127; i++)
-        if (r[i] != ' ')
-            s[n++] = r[i];
-    s[n] = 0;
-    const char* p = strstr(s, want);
-    if (!p)
-        return 0;
-    p += strlen(want);
-    int k = 0;
-    while (k < maxN && p[0] && p[1]) {
-        int x = 0;
-        if (sscanf(p, "%2x", &x) != 1)
-            break;
-        v[k++] = x;
-        p += 2;
-    }
-    return k;
-}
-
 // Each command's answer into the log only when it is new
 static void Answer(const char* cmd, const char* r, char* last, int cap)
 {
@@ -473,6 +451,25 @@ static bool GwAsk(HANDLE h, LONG n, const unsigned char* q, int ans, int* setFor
     if (!Elm(h, hex, 3000, r, sizeof(r), true))
         return false;
     VObdGwPut(n, f, VObdGwAnswer(r, f, kVObdGwFrames));
+    EnterCriticalSection(&s_cs);   // (one of the poll's questions: its value VestaHome's too - the car widget fresh)
+    bool took = ObdTake(&s_info, hex, r);
+    LeaveCriticalSection(&s_cs);
+    if (took)
+        Changed();
+    return true;
+}
+
+enum { kGwVoltMs = 5000 };   // the adapter's voltage asked that often while the add-on holds it
+
+static bool GwVolt(HANDLE h)   // ATRV between the add-on's questions; false: the link lost
+{
+    char r[32];
+    if (!Elm(h, "ATRV", 3000, r, sizeof(r)))
+        return false;
+    EnterCriticalSection(&s_cs);
+    ObdTake(&s_info, "ATRV", r);
+    LeaveCriticalSection(&s_cs);
+    Changed();
     return true;
 }
 
@@ -484,6 +481,7 @@ static bool GwServe(HANDLE h)
     Say(L"адаптер отдан дополнению (вопросы через VestaHome)");
     bool ok = ElmSteps(h, on, 1);
     int setFor = -1;
+    DWORD voltAt = GetTickCount();
     while (ok && !s_stop && s_monWant < 0 && VObdGwWanted()) {
         VObdGwBeat();
         unsigned char q[16];
@@ -493,6 +491,10 @@ static bool GwServe(HANDLE h)
             ok = GwAsk(h, n, q, ans, &setFor);
         else
             Sleep(10);
+        if (ok && GetTickCount() - voltAt >= kGwVoltMs) {   // (the add-on asks no voltage: VestaHome's own)
+            voltAt = GetTickCount();
+            ok = GwVolt(h);
+        }
     }
     ok = ok && ElmSteps(h, off, 4);
     Say(L"адаптер снова у VestaHome");
@@ -684,11 +686,7 @@ static void ObdSession(HANDLE h)
             Elm(h, "ATZ", 4000, r, sizeof(r));   // the first command may only wake it
     }
     SetState(OBD_ON);
-    // the engine (2026-10-22: the car widget's lines): the PIDs most cars answer; one a car does not - "NO DATA", -1
-    enum { kPolls = 11 };
-    static const char* kPoll[kPolls] = { "010C", "010D", "0105", "ATRV", "0104", "0111", "010F", "0146", "012F",
-                                         "0110", "0101" };
-    char last[kPolls][64];
+    char last[kObdPolls][64];   // (the poll's questions: obdtake.h)
     memset(last, 0, sizeof(last));
     bool alive = true;
     while (!s_stop && alive) {
@@ -706,43 +704,16 @@ static void ObdSession(HANDLE h)
             DtcDo(h);
             Changed();
         }
-        for (int i = 0; i < kPolls && !s_stop && !VObdGwWanted(); i++) {
+        for (int i = 0; i < kObdPolls && !s_stop && !VObdGwWanted(); i++) {
             VObdGwBeat();
-            if (!Elm(h, kPoll[i], 3000, r, sizeof(r))) {
+            if (!Elm(h, kObdPoll[i], 3000, r, sizeof(r))) {
                 Say(L"связь потеряна (%lu)", GetLastError());
                 alive = false;
                 break;
             }
-            Answer(kPoll[i], r, last[i], 64);
-            int v[2] = { 0, 0 };
+            Answer(kObdPoll[i], r, last[i], 64);
             EnterCriticalSection(&s_cs);
-            if (i == 0)
-                s_info.rpm = PidBytes(r, "410C", v, 2) == 2 ? (v[0] * 256 + v[1]) / 4 : -1;
-            else if (i == 1)
-                s_info.speed = PidBytes(r, "410D", v, 1) == 1 ? v[0] : -1;
-            else if (i == 2)
-                s_info.coolant = PidBytes(r, "4105", v, 1) == 1 ? v[0] - 40 : -1;
-            else if (i == 3)
-                _snwprintf(s_info.volt, 12, L"%.10S", r[0] && r[0] != '?' ? r : "");
-            else if (i == 4)
-                s_info.load = PidBytes(r, "4104", v, 1) == 1 ? v[0] * 100 / 255 : -1;
-            else if (i == 5)
-                s_info.throttle = PidBytes(r, "4111", v, 1) == 1 ? v[0] * 100 / 255 : -1;
-            else if (i == 6)
-                s_info.intake = PidBytes(r, "410F", v, 1) == 1 ? v[0] - 40 : -1000;
-            else if (i == 7)
-                s_info.ambient = PidBytes(r, "4146", v, 1) == 1 ? v[0] - 40 : -1000;
-            else if (i == 8)
-                s_info.fuel = PidBytes(r, "412F", v, 1) == 1 ? v[0] * 100 / 255 : -1;
-            else if (i == 9)
-                s_info.maf100 = PidBytes(r, "4110", v, 2) == 2 ? v[0] * 256 + v[1] : -1;
-            else if (PidBytes(r, "4101", v, 1) == 1) {   // A: bit 7 the lamp, 0..6 the codes stored
-                s_info.mil = v[0] >> 7;
-                s_info.dtcs = v[0] & 0x7F;
-            } else {
-                s_info.mil = s_info.dtcs = -1;
-            }
-            s_info.volt[11] = 0;
+            ObdTake(&s_info, kObdPoll[i], r);
             LeaveCriticalSection(&s_cs);
         }
         Changed();
