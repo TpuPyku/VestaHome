@@ -259,9 +259,9 @@ static void UpdGo()
         return;
     }
     DeleteFile(kUpdRes);
-    VLog(L"обновление: задание до %S%s%S (%s), просьба выключить и включить ГУ", s_upd.ver,
+    VLog(L"обновление: задание до %S%s%S (%s), просьба перезагрузить ГУ", s_upd.ver,
          go == UPDGO_SET ? L", только программы набора " : L"", go == UPDGO_SET ? s_upd.set : "", s_upd.exe);
-    _snwprintf(s_status, 96, go == UPDGO_SET ? L"%s - установятся программы набора, VestaHome прежний" :
+    _snwprintf(s_status, 96, go == UPDGO_SET ? L"%s - поставятся программы набора" :
                arm == UPDARM_SILENT ? L"%s - обновление пройдёт при загрузке"
                                     : L"%s - обновится VestaHome, загрузчик прежний", kOffOn);
     s_status[95] = 0;
@@ -369,8 +369,8 @@ static void ScrUpdate(HDC dc)
     bool ready = UpdReady() && !s_updArmed;
     if (ready || s_updArmed)   // (the user 2026-12-06: red, the card out before the end - the factory updater's screen)
         T(dc, 40, 288, L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 17, kStop, 700);
-    TWrap(dc, 40, 318, s_updArmed ? L"Выключите и включите ГУ кнопкой громкости: установка пройдёт при загрузке."
-                                  : L"После «Обновить» выключите и включите ГУ кнопкой громкости: установка пройдёт до запуска VestaHome.",
+    TWrap(dc, 40, 318, s_updArmed ? L"Перезагрузите ГУ (зажмите крутилку громкости на 10 с): установка пройдёт при загрузке."
+                                  : L"После «Обновить» перезагрузите ГУ (крутилка громкости 10 с): установка до запуска VestaHome.",
           13, kDim, 400, 720, 2, 18);
     Button(dc, 40, 338, 260, 56, L"Проверить снова", s_upd.state == 1 || s_updArmed ? B_DIS : B_N, IC_REFRESH, 15, 26,
            A_UPDCHECK);

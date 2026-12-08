@@ -1142,7 +1142,7 @@ static void StockBack()
         return;
     }
     DeleteFile(kStockFlag);
-    VLog(L"штатная оболочка: флаг снят, возврат к VestaHome - просьба выключить и включить ГУ");
+    VLog(L"штатная оболочка: флаг снят, возврат к VestaHome - просьба перезагрузить ГУ");
     wchar_t m[96];
     _snwprintf(m, 96, L"%s - загрузится VestaHome.", kOffOn);
     m[95] = 0;
@@ -1240,7 +1240,7 @@ static bool ShellStart()
         HANDLE f = CreateFile(kStockFlag, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
         if (f != INVALID_HANDLE_VALUE)
             CloseHandle(f);
-        VLog(L"штатная оболочка: флаг %s %s, просьба выключить и включить ГУ", kStockFlag,
+        VLog(L"штатная оболочка: флаг %s %s, просьба перезагрузить ГУ", kStockFlag,
              f != INVALID_HANDLE_VALUE ? L"есть" : L"НЕ ЗАПИСАН");
         s_shellGoing = true;   // (the exit window says what goes on, each step - ScrExit)
         s_status[0] = 0;

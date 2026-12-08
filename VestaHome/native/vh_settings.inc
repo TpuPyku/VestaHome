@@ -274,7 +274,7 @@ static void ThemeRow(HDC dc)
     Button(dc, 440, 68, 264, 40, ThemeTitle(s_cfg.theme), B_N, IC_NONE, 15, 0, A_SKIN, 1);
     Button(dc, 712, 68, 56, 40, NULL, B_N, IC_NEXT, 15, 24, A_SKIN, 1);
     if (_wcsicmp(s_cfg.theme, s_themeLoaded))
-        T(dc, 376, 128, L"Новая тема — после перезапуска: выключите и включите ГУ", 13, kMuted, 400, AL_START, 392);
+        T(dc, 376, 128, L"Новая тема — после перезапуска: перезагрузите ГУ", 13, kMuted, 400, AL_START, 392);
 }
 
 static void ThemeStepTo(int dir)   // A_SKIN: the next theme (1) or the one before (-1)

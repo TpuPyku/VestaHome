@@ -399,7 +399,7 @@ static bool s_shellGoing;   // "Штатная" pressed: the services going off 
 
 // No restart of ours (the user 2026-11-28, vhcan9: after a warm one - the MCU's reset or the HAL's - the next boot hung
 // on the logo again and again, the volume button's off / on brought it up; sheets 33-35 the same): the user is asked
-static const wchar_t kOffOn[] = L"Выключите и включите ГУ кнопкой громкости";
+static const wchar_t kOffOn[] = L"Перезагрузите ГУ: зажмите крутилку громкости на 10 с";
 
 static void ScrExit(HDC dc)
 {

@@ -157,7 +157,7 @@ static const wchar_t* kBootSub   = L"SPIPower_boot";   // on the SD: proxy + job
 // Shown once a boot job is armed (the tester 2026-11-23: updated, took the card out before the reboot, changed its
 // files - every boot then went to the factory "Update Navi ... No Memory Device Detected!").
 static const wchar_t* kBootWarn  =
-    L"Выключите и включите ГУ кнопкой громкости СЕЙЧАС.\n\n"
+    L"Перезагрузите ГУ СЕЙЧАС: зажмите крутилку громкости на 10 секунд.\n\n"
     L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ (до запуска VestaHome); файлы SwDnl.exe и папку SPIPower_boot на ней "
     L"не трогать.\n\n"
     L"Если всё же появился экран «Update Navi … No Memory Device Detected!»: положите этот установщик "
@@ -3025,7 +3025,7 @@ static int DoBootArm(const char* verb, int force)
         _snwprintf(g_status, 4096,
             L"Заряжено на следующую загрузку: %s.\nSD: %s (наш SwDnl.exe), %s\\ (задание%s%s)\n"
             L"флаг: \\ResidentFlash\\SwUpdate.flag = 0x02\n\n"
-            L"Выключите и включите ГУ кнопкой громкости, НЕ вынимая SD. Вместо оболочки запустится наш SwDnl.exe: "
+            L"Перезагрузите ГУ (зажмите крутилку громкости на 10 секунд), НЕ вынимая SD. Вместо оболочки запустится наш SwDnl.exe: "
             L"снимет флаг, %s, затем поднимет оболочку.\n"
             L"После загрузки — кнопка СТАТУС; журнал: VestaHomeInstall_*.log (VestaLogs на SD-карте) и %s\\%s.\n"
             L"Передумали до перезагрузки — кнопка ОТМЕНИТЬ ЗАДАНИЕ.",
@@ -3102,7 +3102,7 @@ static void SilentLoaderArm()
     LogMsg(g_status);
     if (!armed)
         return;
-    ProgShow(L"VestaHome обновлён. Выключите и включите ГУ кнопкой громкости ещё раз: ставится загрузчик");
+    ProgShow(L"VestaHome обновлён. Перезагрузите ГУ ещё раз (зажмите крутилку громкости на 10 секунд): ставится загрузчик");
     Sleep(170000);
 }
 
@@ -3118,7 +3118,7 @@ static void UpdaterRun()
         MessageBox(NULL, q, L"VestaHome Install", MB_OK | MB_ICONWARNING);
         return;
     }
-    _snwprintf(q, 1600, L"Установить VestaHome и набор программ с карты (%S)?\n\nПосле «Да» выключите и включите ГУ: "
+    _snwprintf(q, 1600, L"Установить VestaHome и набор программ с карты (%S)?\n\nПосле «Да» перезагрузите ГУ (зажмите крутилку громкости на 10 секунд): "
                L"установка пройдёт при загрузке, затем откроется VestaHome. Карты областей остаются на карте.", b.version);
     q[1599] = 0;
     BundleFree(&b);
@@ -3555,7 +3555,7 @@ static void RunAction(int id)
                                                            L"она не выключена в VestaHome.\n" : L"",
                        proxyJob ? L"• Прежние proxy MCU и Bluetooth убираются, заводские DLL возвращаются — при "
                                   L"следующей загрузке (их работу теперь делает загрузчик).\n" : L"",
-                       stubJob || proxyJob ? L"Потом выключите и включите ГУ кнопкой громкости, НЕ вынимая SD-карту." : L"");
+                       stubJob || proxyJob ? L"Потом перезагрузите ГУ (зажмите крутилку громкости на 10 секунд), НЕ вынимая SD-карту." : L"");
         else
             _snwprintf(msg, 1024, L"Удалить VestaHome?\n%s%s%s%s",
                        L"• VestaHome полностью (\\ResidentFlash\\VestaHome: и настройки, пароли Wi-Fi, ярлыки, "
@@ -3563,7 +3563,7 @@ static void RunAction(int id)
                        stubJob ? L"• Загрузчик VestaHome: штатная оболочка вернётся на место при следующей загрузке.\n" : L"",
                        proxyJob ? L"• Proxy MCU и Bluetooth: заводские DLL вернутся при следующей загрузке "
                                   L"(после неё нажмите «Удалить» ещё раз — уберёт SwDnl.exe с SD-карты).\n" : L"",
-                       stubJob || proxyJob ? L"Потом выключите и включите ГУ кнопкой громкости, НЕ вынимая SD-карту." : L"");
+                       stubJob || proxyJob ? L"Потом перезагрузите ГУ (зажмите крутилку громкости на 10 секунд), НЕ вынимая SD-карту." : L"");
         msg[1023] = 0;
         if ((id == B_REMOVE || problems) && !Confirm(msg))   // (setup at once - the user 2026-11-23; the result and
             return;                                           // "reboot the unit" come in the window)

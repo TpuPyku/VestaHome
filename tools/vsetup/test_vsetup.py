@@ -211,7 +211,7 @@ class End(unittest.TestCase):
     def test_the_stock_shells_way(self):
         steps = vsetup.hu_steps('ok', False)
         self.assertIn('«Навигация»', steps[1])
-        self.assertIn('Выключите', steps[2])
+        self.assertIn('крутилку громкости на 10 секунд', steps[2])
         self.assertIn('Набор программ', steps[4])
         self.assertIn('VestaHome останется прежним', steps[4])   # (the navigator added later, 2026-12-08)
         self.assertFalse(any('OSMapsData' in s for s in steps))
