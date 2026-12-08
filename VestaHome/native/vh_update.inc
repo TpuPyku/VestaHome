@@ -16,6 +16,7 @@ static const wchar_t* const kUpdDirs[kUpdDirN] = { L"\\SDMemory\\VestaBundle\\",
 static const wchar_t kUpdJob[] = L"\\SDMMC\\VestaUpdate.job";
 static const wchar_t kUpdRes[] = L"\\SDMMC\\VestaUpdate.res";
 static const wchar_t kSetRes[] = L"\\SDMMC\\VestaBundle.res";
+static const wchar_t kSetOnly[] = L"\\SDMMC\\VestaBundle.only";   // the set's version: its programs alone (UPDGO_SET)
 
 struct UpdState {
     int           state;    // 0 not looked, 1 looking, 2 looked
@@ -105,12 +106,16 @@ static int UpdVsMine()   // the card's version against ours (>0 newer)
     return UpdateVersionCmp(s_upd.ver, mine);
 }
 
-static bool UpdReady()   // a signed installer of a newer VestaHome, or of a set still to install (its VestaHome not older)
+static int UpdWhat()   // a signed installer of a newer VestaHome, or of a set still to install: what it puts (UPDGO_*)
 {
     if (s_upd.state != 2 || s_upd.result != UPDATE_OK)
-        return false;
-    int cmp = UpdVsMine();
-    return cmp > 0 || (s_upd.set[0] && cmp == 0);
+        return UPDGO_NONE;
+    return UpdGoWhat(UpdVsMine(), s_upd.set[0] != 0, UpdateVersionCmp(s_upd.ver, UPD_SET_ONLY_FROM) >= 0);
+}
+
+static bool UpdReady()
+{
+    return UpdWhat() != UPDGO_NONE;
 }
 
 // A card put in (the timer's media check; the user 2026-12-06: "обновление предлагается если флешку вставить?"): the
@@ -208,18 +213,32 @@ static int UpdArmAsk()
     return what;
 }
 
+// A small file written through to the disk (the MCU's reset is a power cut: the cache would never reach \SDMMC)
+static bool UpdFileWrite(const wchar_t* path, const char* t, int n)
+{
+    HANDLE f = n > 0 ? CreateFile(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_WRITE_THROUGH, NULL)
+                     : INVALID_HANDLE_VALUE;
+    DWORD w = 0;
+    bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, t, n, &w, NULL) && (int)w == n && FlushFileBuffers(f);
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    return ok;
+}
+
 // "Обновить": the installer asked (UpdArmAsk) - the boot install armed (the loaders change), or the loader's boot job
-// (VestaHome alone); the user turns the unit off and on (kOffOn: no restart of ours), it installs before VestaHome
-// starts.
+// (VestaHome alone, or the set's programs alone: kSetOnly, the set's version in it - the installer's vh-silent leaves
+// VestaHome and the loaders as they are); the user turns the unit off and on (kOffOn: no restart of ours), it installs
+// before VestaHome starts.
 static void UpdGo()
 {
-    if (!UpdReady() || s_updArmed)
+    int go = UpdWhat();
+    if (go == UPDGO_NONE || s_updArmed)
         return;
     if (!StubCanUpdate()) {
         UpdByHand();
         return;
     }
-    int arm = UpdArmAsk();
+    int arm = go == UPDGO_SET ? UPDARM_SILENT_ONLY : UpdArmAsk();
     if (arm == UPDARM_ARMED || arm == UPDARM_UNKNOWN) {   // (unknown: it may arm yet - the card stays in all the same)
         s_updArmed = true;
         VLog(L"обновление: до %S с загрузчиком - установка при загрузке, как первая", s_upd.ver);
@@ -230,21 +249,21 @@ static void UpdGo()
     char t[700];
     int n = UpdateJobText(s_upd.exe, s_upd.ver, s_upd.sha, t, sizeof(t));
     // On the disk at once (the testers 2026-11-28: "Обновить" restarted, nothing installed - the MCU's reset is a power
-    // cut: the job left in the file system's cache never reached \SDMMC; the power button's off is one too)
-    HANDLE f = n > 0 ? CreateFile(kUpdJob, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_WRITE_THROUGH, NULL)
-                     : INVALID_HANDLE_VALUE;
-    DWORD w = 0;
-    bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, t, n, &w, NULL) && (int)w == n && FlushFileBuffers(f);
-    if (f != INVALID_HANDLE_VALUE)
-        CloseHandle(f);
+    // cut: the job left in the file system's cache never reached \SDMMC; the power button's off is one too). The set
+    // alone marked first: the job never runs without its mark.
+    bool ok = go == UPDGO_SET ? UpdFileWrite(kSetOnly, s_upd.set, (int)strlen(s_upd.set)) : (DeleteFile(kSetOnly), true);
+    ok = ok && UpdFileWrite(kUpdJob, t, n);
     if (!ok) {
+        DeleteFile(kSetOnly);
         wcscpy(s_status, L"не удалось записать задание обновления");
         return;
     }
     DeleteFile(kUpdRes);
-    VLog(L"обновление: задание до %S (%s), просьба выключить и включить ГУ", s_upd.ver, s_upd.exe);
-    _snwprintf(s_status, 96, arm == UPDARM_SILENT ? L"%s - обновление пройдёт при загрузке"
-                                                   : L"%s - обновится VestaHome, загрузчик прежний", kOffOn);
+    VLog(L"обновление: задание до %S%s%S (%s), просьба выключить и включить ГУ", s_upd.ver,
+         go == UPDGO_SET ? L", только программы набора " : L"", go == UPDGO_SET ? s_upd.set : "", s_upd.exe);
+    _snwprintf(s_status, 96, go == UPDGO_SET ? L"%s - установятся программы набора, VestaHome прежний" :
+               arm == UPDARM_SILENT ? L"%s - обновление пройдёт при загрузке"
+                                    : L"%s - обновится VestaHome, загрузчик прежний", kOffOn);
     s_status[95] = 0;
 }
 
@@ -328,11 +347,12 @@ static void ScrUpdate(HDC dc)
     } else if (s_upd.set[0]) {   // the set from the card
         wchar_t sv[32];
         MultiByteToWideChar(CP_ACP, 0, s_upd.set, -1, sv, 32);
-        int cmp = UpdVsMine();
-        _snwprintf(s, 200, L"Набор программ %s (VestaHome %s) — %s", sv, v, cmp >= 0 ? L"можно установить" :
+        int go = UpdWhat();
+        _snwprintf(s, 200, L"Набор программ %s (VestaHome %s) — %s", sv, v, go == UPDGO_ALL ? L"можно установить" :
+                   go == UPDGO_SET ? L"можно установить его программы, VestaHome останется прежним" :
                    L"VestaHome в нём старее установленного: запишите набор заново программой на ПК");
         line = s;
-        c = cmp >= 0 ? kOrange : kStop;
+        c = go != UPDGO_NONE ? kOrange : kStop;
     } else {
         int cmp = UpdVsMine();
         _snwprintf(s, 200, L"На карте %s — %s", v, cmp > 0 ? L"новее, можно обновить" :

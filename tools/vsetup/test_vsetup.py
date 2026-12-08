@@ -213,6 +213,7 @@ class End(unittest.TestCase):
         self.assertIn('«Навигация»', steps[1])
         self.assertIn('Выключите', steps[2])
         self.assertIn('Набор программ', steps[4])
+        self.assertIn('VestaHome останется прежним', steps[4])   # (the navigator added later, 2026-12-08)
         self.assertFalse(any('OSMapsData' in s for s in steps))
 
     def test_a_foreign_starter(self):

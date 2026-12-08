@@ -20,4 +20,21 @@ static int UpdArmWhat(bool started, bool finished, unsigned long code)
     return code == 0 ? UPDARM_ARMED : UPDARM_SILENT;
 }
 
+// What "Обновить" puts (the user 2026-12-08: the navigator added later - the PC program's set written again, its
+// VestaHome may be older than the one installed): all (VestaHome, its loaders, the set), only the set's programs
+// (VestaHome and the loaders as they are: \SDMMC\VestaBundle.only for the installer), or nothing.
+enum { UPDGO_NONE, UPDGO_ALL, UPDGO_SET };
+#define UPD_SET_ONLY_FROM "1.3.261208"   // the first installer that takes the set alone (older ones: VestaHome too)
+
+// cmp: the card's VestaHome against the installed (>0 newer); set: a set there still to install; setOnly: its
+// installer knows the set alone (UPD_SET_ONLY_FROM)
+static int UpdGoWhat(int cmp, bool set, bool setOnly)
+{
+    if (cmp > 0)
+        return UPDGO_ALL;
+    if (set && setOnly)
+        return UPDGO_SET;
+    return set && cmp == 0 ? UPDGO_ALL : UPDGO_NONE;
+}
+
 #endif

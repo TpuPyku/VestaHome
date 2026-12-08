@@ -2619,6 +2619,29 @@ static bool BundleHere(wchar_t* sd)
     return true;
 }
 
+// VestaHome's "Обновить" asked for the set's programs alone (\SDMMC\VestaBundle.only with this set's version,
+// SetOnlyMatch; the mark removed either way - one run): sd = the card's root then.
+static bool SetOnlyAsked(wchar_t* sd)
+{
+    static const wchar_t kMark[] = L"\\SDMMC\\VestaBundle.only";
+    static Bundle b;
+    char t[64];
+    int n = -1;
+    HANDLE f = CreateFile(kMark, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD got = 0;
+        n = ReadFile(f, t, sizeof(t), &got, NULL) ? (int)got : -1;
+        CloseHandle(f);
+        DeleteFile(kMark);
+    }
+    wchar_t why[kBundleWhy];
+    bool only = n >= 0 && BundleHere(sd) && BundleLoad(&b, sd, why, kBundleWhy) && SetOnlyMatch(t, n, b.version);
+    BundleFree(&b);
+    LogMsg(only ? L"vh-silent: the set's programs alone (VestaBundle.only), VestaHome as it is"
+                : n >= 0 ? L"vh-silent: VestaBundle.only not this set's - ignored" : L"vh-silent: VestaHome and the set");
+    return only;
+}
+
 // The set on the card checked before the job is armed (the user sees a bad card now, not after the reboot): every
 // file there with its size and CRC.
 static int BundleVerify(wchar_t* ver, int cap)
@@ -3773,6 +3796,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmd, int nShow)
     } else if (wcsstr(a, L"vh-arm")) {   // (VestaHome's "Обновить": the loaders changed - the boot install)
         return VhArm();
     } else if (wcsstr(a, L"vh-silent")) {   // (VestaStub at boot, the update asked from VestaHome: no window)
+        wchar_t sd0[MAX_PATH];
+        if (SetOnlyAsked(sd0)) {   // the set's programs alone: VestaHome and the loaders as they are
+            DoBundle(sd0, true);
+            ProgDone();
+            return 0;
+        }
         ProgShow(L"Установка VestaHome…");
         int ok = DoVhInstall();
         LogMsg(g_status);

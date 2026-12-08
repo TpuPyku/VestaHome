@@ -135,6 +135,18 @@ static void CleanChecks()
     Check(BootCleanOurs(CLEAN_PENDING, true) == CLEAN_PENDING, "the mark never turns a keep into a remove");
 }
 
+static void SetOnlyChecks()   // VestaHome's "Обновить" for the set's programs alone (\SDMMC\VestaBundle.only)
+{
+    Check(SetOnlyMatch("261208-1a2b", 11, "261208-1a2b"), "the mark of this set: its programs alone");
+    Check(!SetOnlyMatch("261208-1a2b\r\n", 13, "261208-1a2b"), "a line end after it: not this (VestaHome writes the version alone)");
+    Check(SetOnlyMatch("x", 1, "x"), "a one-sign version: matched");
+    Check(!SetOnlyMatch("261207-ffff", 11, "261208-1a2b"), "another set's mark (left over): VestaHome too");
+    Check(!SetOnlyMatch("261208-1a2", 10, "261208-1a2b"), "a part of the version: no");
+    Check(!SetOnlyMatch("261208-1a2bc", 12, "261208-1a2b"), "longer: no");
+    Check(!SetOnlyMatch("", 0, ""), "empty mark, no version: no");
+    Check(!SetOnlyMatch("x", -1, "x"), "no file: no");
+}
+
 int main()
 {
     ResultChecks();
@@ -144,6 +156,7 @@ int main()
     NoJobChecks();
     StubOnChecks();
     MarkChecks();
+    SetOnlyChecks();
     printf("bootarm: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

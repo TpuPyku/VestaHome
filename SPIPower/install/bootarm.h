@@ -155,3 +155,12 @@ inline int BootCleanOurs(int verdict, bool marked)
 {
     return verdict == CLEAN_REMOVE && !marked ? CLEAN_FOREIGN : verdict;
 }
+
+// VestaHome's "Обновить" for the set's programs alone (the user 2026-12-08: the navigator added later; its set's
+// VestaHome not newer than the one installed): \SDMMC\VestaBundle.only holds the set's version. vh-silent then puts
+// only the set - VestaHome and the loaders as they are - when the mark is exactly this set's version (t, n: the file, n < 0 none).
+inline bool SetOnlyMatch(const char* t, int n, const char* setVer)
+{
+    int len = (int)strlen(setVer);
+    return len > 0 && n == len && !memcmp(t, setVer, len);
+}

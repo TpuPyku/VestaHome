@@ -21,6 +21,15 @@ int main()
     Check(UpdArmWhat(true, true, 259) == UPDARM_SILENT_ONLY, "another code (an older installer) - as not armed");
     Check(UpdArmWhat(false, false, 0) == UPDARM_SILENT_ONLY, "not started - as not armed");
     Check(UpdArmWhat(true, false, 0) == UPDARM_UNKNOWN, "still running - not known: nothing more");
+    // what "Обновить" puts (the user 2026-12-08: the navigator added later from the PC program's set)
+    Check(UpdGoWhat(1, false, false) == UPDGO_ALL, "a newer VestaHome alone: all");
+    Check(UpdGoWhat(1, true, true) == UPDGO_ALL, "a set with a newer VestaHome: all");
+    Check(UpdGoWhat(0, true, true) == UPDGO_SET, "a set, its VestaHome the same: only its programs");
+    Check(UpdGoWhat(-1, true, true) == UPDGO_SET, "a set, its VestaHome older: only its programs");
+    Check(UpdGoWhat(0, true, false) == UPDGO_ALL, "the same, an installer not knowing the set alone: all, as before");
+    Check(UpdGoWhat(-1, true, false) == UPDGO_NONE, "older, an installer not knowing the set alone: nothing (no downgrade)");
+    Check(UpdGoWhat(0, false, true) == UPDGO_NONE, "the same VestaHome, no set: nothing");
+    Check(UpdGoWhat(-1, false, true) == UPDGO_NONE, "an older VestaHome, no set: nothing");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }
