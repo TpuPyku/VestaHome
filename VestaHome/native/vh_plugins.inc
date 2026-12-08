@@ -318,8 +318,10 @@ static bool PlugWidgetTap(const UserWg& u)   // an add-on's widget tapped: its s
     for (int k = 0; k < p->nw; k++)
         if (!wcscmp(p->wg[k].id, dot + 1)) {
             int s;
-            if (p->wg[k].screen[0] && PlugScreenOf(*p, p->wg[k].screen, &s)) {
-                s_plugCur = (int)(p - s_plug);
+            if (p->wg[k].screen[0] && PlugScreenOf(*p, p->wg[k].screen, &s) && p->sc[s].own) {
+                PlugOpen(*p, s, true);   // its own window over VestaHome's screen as it is (the tester 2026-12-08: VestaTrip's
+            } else if (p->wg[k].screen[0] && PlugScreenOf(*p, p->wg[k].screen, &s)) {   // widget went through an
+                s_plugCur = (int)(p - s_plug);                                          // empty add-on screen: «назад» twice)
                 s_plugScr = s;
                 p->sc[s].page = 0;
                 Go(S_PLUGIN, true);
