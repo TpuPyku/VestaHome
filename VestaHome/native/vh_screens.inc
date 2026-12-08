@@ -1840,6 +1840,14 @@ static bool ObdScanEvents()
     return changed;
 }
 
+// «Найти» of the OBD and the new phone's screens: off without the proxy and while the adapter is being connected
+static void ObdSearchButton(HDC dc, bool proxy, bool searching, int obdState)
+{
+    bool off = !proxy || ObdSearchBlocked(obdState);
+    Button(dc, 656, 70, 112, 44, searching ? L"Поиск…" : L"Найти", off ? B_DIS : searching ? B_SEL : B_N, IC_NONE, 15, 0,
+           off ? A_NONE : A_OBDSCAN);
+}
+
 static void ScrSetObd(HDC dc)
 {
     Settings(dc, S_SET_OBD);
@@ -1861,13 +1869,14 @@ static void ScrSetObd(HDC dc)
             }
     }
     s[159] = 0;
+    if (ObdSearchBlocked(o.state))
+        wcscpy(s, L"идёт подключение к OBDII");
     SetRow(dc, 64, L"OBD-адаптер (ELM327)", s);
     T(dc, 264, 322, BtOwner() == BTO_OBD ? L"Bluetooth у адаптера: телефон отключён, «Отключить» вернёт его"
                                          : L"Bluetooth у телефона: «Подключить» отключит телефон", 13, kMuted, 400,
       AL_START, 504);
     bool searching = s_obdEvSeen >= 0 && GetTickCount() - s_obdSearchTick < 15000;
-    Button(dc, 656, 70, 112, 44, searching ? L"Поиск…" : L"Найти", !proxy ? B_DIS : searching ? B_SEL : B_N, IC_NONE,
-           15, 0, proxy ? A_OBDSCAN : A_NONE);
+    ObdSearchButton(dc, proxy, searching, o.state);
     if (o.state == OBD_ON && !searching) {   // connected: no pairing to do - listening to one ID instead (2026-11-29)
         SetRow(dc, 124, L"Слушать ID", o.monId >= 0 ? L"идёт запись кадров"
                                                     : L"кадры одного ID кузовной шины — на карту", true, A_SCREEN, S_OBD_MON);
@@ -2024,10 +2033,11 @@ static void ScrBtPairNew(HDC dc)
     BtState bt;
     bool proxy = BtGet(&bt, NULL);
     bool searching = s_obdEvSeen >= 0 && GetTickCount() - s_obdSearchTick < 15000;
+    ObdInfo o;
+    ObdGet(&o);
     SetRow(dc, 64, L"Новый телефон", searching ? L"ищу устройства (около 10 с)…"
-                   : L"на телефоне — Bluetooth и видимость");
-    Button(dc, 656, 70, 112, 44, searching ? L"Поиск…" : L"Найти", !proxy ? B_DIS : searching ? B_SEL : B_N, IC_NONE,
-           15, 0, proxy ? A_OBDSCAN : A_NONE);
+                   : ObdSearchBlocked(o.state) ? L"идёт подключение к OBDII" : L"на телефоне — Bluetooth и видимость");
+    ObdSearchButton(dc, proxy, searching, o.state);
     wchar_t nm[48];
     for (int i = 0; i < s_obdFoundN; i++) {
         if (s_obdFound[i].name[0])

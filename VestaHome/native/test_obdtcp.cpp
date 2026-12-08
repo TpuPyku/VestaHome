@@ -1,4 +1,4 @@
-// test_obdtcp.cpp - the Wi-Fi ELM327 adapter (obdtcp.h) on the PC: its address read, the step of VestaHome's window,
+﻿// test_obdtcp.cpp - the Wi-Fi ELM327 adapter (obdtcp.h) on the PC: its address read, the step of VestaHome's window,
 // the socket against a fake adapter listening on this PC's loopback, and obd.cpp's whole ELM327 dialogue over it
 // (ObdConnect with "127.0.0.1:<port>": the same polls as over Bluetooth, the values in ObdInfo) - test_obdtcp.bat.
 #include <winsock2.h>
@@ -247,8 +247,18 @@ static void TestDialogue(int port)   // obd.cpp over the socket: the same ELM327
     ObdStop();
 }
 
+// The device search not started while the adapter is being connected (the user 2026-12-08, VL9: «Найти» tapped a
+// second after the connect began - the radio's search broke the attempt)
+static void TestSearchBlocked()
+{
+    Check(ObdSearchBlocked(OBD_CONNECTING), "search: blocked while connecting");
+    Check(!ObdSearchBlocked(OBD_IDLE) && !ObdSearchBlocked(OBD_ON) && !ObdSearchBlocked(OBD_FAILED),
+          "search: allowed otherwise");
+}
+
 int main()
 {
+    TestSearchBlocked();
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
     TestAddr();

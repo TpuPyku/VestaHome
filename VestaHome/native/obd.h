@@ -1,4 +1,4 @@
-// OBD-II through a Bluetooth ELM327 adapter (a test, 2026-10-20), or a Wi-Fi one (2026-12-08: its socket, obdtcp.h;
+﻿// OBD-II through a Bluetooth ELM327 adapter (a test, 2026-10-20), or a Wi-Fi one (2026-12-08: its socket, obdtcp.h;
 // the same ELM327 dialogue). The unit's Bluetooth stack (iAnywhere, in the
 // firmware) has a serial port over SPP: BTCELegacy.dll as \Drivers\BT\XCBTSER2 (COM12), loaded by the shell's
 // Flc_Bluetooth_PowerOn. Asked to connect (its IOCTL 0x1B0324), the stack takes the device's address from
@@ -12,6 +12,10 @@ enum { OBD_IDLE, OBD_CONNECTING, OBD_ON, OBD_FAILED };
 enum { kObdLines = 5, kObdDtcMax = 16 };
 // the trouble codes (ObdReadDtc / ObdClearDtc): asked, being read, read (dtcN of them), being cleared, failed
 enum { OBD_DTC_NONE, OBD_DTC_READING, OBD_DTC_READ, OBD_DTC_CLEARING, OBD_DTC_FAILED };
+
+// The device search not started while the adapter is being connected (the user 2026-12-08, VL9: «Найти» a second
+// after the connect began - the radio's search broke the attempt): its button off, "идёт подключение к OBDII"
+inline bool ObdSearchBlocked(int state) { return state == OBD_CONNECTING; }
 
 struct ObdInfo {
     int     state;                    // OBD_*

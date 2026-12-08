@@ -977,6 +977,15 @@ static void DoActionOn(const Btn& b)
         break;
     case A_WIFISCAN: WifiScan(); break;
     case A_OBDSCAN:   // the stack's search; its devices are read from the proxy's events from now on
+        {
+            ObdInfo o;
+            ObdGet(&o);
+            if (ObdSearchBlocked(o.state)) {   // (a tap before the screen showed the button off)
+                VLog(L"bt: поиск не начат - идёт подключение к OBDII");
+                Redraw();
+                break;
+            }
+        }
         s_obdFoundN = 0;
         s_obdEvSeen = BtShmGet() ? BtShmGet()->evSeq : -1;
         s_obdSearchTick = GetTickCount();
