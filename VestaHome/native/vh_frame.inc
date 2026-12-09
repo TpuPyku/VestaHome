@@ -679,10 +679,20 @@ static void BuildButtons()
 
 // Opens screen s over the current one (push) or instead of it. A screen that is already under the current
 // one is returned to, so going around in circles doesn't pile up the history.
+static void HistPush(Screen s)   // (16 kept: the oldest goes)
+{
+    if (s_histLen == 16) {
+        memmove(s_hist, s_hist + 1, 15 * sizeof(Screen));
+        s_histLen--;
+    }
+    s_hist[s_histLen++] = s;
+}
+
 static void Go(Screen s, bool push)
 {
     s_status[0] = 0;
     s_plugStackN = 0;   // (the add-on screens' own stack: only while one opens over another)
+    s_padFromCall = false;
     if (s == S_TASKS)
         TasksOpen();
     for (int k = 0; k < s_histLen; k++)
@@ -691,13 +701,8 @@ static void Go(Screen s, bool push)
             s_screen = s;
             return;
         }
-    if (push) {
-        if (s_histLen == 16) {
-            memmove(s_hist, s_hist + 1, 15 * sizeof(Screen));
-            s_histLen--;
-        }
-        s_hist[s_histLen++] = s_screen;
-    }
+    if (push)
+        HistPush(s_screen);
     s_screen = s;
     s_screenTick = GetTickCount();
     if (Section(s) == 2)
@@ -710,9 +715,22 @@ static void Go(Screen s, bool push)
 
 static void Back()
 {
+    s_padFromCall = false;
     if (PlugBack())
         return;   // the add-on screen under this one
     s_screen = s_histLen ? s_hist[--s_histLen] : S_HOME;
+}
+
+// The call's "Клавиатура": the phone's screen over the call's window - pushed even when the phone's screen is in the
+// history already (Go would go back to it, the call's window out of the history: the call's end would not find it),
+// so "К звонку" (back) returns to the call and the call's end to the screen before it.
+static void CallPadOpen()
+{
+    s_status[0] = 0;
+    HistPush(s_screen);
+    s_screen = S_PHONE;
+    s_screenTick = GetTickCount();
+    s_padFromCall = true;
 }
 
 // A main screen from the bottom bar (or a widget): the history starts over.

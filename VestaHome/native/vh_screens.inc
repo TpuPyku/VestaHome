@@ -983,14 +983,116 @@ static int FavFind(const wchar_t* num);
 
 static bool PbRecent(HDC dc, int x, int y, int w, int rows);   // (below)
 
-// Phone -> "Набор" (design 0.6): the number over the round keys on the left, the green call button, the phone's
-// recent calls on the right (or what is missing: the proxy, the phone - with its buttons).
-static void ScrPhone(HDC dc)
+// keypad 3 x 4: the old one's big keys (the round 56 x 52 of the design were too small to hit - HU 2026-11-11, sheet
+// 29 p. 15) on the design's left, with air between them; field - K_DIAL (the number, "0" held: "+") or K_TONE (the
+// call's tones, "0" held: a pause ",")
+static void PhoneKeypad(HDC dc, int field)
 {
     static const wchar_t* keys = L"123456789*0#";
+    for (int i = 0; i < 12; i++) {
+        int x = 16 + (i % 3) * 104, y = 160 + (i / 3) * 60;
+        wchar_t k[2] = { keys[i], 0 };
+        bool d = Zone(x - 4, y - 2, 104, 60, A_KEY, field * 65536 + keys[i]);
+        R(dc, x, y, 96, 54, 16, d ? kOrange : kPanel2);
+        T(dc, x + 48, y + 38, k, 28, d ? kInk : kText, 700, AL_MID);
+        if (keys[i] == L'0')   // held: "+" / the pause
+            T(dc, x + 78, y + 22, field == K_TONE ? L"," : L"+", 14, d ? kInk : kMuted, 700, AL_MID);
+    }
+}
+
+// ---- the keypad in a call (the user 2026-12-09: "при звонке нужно видеть клавиатуру, для тонового набора"; as the
+// phone's screen, back where it was once the call is over): each key a tone to the phone (btshm.h BT_CMD_DTMF) through
+// the queue (tonequeue.h: one at a time, a gap between), the saved sequences beside it.
+enum { TIMER_TONE = 26, kToneTickMs = 50 };
+static ToneQueue s_tones;
+static wchar_t   s_toneLine[kToneCap + 1];   // the tones typed in this call (shown)
+static bool      s_padFromCall;              // the phone's screen opened by the call's "Клавиатура"
+
+static void ToneSend(const wchar_t* s)
+{
+    if (!ToneAdd(&s_tones, s, GetTickCount()))
+        VLog(L"тоны: очередь полна, лишние не посланы");
+    SetTimer(s_wnd, TIMER_TONE, kToneTickMs, NULL);
+}
+
+static void ToneTick()   // (TIMER_TONE) the next tone due - to the phone
+{
+    wchar_t t[2] = { ToneTake(&s_tones, GetTickCount()), 0 };
+    if (t[0])
+        BtCmdText(BT_CMD_DTMF, t);
+    if (!ToneLeft(&s_tones))
+        KillTimer(s_wnd, TIMER_TONE);
+}
+
+static void ToneType(wchar_t c)   // a key in a call: shown (the last kToneCap) and sent
+{
+    int n = (int)wcslen(s_toneLine);
+    if (n == kToneCap)
+        memmove(s_toneLine, s_toneLine + 1, n-- * sizeof(wchar_t));
+    s_toneLine[n] = c;
+    s_toneLine[n + 1] = 0;
+    wchar_t t[2] = { c, 0 };
+    ToneSend(t);
+}
+
+static void ToneReset()   // a call begins or ends: nothing typed, nothing on its way
+{
+    ToneClear(&s_tones);
+    s_toneLine[0] = 0;
+    KillTimer(s_wnd, TIMER_TONE);
+}
+
+static const wchar_t* ToneSlot(int i);   // (vh_settings.inc: a saved sequence, "" none)
+static const wchar_t* CallState(int c);
+static void CallWho(const BtState& bt, wchar_t* num, wchar_t* name);
+static void CallClock(wchar_t* s);
+
+static void ScrPhoneTones(HDC dc, const BtState& bt)
+{
+    wchar_t num[40], name[64], clock[16], title[160];
+    CallWho(bt, num, name);
+    CallClock(clock);
+    int c = CallLine(bt.call[0], bt.call[1]);
+    const wchar_t* who = name[0] ? name : num;
+    if (c == BT_CALL_ACTIVE)
+        _snwprintf(title, 160, L"%s %s · %s", CallState(c), clock, who);
+    else
+        _snwprintf(title, 160, L"%s · %s", CallState(c), who);
+    title[159] = 0;
+    Frame(dc, title);
+    T(dc, 24, 100, L"удерживайте 0 — пауза 2 с", 13, kDim, 400);
+    int n = (int)wcslen(s_toneLine);   // the tones typed: their end in sight
+    T(dc, 24, 146, s_toneLine[0] ? s_toneLine + (n > 14 ? n - 14 : 0) : L"Тоновый набор", s_toneLine[0] ? 30 : 22,
+      s_toneLine[0] ? kText : kDim, 700, AL_START, 290);
+    PhoneKeypad(dc, K_TONE);
+    bool d = Zone(330, 230, 84, 84, A_PHONEEND);   // (the green button's place: the red one)
+    Disc(dc, 372, 272, 38, d ? Mix(kStop, kInk, 160) : kStop);
+    Ico(dc, IC_HANGUP, 356, 256, 32, kInk);
+    Button(dc, 436, 116, 348, 52, L"К звонку", B_N, IC_CALL, 16, 0, A_BACK);
+    T(dc, 436, 210, L"Частые номера", 14, kMuted, 700);
+    for (int i = 0; i < kToneSlots; i++) {
+        int y = 224 + i * 58;
+        if (ToneSlot(i)[0]) {
+            Button(dc, 436, y, 296, 48, ToneSlot(i), B_N, IC_NONE, 18, 0, A_TONESEND, i);
+            IconBtn(dc, IC_CLOSE, 744, y + 10, 28, kMuted, A_TONEDEL, i);
+        } else {
+            Button(dc, 436, y, 348, 48, L"Запомнить набранное", s_toneLine[0] ? B_N : B_DIS, IC_ADD, 15, 0,
+                   s_toneLine[0] ? A_TONESAVE : A_NONE, i);
+        }
+    }
+}
+
+// Phone -> "Набор" (design 0.6): the number over the round keys on the left, the green call button, the phone's
+// recent calls on the right (or what is missing: the proxy, the phone - with its buttons). In a call: the tones.
+static void ScrPhone(HDC dc)
+{
     BtState bt;
     bool proxy = BtGet(&bt, NULL);
     bool on = proxy && bt.hf == 2;
+    if (on && CallLine(bt.call[0], bt.call[1]) != BT_CALL_NONE) {
+        ScrPhoneTones(dc, bt);
+        return;
+    }
     wchar_t title[160], name[BT_TEXT], s[120];
     if (on && bt.devName[0]) {
         BtText(bt.devName, name, BT_TEXT);
@@ -1004,17 +1106,7 @@ static void ScrPhone(HDC dc)
     R(dc, end + 4, 120, 3, 30, 0, kOrange);
     if (s_dial[0])
         IconBtn(dc, IC_BKSP, 280, 118, 32, kMuted, A_DEL, K_DIAL);
-    // keypad 3 x 4: the old one's big keys (the round 56 x 52 of the design were too small to hit - HU 2026-11-11,
-    // sheet 29 p. 15) on the design's left, with air between them
-    for (int i = 0; i < 12; i++) {
-        int x = 16 + (i % 3) * 104, y = 160 + (i / 3) * 60;
-        wchar_t k[2] = { keys[i], 0 };
-        bool d = Zone(x - 4, y - 2, 104, 60, A_KEY, K_DIAL * 65536 + keys[i]);
-        R(dc, x, y, 96, 54, 16, d ? kOrange : kPanel2);
-        T(dc, x + 48, y + 38, k, 28, d ? kInk : kText, 700, AL_MID);
-        if (keys[i] == L'0')   // held: "+"
-            T(dc, x + 78, y + 22, L"+", 14, d ? kInk : kMuted, 700, AL_MID);
-    }
+    PhoneKeypad(dc, K_DIAL);
     bool can = on && s_dial[0];   // the call: the one green button (design 0.6)
     bool d = Zone(330, 230, 84, 84, can ? A_PHONECALL : A_NONE);
     Disc(dc, 372, 272, 38, !can ? kPanel2 : d ? Mix(kOk, kInk, 160) : kOk);
@@ -1480,21 +1572,41 @@ static void CallerName(const BtState& bt, wchar_t* name, int n)
         BtText(s_book[i].name, name, n);
 }
 
-// A call: its number, its state as the stack reports it, the time talking; "end" - Hf_End.
-static void ScrCall(HDC dc)
+// The call's state as the stack reports it, its number (dialled here: ours - the stack does not tell it back) and the
+// caller's name ("" when not in the book).
+static const wchar_t* CallState(int c)
 {
-    BtState bt;
-    BtGet(&bt, NULL);
+    return c == BT_CALL_INCOMING ? L"Входящий вызов" : c == BT_CALL_DIALING ? L"Набор номера"
+         : c == BT_CALL_ALERTING ? L"Вызов" : c == BT_CALL_ACTIVE ? L"Разговор"
+         : c == BT_CALL_HELD ? L"На удержании" : c == BT_CALL_WAITING ? L"Ожидает" : L"Звонок";
+}
+
+static void CallWho(const BtState& bt, wchar_t* num, wchar_t* name)   // num 40, name 64
+{
     int c = bt.call[0];
-    const wchar_t* st = c == BT_CALL_INCOMING ? L"Входящий вызов" : c == BT_CALL_DIALING ? L"Набор номера"
-                      : c == BT_CALL_ALERTING ? L"Вызов" : c == BT_CALL_ACTIVE ? L"Разговор"
-                      : c == BT_CALL_HELD ? L"На удержании" : c == BT_CALL_WAITING ? L"Ожидает" : L"Звонок";
-    wchar_t num[40], name[64] = L"";
     if (bt.callNumber[0] && c != BT_CALL_DIALING && c != BT_CALL_ALERTING)
         BtText(bt.callNumber, num, 40);
     else
         wcscpy(num, s_callOut[0] ? s_callOut : L"—");
     CallerName(bt, name, 64);
+}
+
+static void CallClock(wchar_t* s)   // the time talking, "mm:ss" (16)
+{
+    DWORD sec = (GetTickCount() - s_callTick) / 1000;
+    _snwprintf(s, 16, L"%02u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
+}
+
+// A call: its number, its state as the stack reports it, the time talking; "end" - Hf_End. Beside it (the user
+// 2026-12-09) "Клавиатура" - the phone's keypad for the tones (ScrPhone in a call), and the sound to the phone or back.
+static void ScrCall(HDC dc)
+{
+    BtState bt;
+    BtGet(&bt, NULL);
+    int c = bt.call[0];
+    const wchar_t* st = CallState(c);
+    wchar_t num[40], name[64];
+    CallWho(bt, num, name);
     Frame(dc, L"Телефон");
     Disc(dc, 128, 168, 88, kPanel2);
     Ico(dc, IC_CALL, 96, 136, 64, c == BT_CALL_ACTIVE ? kOk : kMuted);
@@ -1503,14 +1615,19 @@ static void ScrCall(HDC dc)
     if (name[0])
         T(dc, 256, 206, num, 22, kMuted, 400, AL_START, 528);
     if (c == BT_CALL_ACTIVE) {
-        DWORD sec = (GetTickCount() - s_callTick) / 1000;
         wchar_t s[16];
-        _snwprintf(s, 16, L"%02u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
+        CallClock(s);
         T(dc, 256, name[0] ? 256 : 236, s, 34, kText, 700);   // (below the number when the name is shown)
     }
     bool d = Zone(216, 296, 368, 96, A_PHONEEND);
     R(dc, 216, 296, 368, 96, 12, d ? Mix(kStop, kInk, 160) : kStop);
     Ico(dc, IC_HANGUP, 376, 320, 48, kInk);
+    if (c != BT_CALL_INCOMING && c != BT_CALL_NONE) {   // (the incoming one: its own window answers)
+        Button(dc, 24, 296, 180, 96, L"Клавиатура", B_N, IC_KEYPAD, 15, 28, A_CALLPAD);
+        bool inCar = bt.hfAudio != 0;   // (-1 not told yet: as in the car)
+        Button(dc, 596, 296, 180, 96, inCar ? L"В телефон" : L"В машину", inCar ? B_N : B_SEL, IC_HANDOVER, 15, 28,
+               A_CALLAUDIO, inCar ? 0 : 1);
+    }
     Dock(dc);   // (the volume: the top bar's speaker only - the user 2026-11-14: not a second one in the bottom bar)
 }
 

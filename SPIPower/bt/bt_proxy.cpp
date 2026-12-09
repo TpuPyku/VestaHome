@@ -927,6 +927,13 @@ static DWORD WINAPI CmdThread(LPVOID)
             wchar_t b[64];
             wsprintfW(b, L"VOICEDIAL %d -> %d", s_shm->cmdText[0] == '1', r);
             LogLine(b);
+        } else if (cmd == BT_CMD_DTMF) {   // one tone of the call (btshm.h; the tone itself not logged)
+            r = ((int (*)(int, int))g_real[IDX_Flc_Bluetooth_Hf_Dtmf])((unsigned char)s_shm->cmdText[0], 0);
+        } else if (cmd == BT_CMD_AUDIO) {   // the call's sound: "1" the car, "0" the phone
+            r = ((int (*)(int, int))g_real[IDX_Flc_Bluetooth_Hf_CallTransfer])(s_shm->cmdText[0] == '1', 0);
+            wchar_t b[64];
+            wsprintfW(b, L"CALL AUDIO %s -> %d", s_shm->cmdText[0] == '1' ? L"car" : L"phone", r);
+            LogLine(b);
         } else if (cmd == BT_CMD_AFH) {   // Bluetooth off the Wi-Fi channel ("0": everywhere again)
             char t[8];
             CopyText(t, s_shm->cmdText, 8);

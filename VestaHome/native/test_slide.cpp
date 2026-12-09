@@ -104,6 +104,19 @@ int main()
     nb[7] = 0x00777777;   // the neighbour's glass pixel at 7 comes in at 1 (x = 2: 7 - 8 + 2)
     SlideRow(gout, g, nb, gbg, 0, 8, 2, gm, nm);
     Check(gout[1] == GlassMove(0x00777777, gbg[7], gbg[1], 200), "glass row: the neighbour's glass by its own mask");
+
+    // dragged past the band's width (the user 2026-12-09: VestaHomePC fell, the mouse taken two screens away): the
+    // neighbour whole, nothing read past the pages
+    DWORD far1[8], far2[8];
+    SlideRow(far1, a, prev, bg, 0, 8, 8, NULL, NULL);
+    SlideRow(far2, a, prev, bg, 0, 8, 1600, NULL, NULL);
+    Check(Is(far1, "abcdefQ9") && Is(far2, "abcdefQ9"), "past the width right: the page before whole");
+    SlideRow(far1, a, next, bg, 0, 8, -8, NULL, NULL);
+    SlideRow(far2, a, next, bg, 0, 8, -1600, NULL, NULL);
+    Check(memcmp(far1, far2, sizeof(far1)) == 0, "past the width left: as at the width");
+    SlideRow(far2, a, next, bg, 3, 8, -9, NULL, NULL);
+    SlideRow(far1, a, next, bg, 3, 8, -5, NULL, NULL);
+    Check(memcmp(far1 + 3, far2 + 3, 5 * sizeof(DWORD)) == 0, "past a narrower band's width: as at its width");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

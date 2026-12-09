@@ -12,7 +12,7 @@ cd /d "%~dp0"
 set CORE=%~dp0..\..\..\VestaCore
 if not exist "%CORE%\vobdgw.cpp" set CORE=%~dp0..\..\core
 if not exist obj mkdir obj
-"%VC%\bin\cl.exe" /nologo %OPT% /W3 /MT /TP test_obdtcp.cpp obdtcp.cpp obd.cpp obdmon.cpp btrf.cpp "%CORE%\vobdgw.cpp" "%CORE%\vobd.cpp" ^
+"%VC%\bin\cl.exe" /nologo %OPT% /W3 /MT /TP test_obdtcp.cpp obdtcp.cpp obd.cpp obdtake.cpp obdmon.cpp btrf.cpp "%CORE%\vobdgw.cpp" "%CORE%\vobd.cpp" ^
   /Foobj\ /Fdobj\ /Feobj\test_obdtcp.exe /DUNICODE /D_UNICODE /DWIN32 /D_CRT_SECURE_NO_WARNINGS /I"%CORE%" ^
   /I"%VC%\include" /I"%VC%\PlatformSDK\Include" ^
   /link /LIBPATH:"%VC%\lib" /LIBPATH:"%VC%\PlatformSDK\Lib" ws2_32.lib user32.lib advapi32.lib kernel32.lib >obj\build_obdtcp.log || (type obj\build_obdtcp.log & exit /b 1)

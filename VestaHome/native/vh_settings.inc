@@ -49,6 +49,9 @@ struct Cfg {
     int btAutoConnect, btAutoAnswer;   // the stack's options, -1 never set (VestaStub applies them at each boot)
     int pbAuto;                        // the kept phone book refreshed at each connect (the user 2026-11-12: off)
     bool btVirtualDown;                // Android's virtual call "10000000" put down (the user 2026-11-24: off)
+    wchar_t tones[kToneSlots][kToneSlotLen];   // the keypad in a call: the saved tone sequences (tonequeue.h), open in
+    bool    tonesLocked;                       // memory, sealed in the file; sealed by another unit: kept as it was
+    wchar_t tonesSealed[300];
     bool wifiCoex;                     // the Wi-Fi driver's coexistence with BT, CoexEnable (the probe 2026-11-28: on)
     wchar_t btName[32];                // the unit's Bluetooth name (VestaStub writes it before the stack starts)
     double  homeLat, homeLon;          // both 0 = not set
@@ -198,6 +201,11 @@ static void CfgPath(wchar_t* path)
 static bool CfgBool(const wchar_t* v) { return v[0] == L'1' || !_wcsicmp(v, L"true") || !_wcsicmp(v, L"yes"); }
 
 static void SaveCfg();
+
+static const wchar_t* ToneSlot(int i)   // a saved tone sequence (the keypad in a call), "" none
+{
+    return s_cfg.tones[i];
+}
 
 // The accent colours (Settings -> General -> Theme, the user 2026-10-23): Lada Vesta's paints - the one table of every
 // program, VestaCore vtheme kVAccents; 0 Марс is the design's orange; the theme's own colour a tile after them
@@ -488,6 +496,18 @@ static void LoadCfg()
             s_cfg.pbAuto = CfgBool(v);
         } else if (!wcscmp(k, L"bt.virtualdown")) {
             s_cfg.btVirtualDown = CfgBool(v);
+        } else if (!wcscmp(k, L"bt.tones")) {   // the saved tone sequences, sealed (written open by hand: sealed next)
+            wchar_t open[kToneSlots * kToneSlotLen + 4];
+            if (!SecretIsSealed(v)) {
+                ToneSlotsSplit(v, s_cfg.tones);
+                resave = resave || v[0];
+            } else if (SecretOpen(v, open, kToneSlots * kToneSlotLen + 4)) {
+                ToneSlotsSplit(open, s_cfg.tones);
+            } else {
+                s_cfg.tonesLocked = true;
+                wcsncpy(s_cfg.tonesSealed, v, 299);
+                s_cfg.tonesSealed[299] = 0;
+            }
         } else if (!wcscmp(k, L"wifi.coex")) {
             s_cfg.wifiCoex = CfgBool(v);
         } else if (!wcscmp(k, L"bt.name")) {
@@ -895,6 +915,18 @@ static void SaveCfg()
         int k = _snwprintf(text + n, 12000 - n,
                            L"# wifi.net: a known Wi-Fi network, name|password sealed with this unit's key\r\n");
         n += k > 0 ? k : 0;
+    }
+    {   // the saved tone sequences: never written open (a bank's PIN may be among them)
+        wchar_t open[kToneSlots * kToneSlotLen + 4], sealed[300];
+        ToneSlotsJoin(s_cfg.tones, open, kToneSlots * kToneSlotLen + 4);
+        bool any = wcscmp(open, L"||") != 0;
+        if (s_cfg.tonesLocked)
+            wcscpy(sealed, s_cfg.tonesSealed);
+        if ((s_cfg.tonesLocked || (any && SecretSeal(open, sealed, 300))) && n < 11500) {
+            int k = _snwprintf(text + n, 12000 - n, L"# bt.tones: the keypad in a call - the saved tone sequences, "
+                               L"sealed with this unit's key\r\nbt.tones=%s\r\n", sealed);
+            n += k > 0 ? k : 0;
+        }
     }
     for (int i = 0; i < s_cfg.wifiCount && n < 11500; i++) {
         wchar_t sealed[300];

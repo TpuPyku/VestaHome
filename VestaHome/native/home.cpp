@@ -125,6 +125,7 @@
 #include "wglayout.h"  // the main screen's widgets in their places
 #include "webcover.h"  // a song's cover from the net (Bluetooth, the internet radio)
 #include "callwin.h"   // an incoming call over any program
+#include "tonequeue.h" // the call's tones (the keypad in a call) one at a time
 #include "vhaction.h"  // VestaHome's own actions by name: a widget's tap=vh:assistant, an add-on's "do"
 
 #define APP_CLASS L"VestaHome_Wnd"
@@ -196,7 +197,8 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SKIN, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
-              A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN };
+              A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN,
+              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL };
 
 // S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
 // S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome) and S_REBOOT (the knob held) are windows over the previous screen.
@@ -232,7 +234,7 @@ static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, 
 enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
        G_COUNT };
 static int s_seg[G_COUNT] = { 1, 2, 1, 0 };
-enum { K_DIAL, K_PASS };   // the number being dialled, the Wi-Fi password
+enum { K_DIAL, K_PASS, K_TONE };   // the number being dialled, the Wi-Fi password, the call's tones
 enum { K_WKEY, K_HOMENAME, K_HOMELAT, K_HOMELON, K_BTNAME, K_NETAPN, K_NETUSER, K_NETPASS, K_ODO, K_SVCKM, K_SVCDATE, K_SVCEVERY, K_OBDWIFI };   // typed settings (A_KEYS)
 static wchar_t s_dial[20];          // the number typed on the phone's keypad
 static wchar_t s_callOut[20];       // the number dialled from VestaHome (the stack does not tell it back)
@@ -720,12 +722,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 Redraw();
             return 0;
         }
+        if (wp == TIMER_TONE) {   // the call's next tone to the phone
+            ToneTick();
+            return 0;
+        }
         if (wp == TIMER_LONG) {   // held on the keyboard's text field: copy / paste
             KillTimer(hwnd, TIMER_LONG);
             if (s_pressed >= 0 && s_btns[s_pressed].action == A_BTCMD) {   // held on ⏮ / ⏭: rewind / fast forward
                 s_btHold = s_btns[s_pressed].arg == BT_CMD_NEXT ? BT_CMD_FF_RELEASE : BT_CMD_REW_RELEASE;
                 BtCmd(s_btns[s_pressed].arg == BT_CMD_NEXT ? BT_CMD_FF_PRESS : BT_CMD_REW_PRESS);
                 return 0;   // the button stays pressed until the finger goes up
+            }
+            if (s_pressed >= 0 && s_btns[s_pressed].action == A_KEY && s_btns[s_pressed].arg / 65536 == K_TONE) {
+                ToneType(L',');   // "0" held on the call's keypad: a pause
+                s_pressed = -1;
+                Redraw();
+                return 0;
             }
             if (s_pressed >= 0 && s_btns[s_pressed].action == A_KEY) {   // "0" held on the keypad: "+"
                 int n = (int)wcslen(s_dial);
@@ -876,12 +888,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 int c = virt ? BT_CALL_NONE : line;                    // number came - closed)
                 bool fresh = s_lastCall == BT_CALL_NONE;
                 s_lastCall = c;
+                if (fresh || c == BT_CALL_NONE)
+                    ToneReset();   // (the tones of the call before it: not this one's)
                 if (c == BT_CALL_ACTIVE)
                     s_callTick = GetTickCount();
                 bool under = false;   // a call's window under the one shown (the volume's over it...)
                 for (int k = 0; k < s_histLen; k++)
                     under = under || s_hist[k] == S_INCOMING || s_hist[k] == S_CALL;
                 bool shownInc = s_screen == S_INCOMING, shownCall = s_screen == S_CALL;
+                bool shownPad = s_screen == S_PHONE && s_padFromCall;   // (the call's keypad: closed with it)
                 CallAct act = CallStep(c, shownInc || (c == BT_CALL_NONE && under), shownCall, AaInFront(), fresh);
                 if (act == CA_INCOMING || act == CA_CALL) {   // (one dialed on the phone: the call's window)
                     CallFront();
@@ -898,15 +913,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     s_histLen = CallUnstack(h, s_histLen, S_INCOMING, S_CALL);
                     for (int k = 0; k < s_histLen; k++)
                         s_hist[k] = (Screen)h[k];
-                    if (shownInc || shownCall)
+                    if (shownInc || shownCall || shownPad)
                         Back();
-                    VLog(L"звонок окончен: окно звонка закрыто%s", shownInc || shownCall ? L"" : L" (было под другим)");
+                    VLog(L"звонок окончен: окно звонка закрыто%s", shownInc || shownCall ? L""
+                         : shownPad ? L" (и его клавиатура)" : L" (было под другим)");
                     CallGiveBack();
                 }
                 if (IsWindowVisible(hwnd))
                     Redraw();
-            } else if (s_screen == S_CALL && IsWindowVisible(hwnd)) {
-                Redraw();   // the time talking
+            } else if ((s_screen == S_CALL || (s_screen == S_PHONE && line != BT_CALL_NONE)) && IsWindowVisible(hwnd)) {
+                Redraw();   // the time talking (the keypad's title too)
             }
         }
         if (wp == 1) {   // the screen saver: untouched for its minutes, VestaHome in front, nothing to watch (video,
@@ -933,7 +949,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 }
             } else if (s_cfg.saverMin > 0 && front && now - s_lastTouch > (DWORD)s_cfg.saverMin * 60000 &&
                        s_screen != S_VIDEO_PLAY && s_screen != S_PHOTO_VIEW && s_screen != S_CALL &&
-                       s_screen != S_INCOMING &&
+                       s_screen != S_INCOMING && !s_padFromCall &&
                        s_screen != S_REBOOT && s_screen != S_KEYS) {
                 Go(S_SAVER, true);
                 Redraw();
@@ -1548,7 +1564,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (s_pressed >= 0 && s_btns[s_pressed].action == A_KEYFIELD && !s_keysSecret)   // the cursor to the finger
             VKeysCursorAt(&s_kbd.k, (short)LOWORD(lp) - kKeyFieldX, kKeyFieldW);
         if (s_pressed >= 0 && (s_btns[s_pressed].action == A_KEYFIELD || s_btns[s_pressed].action == A_PRESET ||
-                               (s_btns[s_pressed].action == A_KEY && s_btns[s_pressed].arg == K_DIAL * 65536 + L'0') ||
+                               (s_btns[s_pressed].action == A_KEY && s_btns[s_pressed].arg % 65536 == L'0' &&
+                                s_btns[s_pressed].arg / 65536 != K_PASS) ||
                                (s_btns[s_pressed].action == A_CHAR && s_keysNum == NUM_TEXT &&
                                 VKeysAltsFor(&s_kbd.k, (wchar_t)s_btns[s_pressed].arg, s_kbBubble.ch)) ||
                                (s_btns[s_pressed].action == A_BTCMD &&

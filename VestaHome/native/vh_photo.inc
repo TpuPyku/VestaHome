@@ -1134,9 +1134,30 @@ static void DoActionOn(const Btn& b)
     case A_CAMKIND:  ToggleCamKind(b.arg); break;
     case A_CAMCTRY:  ToggleCountry(b.arg); break;
     case A_CAMDL:    CamDownload(); break;
+    case A_CALLPAD:  CallPadOpen(); break;   // the call's keypad: the phone's screen in its tones' mode
+    case A_CALLAUDIO: {   // the call's sound to the phone ("0") or back to the car ("1")
+        BtCmdText(BT_CMD_AUDIO, b.arg ? L"1" : L"0");
+        VLog(L"звонок: звук %s", b.arg ? L"в машину" : L"в телефон");
+        break;
+    }
+    case A_TONESEND: ToneSend(s_cfg.tones[b.arg]); break;   // a saved sequence
+    case A_TONESAVE:
+    case A_TONEDEL: {   // the tones typed in this call into a slot / a slot emptied (the list the user's now: a list
+        wchar_t* t = s_cfg.tones[b.arg];                       // sealed by another unit is replaced)
+        if (b.action == A_TONESAVE)
+            wcsncpy(t, s_toneLine, kToneSlotLen - 1);   // (only tone keys there; cut to the slot)
+        t[b.action == A_TONESAVE ? kToneSlotLen - 1 : 0] = 0;
+        s_cfg.tonesLocked = false;
+        SaveCfg();
+        break;
+    }
     case A_KEY:
-    case A_DEL: {    // typing into the dialled number or the Wi-Fi password
+    case A_DEL: {    // typing into the dialled number or the Wi-Fi password, the call's tones
         int field = b.action == A_KEY ? b.arg / 65536 : b.arg;
+        if (field == K_TONE) {
+            ToneType((wchar_t)(b.arg % 65536));
+            break;
+        }
         wchar_t* text = field == K_DIAL ? s_dial : s_pass;
         int cap = field == K_DIAL ? 19 : 23, n = (int)wcslen(text);
         if (b.action == A_DEL && n > 0) {

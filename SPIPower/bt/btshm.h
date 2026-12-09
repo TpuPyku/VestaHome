@@ -91,7 +91,13 @@ enum { BT_CMD_NONE, BT_CMD_PLAYPAUSE, BT_CMD_PLAY, BT_CMD_PAUSE, BT_CMD_NEXT, BT
                           profile told "link lost", so the kernel driver's PAN flag comes back (Ghidra 2026-12-03: a
                           connect the phone never answered holds it till a reboot otherwise); then #215
                           XCBM_GetLinkInfo up to 5 s till 0x11 (no link). cmdResult: #219's, 3 no PAN phone known,
-                          -1 no btapi. Music and calls fall for seconds - VestaHome never sends it in a call */ };
+                          -1 no btapi. Music and calls fall for seconds - VestaHome never sends it in a call */,
+       BT_CMD_DTMF /* cmdText: one tone, "0".."9", "*", "#", "A".."D" - Flc_Bluetooth_Hf_Dtmf(tone, 0) (r0 the tone's
+                      byte, r1 the line as Hf_Answer's; the SDK sends it only while the line's call is active, else 1;
+                      capstone 2026-12-09). The user 2026-12-09: the keypad in a call, for the tone menus. Not logged
+                      with its tone (PINs go so) */,
+       BT_CMD_AUDIO /* cmdText "1": the call's sound to the car, "0": to the phone - Flc_Bluetooth_Hf_CallTransfer(to, 0)
+                       (r0 1 the SCO link made when it is not, 0 dropped when it is; r1 the line; capstone 2026-12-09) */ };
 enum { BT_POW_ON, BT_POW_GOING_OFF, BT_POW_OFF, BT_POW_GOING_ON };   // (0: a proxy older than it - on)
 enum { BT_PAN_IDLE, BT_PAN_CONNECTING, BT_PAN_ONLINE, BT_PAN_FAILED };
 enum { BT_CALL_NONE, BT_CALL_INCOMING, BT_CALL_DIALING, BT_CALL_ALERTING, BT_CALL_ACTIVE, BT_CALL_HELD, BT_CALL_WAITING };

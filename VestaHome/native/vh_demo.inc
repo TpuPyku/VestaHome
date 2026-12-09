@@ -476,6 +476,16 @@ static int DmCmdPrev(const char*) { DmTrackSet(s_dmTrack - 1); return 0; }
 static int DmCmdDial(const char* num) { DmCallSet(BT_CALL_ALERTING, num); return 0; }   // (3 s on: answered)
 static int DmCmdEnd(const char*) { DmCallSet(BT_CALL_NONE, ""); return 0; }
 static int DmCmdGetOpts(const char*) { return s_dmOpts; }
+static int DmCmdAudio(const char* t) { s_dmBt->st.hfAudio = t[0] == '1'; return 0; }   // the call's sound: car / phone
+
+static int DmCmdDtmf(const char* t)   // as the SDK: a tone only in a talk (1 otherwise); the PC log shows how many
+{
+    static int s_n;
+    if (s_dmBt->st.call[0] != BT_CALL_ACTIVE)
+        return 1;
+    VLog(L"демо: тон %d послан телефону", ++s_n);   // (not the tone itself, as on the unit)
+    return t[0] ? 0 : 1;
+}
 
 static int DmCmdAnswer(const char*)
 {
@@ -529,7 +539,8 @@ static const DmBtCmd kDmBtCmds[] = {
     { BT_CMD_PLAYPAUSE, DmCmdPlayPause }, { BT_CMD_PLAY, DmCmdPlay }, { BT_CMD_PLAYON, DmCmdPlay },
     { BT_CMD_PAUSE, DmCmdPause }, { BT_CMD_NEXT, DmCmdNext }, { BT_CMD_PREV, DmCmdPrev }, { BT_CMD_DIAL, DmCmdDial },
     { BT_CMD_ANSWER, DmCmdAnswer }, { BT_CMD_END, DmCmdEnd }, { BT_CMD_GETOPTS, DmCmdGetOpts },
-    { BT_CMD_SETOPT, DmCmdSetOpt }, { BT_CMD_POWER, DmCmdPower }, { BT_CMD_PBAP_PULL, DmCmdPull } };
+    { BT_CMD_SETOPT, DmCmdSetOpt }, { BT_CMD_POWER, DmCmdPower }, { BT_CMD_PBAP_PULL, DmCmdPull },
+    { BT_CMD_DTMF, DmCmdDtmf }, { BT_CMD_AUDIO, DmCmdAudio } };
 
 static int DmBtCmdRun(int cmd, const char* text)   // (the others - the search, pairing... - only "done")
 {
