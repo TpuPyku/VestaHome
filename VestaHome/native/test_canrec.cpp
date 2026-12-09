@@ -283,6 +283,30 @@ int main()
     q.n = 0;
     CanGpsPut(&q, "\n");
     Check(CanGpsTake(&q, got, 64) == 1, "queue: a line of its newline alone");
+
+    // vsp.dll's port memory (COM4/COM5 on the panel's firmware): [DWORD count][bytes], 4000 at most
+    static unsigned char map[4096];
+    CanVspPut(map, "$GPRMC,1*00\r\n");
+    Check(*(DWORD*)map == 13 && !memcmp(map + 4, "$GPRMC,1*00\r\n", 13), "vsp: count, then the bytes");
+    CanVspPut(map, "@ANG,2.0,*00\r\n");
+    Check(*(DWORD*)map == 27 && !memcmp(map + 17, "@ANG,2.0,*00\r\n", 14), "vsp: appended after the reader's rest");
+    *(DWORD*)map = 0xFFFFFFF0;   // not a count vsp.dll keeps: started over
+    CanVspPut(map, "ab\n");
+    Check(*(DWORD*)map == 3 && !memcmp(map + 4, "ab\n", 3), "vsp: a count past 4000 - started over");
+    *(DWORD*)map = 4001;
+    CanVspPut(map, "ab\n");
+    Check(*(DWORD*)map == 3, "vsp: 4001 - started over");
+    *(DWORD*)map = 3997;
+    CanVspPut(map, "ab\n");
+    Check(*(DWORD*)map == 4000, "vsp: filled to 4000 - nothing dropped");
+    CanVspPut(map, "cd\n");
+    Check(*(DWORD*)map <= 4000 && !memcmp(map + 4 + *(DWORD*)map - 3, "cd\n", 3), "vsp: nobody reads - the oldest go");
+    Check(map[4 + 4000] == 0, "vsp: nothing past 4000");
+    memset(map, 'x', sizeof(map));
+    memcpy(map + 4, "ab\n", 3);
+    *(DWORD*)map = 4000;   // full to the byte, a count it keeps: only the oldest line goes
+    CanVspPut(map, "cd\n");
+    Check(*(DWORD*)map == 4000 && map[4] == 'x', "vsp: 4000 - kept, the first line alone dropped");
     printf("canrec: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

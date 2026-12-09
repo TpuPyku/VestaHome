@@ -300,19 +300,39 @@ inline int CanBridgeDue(const VCan3* c, CanOut* o, DWORD now)
 // Full - the oldest lines go; a line longer than all of it is dropped.
 struct CanGpsQ { char buf[1024]; int n; };
 
-inline void CanGpsPut(CanGpsQ* q, const char* s)
+// A line into buf (cap bytes, *n of them used)
+inline void CanLinesPut(char* buf, int cap, int* n, const char* s)
 {
     int len = (int)strlen(s);
-    if (len > (int)sizeof(q->buf))
+    if (len > cap)
         return;
-    while (q->n + len > (int)sizeof(q->buf)) {
-        const char* nl = (const char*)memchr(q->buf, '\n', q->n);
-        int cut = nl ? (int)(nl - q->buf) + 1 : q->n;
-        memmove(q->buf, q->buf + cut, q->n - cut);
-        q->n -= cut;
+    while (*n + len > cap) {
+        const char* nl = (const char*)memchr(buf, '\n', *n);
+        int cut = nl ? (int)(nl - buf) + 1 : *n;
+        memmove(buf, buf + cut, *n - cut);
+        *n -= cut;
     }
-    memcpy(q->buf + q->n, s, len);
-    q->n += len;
+    memcpy(buf + *n, s, len);
+    *n += len;
+}
+
+inline void CanGpsPut(CanGpsQ* q, const char* s)
+{
+    CanLinesPut(q->buf, (int)sizeof(q->buf), &q->n, s);
+}
+
+// COM4/COM5 on the panel's firmware are vsp.dll (Index 4/5; no "VSP4:" device, its COM_Write does nothing): it
+// makes vsp_map_file_N (4 KB) = [DWORD count][bytes], its COM_Read takes from the front under vsp_mutex_N. The panel
+// appends there itself under the mutex, 4000 bytes at most (can_panel.exe 0x25cb4, PROJECT.md "Кан+панель 1.3.6");
+// so do we (the caller holds the mutex), but full - the oldest lines go: nobody reads - the newest position kept.
+enum { kVspCap = 4000 };
+
+inline void CanVspPut(unsigned char* map, const char* s)
+{
+    DWORD* count = (DWORD*)map;
+    int n = *count > kVspCap ? 0 : (int)*count;
+    CanLinesPut((char*)map + 4, kVspCap, &n, s);
+    *count = (DWORD)n;
 }
 
 // Whole lines, up to cap; their length (0: none)

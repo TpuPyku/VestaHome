@@ -64,30 +64,73 @@ static bool CanRecEndPanel()
     return gone;
 }
 
-// The bridge's ports (canrec.h; VestaCore VCan3OwnWanted): the panel's own - VSP4 (COM4: RMC, @ANG, "@,"), VSP5 / COM7 (the
-// navigators: RMC, GGA); a port that does not open is left out
-static const wchar_t* const kCanOuts[3] = { L"VSP4:", L"VSP5:", L"COM7:" };
+// The bridge's ports (canrec.h; VestaCore VCan3OwnWanted): the panel's own - COM4 (RMC, @ANG, "@,"), COM5 / COM7 (the
+// navigators: RMC, GGA). COM4/COM5 the way the panel writes them: vsp.dll's memory (canrec.h CanVspPut; the
+// "VSP4:" device the bridge opened before 2026-12-09 is not there - Vl10 and every log: no port opened); COM7 a port.
+// One that does not open is left out.
+struct CanPort { HANDLE h, mutex, map; unsigned char* view; };
 
-static void CanBridgeOpen(HANDLE* h)
+static const wchar_t* const kCanOuts[3] = { L"COM4 ", L"COM5 ", L"COM7:" };
+
+static void CanPortShut(CanPort* p)
+{
+    if (p->view)
+        UnmapViewOfFile(p->view);
+    if (p->map)
+        CloseHandle(p->map);
+    if (p->mutex)
+        CloseHandle(p->mutex);
+    if (p->h != INVALID_HANDLE_VALUE)
+        CloseHandle(p->h);
+    memset(p, 0, sizeof(*p));
+    p->h = INVALID_HANDLE_VALUE;
+}
+
+// vsp.dll's mutex and memory of index n, only if it made them (the panel's firmware): ours alone would be no port
+static bool CanVspOpen(int n, CanPort* p)
+{
+    wchar_t name[24];
+    _snwprintf(name, 24, L"vsp_mutex_%d", n);
+    p->mutex = CreateMutex(NULL, FALSE, name);
+    if (p->mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        _snwprintf(name, 24, L"vsp_map_file_%d", n);
+        p->map = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x1000, name);
+        if (p->map && GetLastError() == ERROR_ALREADY_EXISTS)
+            p->view = (unsigned char*)MapViewOfFile(p->map, FILE_MAP_WRITE, 0, 0, 0);
+    }
+    if (!p->view)
+        CanPortShut(p);
+    return p->view != NULL;
+}
+
+static void CanBridgeOpen(CanPort* p)   // (p: closed ones)
 {
     wchar_t got[48] = L"";
     for (int i = 0; i < 3; i++) {
+        bool ok = i < 2 ? CanVspOpen(4 + i, &p[i]) : false;
 #ifdef UNDER_CE
-        h[i] = CreateFile(kCanOuts[i], GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-#else
-        h[i] = INVALID_HANDLE_VALUE;   // (the PC: the unit's ports only)
+        if (i == 2) {
+            p[i].h = CreateFile(kCanOuts[i], GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+            ok = p[i].h != INVALID_HANDLE_VALUE;
+        }
 #endif
-        if (h[i] != INVALID_HANDLE_VALUE)
+        if (ok)
             wcscat(got, kCanOuts[i]);
     }
     VLog(L"CAN без панели: GPS и руль из COM3 в %s", got[0] ? got : L"(ни один порт не открылся)");
 }
 
-static void CanPut(HANDLE h, const char* s)
+static void CanPut(CanPort* p, const char* s)
 {
     DWORD put;
-    if (h != INVALID_HANDLE_VALUE)
-        WriteFile(h, s, (DWORD)strlen(s), &put, NULL);
+    if (p->view) {   // (abandoned - a reader ended holding it: the mutex is ours all the same)
+        if (WaitForSingleObject(p->mutex, 500) == WAIT_TIMEOUT)
+            return;
+        CanVspPut(p->view, s);
+        ReleaseMutex(p->mutex);
+    } else if (p->h != INVALID_HANDLE_VALUE) {
+        WriteFile(p->h, s, (DWORD)strlen(s), &put, NULL);
+    }
 }
 
 static void CanGpsLine(const char* s)   // (the bridge's thread)
@@ -105,28 +148,28 @@ static int CanGpsSource(char* buf, int cap)   // vgps GpsSourceFn (its thread)
     return n;
 }
 
-static void CanBridgeWrite(const HANDLE* h, const VCan3* c, CanOut* o)
+static void CanBridgeWrite(CanPort* h, const VCan3* c, CanOut* o)
 {
     char s[128];
     int due = CanBridgeDue(c, o, GetTickCount());
     if (due & CBO_POS) {
         if (VCan3Rmc(c, s, 128)) {
             for (int i = 0; i < 3; i++)
-                CanPut(h[i], s);
+                CanPut(&h[i], s);
             CanGpsLine(s);
         }
         if (VCan3Gga(c, s, 128)) {
-            CanPut(h[1], s);
-            CanPut(h[2], s);
+            CanPut(&h[1], s);
+            CanPut(&h[2], s);
             CanGpsLine(s);
         }
         if (VCan3Car(c, s, 128)) {
-            CanPut(h[0], s);
+            CanPut(&h[0], s);
             CanGpsLine(s);
         }
     }
     if ((due & CBO_ANG) && VCan3Ang(c, s, 128)) {
-        CanPut(h[0], s);
+        CanPut(&h[0], s);
         CanGpsLine(s);
     }
 }
@@ -169,13 +212,13 @@ static DWORD WINAPI CanRecThread(LPVOID arg)
     static unsigned char buf[512], out[6 + 512];
     static VCan3 dec;
     VCan3Init(&dec);
-    HANDLE outs[3];
+    CanPort outs[3];
     CanOut sent;
     memset(&sent, 0, sizeof(sent));
+    memset(outs, 0, sizeof(outs));
+    outs[0].h = outs[1].h = outs[2].h = INVALID_HANDLE_VALUE;
     if (ok)
         CanBridgeOpen(outs);   // (while it records too: the navigators keep their GPS)
-    else
-        outs[0] = outs[1] = outs[2] = INVALID_HANDLE_VALUE;
     while (ok && !s_canRecStop && (!rec || GetTickCount() - s_canRecStart < kCanRecMs)) {
         DWORD got = 0, put;
 #ifndef UNDER_CE
@@ -204,8 +247,7 @@ static DWORD WINAPI CanRecThread(LPVOID arg)
         }
     }
     for (int i = 0; i < 3; i++)
-        if (outs[i] != INVALID_HANDLE_VALUE)
-            CloseHandle(outs[i]);
+        CanPortShut(&outs[i]);
     if (f != INVALID_HANDLE_VALUE)
         CloseHandle(f);
     if (com != INVALID_HANDLE_VALUE)
