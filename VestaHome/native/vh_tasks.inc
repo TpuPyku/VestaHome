@@ -707,12 +707,12 @@ static void WWeather(HDC dc, int x, int y)
     }
     _snwprintf(s, 16, L"%+d°", carMain ? car : w.temp);   // one main number (ideas 0.7): the degrees, under them the sky and the wind
     T(dc, x + 16, y + 108, s, 64, fg, 700);
-    if (haveCar) {
+    if (haveCar) {   // at the card's right edge (the user 2026-12-09): «+5°» and «-12°» end in one place
         int right = x + 16 + TextWidth(dc, s, 64, 700) + 12;
-        T(dc, right, y + 64, L"за бортом", 12, mg, 400, AL_START, x + 232 - right);
+        T(dc, x + 232, y + 64, L"за бортом", 12, mg, 400, AL_END, x + 232 - right);
         if (!carMain) {
             _snwprintf(s, 16, L"%+d°", car);
-            T(dc, right, y + 96, s, 28, mg, 700, AL_START, x + 232 - right);
+            T(dc, x + 232, y + 96, s, 28, mg, 700, AL_END, x + 232 - right);
         }
     }
     if (!w.have) {
