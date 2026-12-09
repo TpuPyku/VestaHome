@@ -13,7 +13,15 @@ double VidSeekBar(double len, int k, int n)
     return len > 0 ? Within(len * k / n, len) : -1;
 }
 
-double VidSeekJump(double pos, double len, double step)
+int VidBarK(int x, int x0, int w)
 {
-    return Within(pos + step, len);
+    int k = x - x0;
+    return k < 0 ? 0 : k > w ? w : k;
+}
+
+int VidParkStep(bool wnd, bool open, bool show, bool parked)
+{
+    if (show && parked)
+        return VPS_UNPARK;
+    return wnd && open && !show && !parked ? VPS_PARK : VPS_NONE;
 }

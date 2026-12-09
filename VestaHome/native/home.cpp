@@ -603,6 +603,10 @@ static void FingerMove(int x, int y)
         EqFineAt(s_btns[s_pressed].arg, s_vt.y, false);
         return;
     }
+    if (s_pressed >= 0 && s_btns[s_pressed].action == A_VSEEK) {   // the video's bar: follows the finger
+        VidBarDrag(s_vt.x);
+        return;
+    }
     if (st != VT_DRAG)
         return;
     if (!s_drag && !s_listDrag)
@@ -1655,6 +1659,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (was >= 0 && s_btns[was].action == A_EQFINE) {   // the fine slider: where the finger left it
             EqFineAt(s_btns[was].arg, dragged ? s_vt.y : s_vt.py, true);
+            Redraw();
+            return 0;
+        }
+        if (was >= 0 && s_btns[was].action == A_VSEEK) {   // the video's bar: the seek where the finger left it
+            VidBarUp(dragged ? s_vt.x : s_vt.px);
             Redraw();
             return 0;
         }

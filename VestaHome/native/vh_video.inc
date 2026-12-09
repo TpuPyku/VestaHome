@@ -22,6 +22,11 @@ static bool     s_vidParked;          // stopped by VidSync (see there), s_vidPa
 static double   s_vidParkPos, s_vidSeekTo;
 static wchar_t  s_vidMsg[160];        // why it doesn't play
 static bool     s_vidShown;
+// The player's bar: x from kVidBarX, kVidBarW long; one zone over it and a little more (the tester 2026-12-09: hard to
+// move with a finger, too low and close to the buttons - was 20 tap zones 408..430), the finger followed while it
+// drags (s_vidBarX, -1 none), the seek where it leaves.
+enum { kVidBarX = 80, kVidBarW = 640, kVidBarTop = 398, kVidBarBottom = 426 };
+static int      s_vidBarX = -1;
 
 static LRESULT CALLBACK VideoProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -68,19 +73,20 @@ static bool VidPlay(int i, int at = 0);
 // gone, the position kept - and coming back opens it again from there.
 static void VidSync()
 {
-    if (!s_vidWnd)
-        return;
     bool open = s_vidState == VID_PLAYING || s_vidState == VID_PAUSED || s_vidState == VID_ENDED;
     bool front = IsWindowVisible(s_wnd) && GetForegroundWindow() == s_wnd;
     bool show = open && front && s_screen == S_VIDEO_PLAY && !s_vidMoving;
-    if (open && !show && !s_vidParked) {
+    int step = VidParkStep(s_vidWnd != NULL, open, show, s_vidParked);   // (vidseek.h)
+    if (!s_vidWnd && step == VPS_NONE)
+        return;
+    if (step == VPS_PARK) {
         double pos, len;
         VideoTimes(&pos, &len);
         VideoStop();
         s_vidParked = true;
         s_vidParkPos = s_vidState == VID_ENDED ? 0 : pos;
         s_vidState = VID_PAUSED;
-    } else if (show && s_vidParked) {
+    } else if (step == VPS_UNPARK) {   // (the start's video too: its window made there)
         VidPlay(s_vpCur, (int)s_vidParkPos);   // (VidTick seeks once the file is open)
         return;
     }

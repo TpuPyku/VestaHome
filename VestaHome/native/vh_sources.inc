@@ -256,11 +256,23 @@ static void VidSeekGo(double to, double pos, double len)
     s_vidSeekTick = GetTickCount() | 1;
 }
 
-static void VidSeek(bool bar, int v)   // bar: zone v of 20 along the bar; else the wheel's keys: 10 s on (1) / back (-1)
+static void VidSeekAt(int x)   // the finger's x on the bar
 {
     double pos, len;
     if (VideoTimes(&pos, &len))
-        VidSeekGo(bar ? VidSeekBar(len, v, 20) : VidSeekJump(pos, len, v * 10.0), pos, len);
+        VidSeekGo(VidSeekBar(len, VidBarK(x, kVidBarX, kVidBarW), kVidBarW), pos, len);
+}
+
+static void VidBarDrag(int x)   // the finger on the bar: the knob and the time follow it
+{
+    s_vidBarX = x;
+    RedrawArea(0, kVidBarTop, 800, 480);
+}
+
+static void VidBarUp(int x)   // let go: the seek there
+{
+    s_vidBarX = -1;
+    VidSeekAt(x);
 }
 
 static int CarKmh()
@@ -364,13 +376,15 @@ static void ScrVideoPlay(HDC dc)
     double pos = 0, len = 0;
     bool have = (s_vidState == VID_PLAYING || s_vidState == VID_PAUSED || s_vidState == VID_ENDED) &&
                 VideoTimes(&pos, &len);
-    int k = len > 0 ? (int)(pos * 640 / len) : 0;
-    R(dc, 80, 414, 640, 6, 3, kLine);
+    bool drag = have && s_vidBarX >= 0 && len > 0;
+    int k = drag ? VidBarK(s_vidBarX, kVidBarX, kVidBarW) : len > 0 ? (int)(pos * kVidBarW / len) : 0;
+    if (drag)
+        pos = len * k / kVidBarW;   // (the time where the finger is)
+    R(dc, kVidBarX, 414, kVidBarW, 6, 3, kLine);
     if (have) {
-        R(dc, 80, 414, k > 6 ? k : 6, 6, 3, kOrange);
-        Disc(dc, 80 + k, 417, 8, kText);
-        for (int z = 0; z < 20; z++)
-            Zone(80 + z * 32, 408, 33, 22, A_VSEEK, z);
+        R(dc, kVidBarX, 414, k > 6 ? k : 6, 6, 3, kOrange);
+        Disc(dc, kVidBarX + k, 417, drag ? 11 : 8, drag ? kOrange : kText);
+        Zone(kVidBarX - 16, kVidBarTop, kVidBarW + 32, kVidBarBottom - kVidBarTop, A_VSEEK, 0);   // (home.cpp: the drag)
     }
     Mmss(s, 16, pos);
     T(dc, 16, 422, s, 15, kMuted, 600);
