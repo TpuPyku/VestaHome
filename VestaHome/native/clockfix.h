@@ -72,13 +72,45 @@ static bool HttpDate(const char* s, SYSTEMTIME* t)
 // (two fixes 3 s and more apart), it is compared at each such fix; after a set, the clock off again is set again only
 // 5 min later (someone else set it: Navitel, by hand) - at once when the GPS time itself moved by more than 30 s
 // (the module's old time, then the real one).
-enum { GCLK_WAIT, GCLK_FIRST, GCLK_RIGHT, GCLK_HOLD, GCLK_SET };   // GCLK_FIRST: right, the first time
+// "Защита от ложного GPS" (guard; the user 2026-12-10: a jammed or false GPS made the clock jump, the date back to
+// 2005): GCLK_REFUSED - the GPS time not taken (GpsGuardTakes).
+enum { GCLK_WAIT, GCLK_FIRST, GCLK_RIGHT, GCLK_HOLD, GCLK_SET, GCLK_REFUSED };   // GCLK_FIRST: right, the first time
 
 struct GpsClock {           // all 0 at the start and after the zone changed
     bool    have, set, right;
     __int64 refSec, setSec; // the GPS time (s) of the last compared fix / of the set
     DWORD   refFix, setFix; // their ticks
+    DWORD   runFrom;        // the tick the GPS time has run as the ticks since
+    bool    guard;          // the caller's: the guard on
+    bool    trusted;        // the clock is right this start (the net, by hand, GPS found it right or set it)
+    __int64 floorSec;       // the caller's: the time saved last (s, as refSec; 0 - none)
 };
+
+enum { kGuardStepSec = 600,        // trusted: the GPS moves the clock by 10 min at most
+       kGuardRunMs = 120000,       // not trusted (after the start): the GPS time run steady 2 min ...
+       kGuardDays = 30 };          // ... not before the saved time, at most 30 days after it
+
+// The guard: may a GPS time (gps, s; diff - it minus the clock) set the clock; runMs - it ran as the ticks so long.
+static bool GpsGuardTakes(bool trusted, __int64 diff, __int64 gps, __int64 floorSec, DWORD runMs)
+{
+    if (diff >= -kGuardStepSec && diff <= kGuardStepSec)
+        return true;
+    if (trusted || runMs < kGuardRunMs)
+        return false;
+    return !floorSec || (gps >= floorSec && gps - floorSec <= (__int64)kGuardDays * 86400);
+}
+
+// The clock moved not as the ticks did: now more than lim s from where they put it (expected).
+static bool ClockJumped(__int64 expected, __int64 now, __int64 lim)
+{
+    return now - expected > lim || expected - now > lim;
+}
+
+// The clock at the start before the time saved last (the MCU's reset, 2005): raised to it. saved 0 - none.
+static bool ClockBelowSaved(__int64 now, __int64 saved)
+{
+    return saved > 0 && now < saved;
+}
 
 // The GPS time ran as the ticks did since (sec0, fix0), give or take lim ms.
 static bool GpsClockRan(__int64 sec, DWORD fix, __int64 sec0, DWORD fix0, __int64 lim)
@@ -92,6 +124,8 @@ static bool GpsClockSteady(GpsClock* c, __int64 sec, DWORD fix)
     if (c->have && fix - c->refFix < 3000)
         return false;
     bool steady = c->have && GpsClockRan(sec, fix, c->refSec, c->refFix, 1500);
+    if (!steady)
+        c->runFrom = fix;   // (a run starts here)
     c->have = true;
     c->refSec = sec;
     c->refFix = fix;
@@ -105,12 +139,14 @@ static int GpsClockStep(GpsClock* c, __int64 sec, DWORD fix, __int64 diff)
         return GCLK_WAIT;
     if (diff >= -30 && diff <= 30) {
         bool first = !c->right;
-        c->right = true;
+        c->right = c->trusted = true;
         return first ? GCLK_FIRST : GCLK_RIGHT;
     }
+    if (c->guard && !GpsGuardTakes(c->trusted, diff, sec, c->floorSec, fix - c->runFrom))
+        return GCLK_REFUSED;
     if (c->set && fix - c->setFix < 300000 && GpsClockRan(sec, fix, c->setSec, c->setFix, 30000))
         return GCLK_HOLD;
-    c->set = true;
+    c->set = c->trusted = true;
     c->setSec = sec;
     c->setFix = fix;
     return GCLK_SET;

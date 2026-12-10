@@ -954,8 +954,43 @@ static bool AddMinutes(SYSTEMTIME* t, int minutes)
 // Set as local time = UTC + time.tz: the unit's own time zone comes back to the CE default (Pacific, UTC-8)
 // with the registry on every boot, so SetSystemTime(UTC) showed 22:00 for 09:00 Moscow.
 static GpsClock s_gpsClock;
+// "Защита от ложного GPS" (s_cfg.gpsGuard; the user 2026-12-10: a jammed or false GPS made the clock jump, the date
+// back to 2005): the clock right this start - the net, by hand, GPS found it right or set it (clockfix.h)
+static bool    s_clockTrusted;
+static __int64 s_clockSeen;      // the watch's mark: the clock (s, local) at s_clockSeenTick, right then
+static DWORD   s_clockSeenTick;
+static bool    s_clockHave;      // a mark with a real date (2020 on)
 
 static bool McuSend6(const char* name, int a, int b, int c, int d, int e, int f);
+
+static __int64 LocalSec(const SYSTEMTIME& t)   // s since 1601 (FILETIME / 1e7); 0 - not a time
+{
+    FILETIME ft;
+    return SystemTimeToFileTime(&t, &ft) ? *(__int64*)&ft / 10000000 : 0;
+}
+
+static bool SecLocal(__int64 sec, SYSTEMTIME* t)
+{
+    __int64 v = sec * 10000000;
+    return FileTimeToSystemTime((FILETIME*)&v, t) != 0;
+}
+
+static void ClockSeen(const SYSTEMTIME& t)
+{
+    s_clockSeen = LocalSec(t);
+    s_clockSeenTick = GetTickCount();
+    s_clockHave = t.wYear >= 2020;
+}
+
+// The clock kept not only in the MCU (the user 2026-12-10): time.saved in VestaHome.ini, the start raises the clock
+// to it (ClockWatchTick). Written at each set and every 10 min (CfgSoon: the ini with what else changed).
+static void ClockSave(const SYSTEMTIME& t)
+{
+    if (t.wYear < 2020)
+        return;
+    s_cfg.timeSaved = LocalSec(t);
+    CfgSoon(5000);
+}
 
 // Sets the clock and gives it to the MCU too: at boot the unit's time comes from the MCU's clock, so a time set
 // only with SetLocalTime was gone after a reboot (2026-10-17). As the stock shell does it (CSetupTimeDlg,
@@ -964,6 +999,19 @@ static void ClockSet(const SYSTEMTIME& t)
 {
     SetLocalTime(&t);
     McuSend6("SPApi_SetClockTime", t.wHour, t.wMinute, t.wSecond, t.wYear % 100, t.wMonth, t.wDay);
+    ClockSeen(t);   // (ours: not a jump for the watch)
+    ClockSave(t);
+}
+
+static void GpsTimeRefused(int how, const SYSTEMTIME& gt, __int64 d)   // the guard: logged once in 10 min
+{
+    static DWORD s_logged;
+    if (how != GCLK_REFUSED || (s_logged && GetTickCount() - s_logged < 600000))
+        return;
+    s_logged = GetTickCount() | 1;
+    VLog(L"часы: GPS даёт %02u.%02u.%04u %02u:%02u:%02u (сдвиг %+d мин) - не беру (защита от ложного GPS%s)", gt.wDay,
+         gt.wMonth, gt.wYear, gt.wHour, gt.wMinute, gt.wSecond, (int)(d / 60),
+         s_clockTrusted ? L", часы верны" : L", после запуска");
 }
 
 static void GpsTimeRight(int how, __int64 d)   // once a start (and after a zone change): the GPS found it right
@@ -988,10 +1036,52 @@ static void GpsTimeSync(const Gps& g)   // (each fix; one not fresh does not run
     SYSTEMTIME gt, now;
     __int64 d = 0;
     GetLocalTime(&now);
+    s_gpsClock.guard = s_cfg.gpsGuard;
+    s_gpsClock.trusted = s_clockTrusted;
+    s_gpsClock.floorSec = s_cfg.timeSaved;
     int how = s_cfg.gpsTime ? GpsClockCheck(&s_gpsClock, g.date, g.time, s_cfg.tzMin, g.fixTick, now, &gt, &d)
                             : GCLK_WAIT;
     GpsTimeRight(how, d);
+    GpsTimeRefused(how, gt, d);
     GpsTimeSet(how, gt, now, d);
+    s_clockTrusted = s_gpsClock.trusted;
+}
+
+// The start: the clock before the time saved last (the MCU's clock reset - 2005, or behind) raised to it.
+static void ClockStartRaise(const SYSTEMTIME& now)
+{
+    SYSTEMTIME t;
+    if (!ClockBelowSaved(LocalSec(now), s_cfg.timeSaved) || !SecLocal(s_cfg.timeSaved, &t))
+        return;
+    VLog(L"часы: при запуске %02u.%02u.%04u %02u:%02u - раньше сохранённого, ставлю %02u.%02u.%04u %02u:%02u", now.wDay,
+         now.wMonth, now.wYear, now.wHour, now.wMinute, t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute);
+    ClockSet(t);
+}
+
+// The guard on, the clock right: set by another (Navitel's own GPS time, its FixupClock) more than 10 min off - put
+// back where the ticks put it. Else the mark moves on, and time.saved every 10 min.
+static bool ClockGoodTick(const SYSTEMTIME& now)
+{
+    __int64 expected = s_clockSeen + (__int64)(DWORD)(GetTickCount() - s_clockSeenTick) / 1000;
+    SYSTEMTIME t;
+    if (s_clockHave && s_cfg.gpsGuard && s_clockTrusted && ClockJumped(expected, LocalSec(now), kGuardStepSec) &&
+        SecLocal(expected, &t)) {
+        static DWORD s_logged;
+        if (!s_logged || GetTickCount() - s_logged >= 60000) {
+            s_logged = GetTickCount() | 1;
+            VLog(L"часы: сдвинуты не VestaHome на %02u.%02u.%04u %02u:%02u - возвращаю %02u:%02u (защита от ложного GPS)",
+                 now.wDay, now.wMonth, now.wYear, now.wHour, now.wMinute, t.wHour, t.wMinute);
+        }
+        ClockSet(t);
+        return true;
+    }
+    ClockSeen(now);
+    static DWORD s_savedTick;
+    if ((!s_savedTick || GetTickCount() - s_savedTick >= 600000) && (!s_cfg.gpsGuard || s_clockTrusted)) {
+        s_savedTick = GetTickCount() | 1;
+        ClockSave(now);
+    }
+    return true;
 }
 
 // The clock watched (sheet 22: twice 2007-03-21 at the same time of day - 1024 weeks back, the GPS week's rollover,
@@ -999,24 +1089,21 @@ static void GpsTimeSync(const Gps& g)   // (each fix; one not fresh does not run
 // after a good one - put back (the MCU's too).
 static void ClockWatchTick()   // once a second
 {
-    static SYSTEMTIME s_good;
-    static DWORD s_goodTick;
-    static bool s_have;
+    static bool s_started;
     SYSTEMTIME now;
     GetLocalTime(&now);
-    if (now.wYear >= 2020) {
-        s_good = now;
-        s_goodTick = GetTickCount();
-        s_have = true;
+    if (!s_started) {
+        s_started = true;
+        ClockStartRaise(now);
         return;
     }
-    if (!s_have)
+    if (now.wYear >= 2020 && ClockGoodTick(now))
         return;
-    SYSTEMTIME t = s_good;
+    if (!s_clockHave)
+        return;
+    SYSTEMTIME t;
     FILETIME ft;
-    if (!SystemTimeToFileTime(&t, &ft))
-        return;
-    __int64 guess = *(__int64*)&ft + (__int64)(GetTickCount() - s_goodTick) * 10000, back;
+    __int64 guess = s_clockSeen * 10000000 + (__int64)(DWORD)(GetTickCount() - s_clockSeenTick) * 10000, back;
     // GPS week rollovers (1024 weeks, Navitel's GPSEpoch): the rolled time plus those is exact; the guess from the
     // tick drifted 1-6 s a time (05.11: 16 times in 3 min) - kept only when no rollover comes near it
     FILETIME nf;
@@ -1062,12 +1149,19 @@ static DWORD WINAPI NetTimeThread(LPVOID)
     return 0;
 }
 
+// The net's date wanted: no real date, or the guard on and the clock not right yet this start (raised to time.saved:
+// behind by the car's stop - the net's time taken however far, it is not the GPS).
+static bool NetTimeWanted(const SYSTEMTIME& now)
+{
+    return now.wYear < 2020 || (s_cfg.gpsGuard && !s_clockTrusted);
+}
+
 static void NetTimeTick()   // once a second
 {
     static DWORD s_ntTick;
     SYSTEMTIME now;
     GetLocalTime(&now);
-    if (!s_cfg.gpsTime || now.wYear >= 2020 || (s_ntTick && GetTickCount() - s_ntTick < 60000))
+    if (!s_cfg.gpsTime || !NetTimeWanted(now) || (s_ntTick && GetTickCount() - s_ntTick < 60000))
         return;
     s_ntTick = GetTickCount() | 1;
     if (InterlockedExchange((LONG*)&s_ntBusy, 1))
@@ -1083,8 +1177,9 @@ static void NetTimeTake()   // WM_APP_NETTIME
 {
     SYSTEMTIME t = s_ntUtc, now;
     GetLocalTime(&now);
-    if (now.wYear >= 2020 || !AddMinutes(&t, s_cfg.tzMin))   // (GPS was first)
+    if (!NetTimeWanted(now) || !AddMinutes(&t, s_cfg.tzMin))   // (GPS was first)
         return;
+    s_clockTrusted = true;
     VLog(L"часы: дата из сети %02u.%02u.%04u %02u:%02u:%02u (UTC%+d мин), было %02u.%02u.%04u %02u:%02u", t.wDay,
          t.wMonth, t.wYear, t.wHour, t.wMinute, t.wSecond, s_cfg.tzMin, now.wDay, now.wMonth, now.wYear, now.wHour,
          now.wMinute);
@@ -1107,6 +1202,7 @@ static void TzStep(int dir)
     GetLocalTime(&t);
     if (AddMinutes(&t, m - s_cfg.tzMin))
         ClockSet(t);
+    s_clockTrusted = true;   // (by hand)
     VLog(L"часовой пояс: %+d -> %+d мин", s_cfg.tzMin, m);
     s_cfg.tzMin = m;
     memset(&s_gpsClock, 0, sizeof(s_gpsClock));
@@ -1124,6 +1220,7 @@ static void ClockStep(bool hour, int dir)
         t.wMinute = (WORD)((t.wMinute + dir + 60) % 60);
     t.wSecond = 0;
     t.wMilliseconds = 0;
+    s_clockTrusted = true;
     ClockSet(t);
     VLog(L"часы вручную: %02u:%02u", t.wHour, t.wMinute);
 }

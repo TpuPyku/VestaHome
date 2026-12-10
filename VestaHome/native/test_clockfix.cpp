@@ -238,8 +238,70 @@ static void TestGpsEdges()   // the limits to the millisecond
     }
 }
 
+// "Защита от ложного GPS" (the user 2026-12-10: a jammed or false GPS made the clock jump, the date back to 2005):
+// fixes every 3 s from GPS time t, tick k, n of them, the clock off by d; the last one's answer
+static int Run(GpsClock* c, __int64 t, DWORD k, int n, __int64 d)
+{
+    int how = GCLK_WAIT;
+    for (int i = 0; i < n; i++)
+        how = Step(c, t + 3 * i, k + 3000 * i, d);
+    return how;
+}
+
+static void Guarded(GpsClock* c, bool trusted, __int64 floorSec)
+{
+    memset(c, 0, sizeof(*c));
+    c->guard = true;
+    c->trusted = trusted;
+    c->floorSec = floorSec;
+}
+
+static void TestGpsGuard()
+{
+    GpsClock c;
+    const __int64 F = 1000000, kDay = 86400;
+    for (int i = 0; i < 4; i++) {   // the clock right this start: 10 min either way, no more
+        static const __int64 kD[4] = { 600, 601, -600, -601 };
+        Guarded(&c, true, F);
+        Check(Run(&c, F, 5000, 2, kD[i]) == (i % 2 ? GCLK_REFUSED : GCLK_SET), "trusted: 10 min at most");
+    }
+    Guarded(&c, true, F);
+    Check(Run(&c, F + kDay, 5000, 60, kDay) == GCLK_REFUSED, "trusted: a day off - never, however long it runs");
+    // after the start (the clock raised to the saved time): the GPS not before it, at most 30 days after, 2 min steady
+    Guarded(&c, false, F);
+    Check(Run(&c, F + kDay, 5000, 40, kDay) == GCLK_REFUSED, "a day after the saved time, run 117 s - not yet");
+    Check(Step(&c, F + kDay + 120, 5000 + 120000, kDay) == GCLK_SET && c.trusted, "run 120 s - set, trusted then");
+    Check(Step(&c, F + kDay + 123, 5000 + 123000, kDay + 700) == GCLK_REFUSED, "trusted after it: 10 min again");
+    Guarded(&c, false, F);
+    Check(Run(&c, F - 10, 5000, 50, -kDay) == GCLK_REFUSED, "before the saved time (2005) - never");
+    for (int i = 0; i < 2; i++) {
+        Guarded(&c, false, F);
+        Check(Run(&c, F + 30 * kDay + i - 120, 5000, 41, 30 * kDay) == (i ? GCLK_REFUSED : GCLK_SET),
+              "30 days after the saved time - yes, a second more - no");
+    }
+    Guarded(&c, false, F);
+    Check(Run(&c, F - 120, 5000, 41, -kDay) == GCLK_SET, "just the saved time (its last second) - yes");
+    Guarded(&c, false, 0);
+    Check(Run(&c, F, 5000, 41, kDay) == GCLK_SET, "nothing saved yet: 2 min steady is enough");
+    Guarded(&c, false, F);
+    Check(Run(&c, F, 5000, 2, 599) == GCLK_SET, "after the start, 10 min off: at once");
+    Guarded(&c, false, F);
+    Run(&c, F + kDay, 5000, 35, kDay);   // 102 s steady, then the GPS time jumps (not as the ticks): run anew
+    Check(Run(&c, F + kDay + 500, 5000 + 105000, 20, kDay) == GCLK_REFUSED, "a jump starts the 2 min again");
+    Guarded(&c, false, F);
+    Check(Run(&c, F, 5000, 2, 20) == GCLK_FIRST && c.trusted, "found right (30 s) - trusted");
+    memset(&c, 0, sizeof(c));
+    Check(Run(&c, F - 10, 5000, 2, -kDay) == GCLK_SET, "the guard off: any time taken, as before");
+    // the clock set not by us (Navitel's own GPS time) while trusted; the saved time at the start
+    Check(!ClockJumped(1000, 1600, 600) && ClockJumped(1000, 1601, 600) && ClockJumped(1000, 399, 600) &&
+          !ClockJumped(1000, 400, 600), "a jump: more than 10 min from where the ticks put it");
+    Check(ClockBelowSaved(999, 1000) && !ClockBelowSaved(1000, 1000) && !ClockBelowSaved(5, 0) && ClockBelowSaved(0, 1),
+          "below the saved time: raised to it (none saved - never)");
+}
+
 int main()
 {
+    TestGpsGuard();
     TestMcu();
     TestHttp();
     TestGpsSteady();

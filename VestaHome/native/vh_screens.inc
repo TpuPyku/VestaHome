@@ -1636,8 +1636,8 @@ static void GpsPortText(wchar_t* s, int n);
 static void GpsBaudText(wchar_t* s, int n);
 static void GpsStatusText(wchar_t* s, int n, bool brief = false);
 
-// Seven rows (kSetH, scrolled): the zone, the clock by hand (hours, minutes), its sync from GPS, the format, the main
-// screen's widgets, the add-ons. The GPS port went to "Car" (it is the CAN module's port), "Factory settings" to
+// Eight rows (kSetH, scrolled): the zone, the clock by hand (hours, minutes), its sync from GPS and its guard, the
+// format, the main screen's widgets, the add-ons. The GPS port went to "Car" (it is the CAN module's port), "Factory settings" to
 // "About the system".
 static const wchar_t* AccentName();   // (with the settings' data)
 
@@ -1657,7 +1657,7 @@ static void ScrSetGeneral(HDC dc)
     _snwprintf(hh, 8, L"%02d", t.wHour);
     _snwprintf(mm, 8, L"%02d", t.wMinute);
     Settings(dc, S_SETTINGS);
-    int y = SetScrollBegin(dc, 7);
+    int y = SetScrollBegin(dc, 8);
     SetRowS(dc, y, L"Часовой пояс", now);
     Stepper(dc, 464, y + 6 + kSetPad, 248, tz, 44, 19, A_TZ);
     SetRowS(dc, y += kSetHS, L"Часы");
@@ -1666,6 +1666,8 @@ static void ScrSetGeneral(HDC dc)
     Stepper(dc, 512, y + 6 + kSetPad, 200, mm, 44, 19, A_MINUTE);
     SetRowS(dc, y += kSetHS, L"Синхронизация по GPS");
     Toggle(dc, 640, y + 10 + kSetPad, T_GPS_TIME);
+    SetRowS(dc, y += kSetHS, L"Защита от ложного GPS", L"GPS поправляет часы не больше чем на 10 мин");
+    Toggle(dc, 640, y + 10 + kSetPad, T_GPS_GUARD);
     SetRowS(dc, y += kSetHS, L"Формат времени");
     Seg(dc, 512, y + 6 + kSetPad, 200, 44, fmt, 2, G_TIME_FMT);
     SetRowS(dc, y += kSetHS, L"Виджеты главной", NULL, false, A_SCREEN, S_SET_HOME);

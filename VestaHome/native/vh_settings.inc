@@ -59,6 +59,8 @@ struct Cfg {
     wchar_t gpsPort[16];               // the shell's NMEA port, only read
     DWORD   gpsBaud;                   // 0 = leave the speed the shell set
     bool    gpsTime;                   // set the clock from GPS
+    bool    gpsGuard;                  // "Защита от ложного GPS": GPS moves the clock 10 min at most (clockfix.h)
+    __int64 timeSaved;                 // the clock saved last (s, local, FILETIME / 1e7; 0 none): the start raises to it
     int     tzMin;                     // local time = UTC + this (minutes): the unit's own zone resets with the registry
     bool    camAlert, camSound;
     int     camOver;          // the beep: -1 always, else only above the camera's limit + camOver km/h
@@ -531,6 +533,10 @@ static void LoadCfg()
             s_cfg.gpsBaud = wcstoul(v, NULL, 10);
         } else if (!wcscmp(k, L"gps.time")) {
             s_cfg.gpsTime = CfgBool(v);
+        } else if (!wcscmp(k, L"time.gpsguard")) {
+            s_cfg.gpsGuard = CfgBool(v);
+        } else if (!wcscmp(k, L"time.saved")) {
+            s_cfg.timeSaved = _wtoi64(v);
         } else if (!wcscmp(k, L"time.tz")) {
             s_cfg.tzMin = _wtoi(v);
         } else if (!wcscmp(k, L"cam.alert")) {
@@ -899,6 +905,12 @@ static void SaveCfg()
         k = _snwprintf(text + n, 12000 - n, L"# net.mode: the internet over the air, wifi or pan (the BT modem: the "
                        L"Wi-Fi's radio kept off; Settings -> Network)\r\nnet.mode=%s\r\n",
                        s_cfg.netMode == NM_PAN ? L"pan" : L"wifi");
+        n += k > 0 ? k : 0;
+        k = _snwprintf(text + n, 12000 - n, L"# time.gpsguard: GPS moves the clock 10 min at most (a false or jammed "
+                       L"GPS; after the start: not before time.saved, 30 days after it at most, 2 min steady);\r\n"
+                       L"# time.saved: the clock last seen right (s since 1601, local; every 10 min): the start "
+                       L"raises the clock to it\r\ntime.gpsguard=%d\r\ntime.saved=%I64d\r\n", s_cfg.gpsGuard ? 1 : 0,
+                       s_cfg.timeSaved);
         n += k > 0 ? k : 0;
         k = _snwprintf(text + n, 12000 - n, L"# rvc.lines: the camera's guide lines - 0 classic, 1 as the stock shell, "
                        L"2 modern, 3 modern with the wheels' tracks\r\nrvc.lines=%d\r\n", s_cfg.rvcLines);

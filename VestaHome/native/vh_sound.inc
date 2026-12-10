@@ -504,6 +504,7 @@ static void CfgKeysDone()
 static void CfgToControls()
 {
     s_on[T_GPS_TIME] = s_cfg.gpsTime;
+    s_on[T_GPS_GUARD] = s_cfg.gpsGuard;
     s_on[T_W_GPS] = s_cfg.weatherGps;
     s_on[T_CAM_ALERT] = s_cfg.camAlert;
     s_on[T_PB_AUTO] = s_cfg.pbAuto != 0;
@@ -533,7 +534,7 @@ static void CfgToControls()
 
 static bool IsCfgToggle(int id)
 {
-    return id == T_GPS_TIME || id == T_W_GPS || id == T_CAM_ALERT ||
+    return id == T_GPS_TIME || id == T_GPS_GUARD || id == T_W_GPS || id == T_CAM_ALERT ||
            id == T_CAM_WEEKLY || id == T_VIDEO_MOVING || id == T_WIFI ||
            id == T_WIFI_AP_AUTO || id == T_SLIDES_OPEN || id == T_AUTOROTATE || id == T_NMEA_PORT ||
            id == T_NET_AUTO || id == T_PHONE_USB || id == T_PHONE_ANY;   // (all that ControlsToCfg keeps: test_cfgtoggles.py)
@@ -543,6 +544,7 @@ static void ControlsToCfg()
 {
     bool weather = s_cfg.weatherGps != s_on[T_W_GPS] || s_cfg.weatherProv != s_seg[G_WPROV];
     s_cfg.gpsTime = s_on[T_GPS_TIME];
+    s_cfg.gpsGuard = s_on[T_GPS_GUARD];
     s_cfg.weatherGps = s_on[T_W_GPS];
     s_cfg.camAlert = s_on[T_CAM_ALERT];
     {   // the beep: off / always / above the camera's limit by 0, 10, 20 km/h
