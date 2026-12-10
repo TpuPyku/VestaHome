@@ -7,6 +7,7 @@ enum { TIMER_CANREC = 40, TIMER_CANRECUI = 41, kCanRecLogMs = 120000 };   // (kC
 
 static volatile LONG s_canRecOn;      // the thread records
 static volatile LONG s_canThread;     // the COM3 thread runs: the recording, or the bridge alone (canrec.h)
+static bool s_canBootOff;             // "CAN-панель при запуске" off at this start: the loader left the panel off
 static volatile LONG s_canRecStop;    // "stop" pressed
 static volatile LONG s_canRecBytes;   // read so far
 static DWORD         s_canRecStart;
@@ -334,7 +335,7 @@ static void CanBridgeTick(DWORD now)
         VLog(L"CAN без панели: панель запущена - COM3 отдаю ей");
         CanThreadStop();
     }
-    if (!VCan3OwnWanted(true, runs, now - s_up, s_canThread != 0))
+    if (!VCan3OwnWanted(true, runs, now - s_up, s_canThread != 0, s_canBootOff))   // (off: at once, 2026-12-10)
         return;
     CanCsMake();
     s_canRecStop = 0;

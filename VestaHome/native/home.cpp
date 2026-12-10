@@ -710,6 +710,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         BuildButtons();
         CanPanelOwnOff();
         s_on[T_CANPANEL] = CanPanelAutoOn();
+        s_canBootOff = !s_on[T_CANPANEL];   // (the flag the loader read at this boot: COM3 at once, no minute's wait)
         SetTimer(hwnd, 1, 1000, NULL);
         CanRecAtStart();   // (branch canrec: this boot left the CAN panel off for its COM3)
         UpdArmedLook();    // (our boot install armed: the card must stay in - vh_update.inc)
