@@ -1093,8 +1093,13 @@ static void DoActionOn(const Btn& b)
         WifiInfo w;
         WifiGet(&w);
         WifiApManual(!(w.state == WIFI_AP && !w.apAuto));
+        s_apAa.held = false;   // (by hand now: not put down for AA)
         break;
     }
+    case A_WIFIAPAA:   // "Для Android Auto": the access point at the phone's request (the user 2026-12-10)
+        s_cfg.wifiApAa = !s_cfg.wifiApAa;
+        CfgSoon(500);
+        break;
     case A_PAGESTEP: {   // a paged list's arrows (kPagers: the tasks)
         const Pager* p = PagerOf(s_screen);
         int to;

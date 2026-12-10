@@ -126,6 +126,7 @@ struct Cfg {
     int     photoInterval;             // the slide show's seconds
     bool    photoFill, photoSlides, photoAutoRot;   // fill the screen / the slide show on opening / EXIF turn
     bool    wifiApAuto;                // the access point for a phone, automatically (wifi.cpp WifiApSetup)
+    bool    wifiApAa;                  // "Для Android Auto": the access point at the phone's request (apaa.h)
     wchar_t wifiApSsid[33], wifiApPass[65];
     bool    rvcInvert;                 // the trajectory bends the other way (the CAN angle's sign)
     int     rvcLines;                  // the guide lines' look, RVC_LINES_* (VestaCore vrvc.h; "Car", 2026-11-25)
@@ -700,6 +701,8 @@ static void LoadCfg()
             s_cfg.saverMin = _wtoi(v) < 0 ? 0 : _wtoi(v) > 60 ? 60 : _wtoi(v);
         } else if (!wcscmp(k, L"wifi.ap.auto")) {
             s_cfg.wifiApAuto = CfgBool(v);
+        } else if (!wcscmp(k, L"wifi.ap.aa")) {
+            s_cfg.wifiApAa = CfgBool(v);
         } else if (!wcscmp(k, L"net.op")) {
             s_cfg.netOp = _wtoi(v);
         } else if (!wcscmp(k, L"net.apn")) {
@@ -852,7 +855,8 @@ static void SaveCfg()
         L"# photo.*: the photos' folder, the slide show's seconds, fill the screen, the slide show on opening, EXIF turn\r\n"
         L"photo.dir=%s\r\nphoto.file=%s\r\nphoto.interval=%d\r\nphoto.fill=%d\r\nphoto.slides=%d\r\nphoto.autorotate=%d\r\n"
         L"# wifi.ap.*: the unit's own access point for a phone with its hotspot on 5 GHz (auto: when no known network)\r\n"
-        L"wifi.ap.ssid=%s\r\nwifi.ap.pass=%s\r\nwifi.ap.auto=%d\r\n"
+        L"# wifi.ap.aa: up when wireless Android Auto asks for it (VestaAuto), down a minute after the phone is gone\r\n"
+        L"wifi.ap.ssid=%s\r\nwifi.ap.pass=%s\r\nwifi.ap.auto=%d\r\nwifi.ap.aa=%d\r\n"
         L"# net.*: the USB modem (Settings -> Network): the operator (0 by the SIM, then the presets, then own), APN,\r\n"
         L"# login, password; net.auto: dial when it is in; net.phoneusb: the phone by cable (Android Auto, modem); net.phoneany: any maker's\r\n"
         L"net.op=%d\r\nnet.apn=%s\r\nnet.user=%s\r\nnet.pass=%s\r\nnet.auto=%d\r\nnet.phoneusb=%d\r\nnet.phoneany=%d\r\n"
@@ -867,7 +871,7 @@ static void SaveCfg()
         s_cfg.radioStation, s_cfg.rvcInvert, s_cfg.wifiOn, s_cfg.nmeaPort, s_cfg.nmeaCom, s_cfg.saverMin, s_cfg.startMax, s_cfg.keyVol, s_cfg.time12, s_cfg.carSens[0], s_cfg.carSens[1], s_cfg.carSens[2], s_cfg.tank, s_cfg.themeMode, s_cfg.lightMode, homeWg, s_cfg.uiScreen, s_cfg.uiSource, s_cfg.uiMedia, s_cfg.btLast,
         s_cfg.btOwner == BTO_OBD ? L"obd" : L"phone", s_cfg.btPower ? 1 : 0, s_cfg.favs, s_obdAddr, s_cfg.obdWifi ? 1 : 0, s_cfg.obdWifiAddr, s_cfg.photoDir, s_cfg.photoFile, s_cfg.photoInterval, s_cfg.photoFill,
         s_cfg.photoSlides, s_cfg.photoAutoRot,
-        s_cfg.wifiApSsid, s_cfg.wifiApPass, s_cfg.wifiApAuto, s_cfg.netOp, s_cfg.netApn, s_cfg.netUser,
+        s_cfg.wifiApSsid, s_cfg.wifiApPass, s_cfg.wifiApAuto, s_cfg.wifiApAa ? 1 : 0, s_cfg.netOp, s_cfg.netApn, s_cfg.netUser,
         s_cfg.netPass, s_cfg.netAuto, s_cfg.phoneUsb, s_cfg.phoneAny, s_cfg.volAlgo, s_cfg.naviMix);
     if (n < 0)
         return;

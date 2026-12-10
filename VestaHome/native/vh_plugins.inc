@@ -436,6 +436,43 @@ static int AddonSoundPlug()
 }
 
 // "playing" (plugin-api.md 7.3): what the add-on's music plays now
+// The access point for wireless Android Auto (the user 2026-12-10, apaa.h): VestaAuto's "wifi.ap on=1" when the
+// phone opens AA's channel over Bluetooth, "on=0" (or its "bye") when it is gone - down a minute later.
+static ApAa    s_apAa;
+static wchar_t s_apAaWho[24];   // the add-on that asked
+
+static void ApAaAskNow(const wchar_t* who, bool on)
+{
+    if (!on && wcscmp(who, s_apAaWho))
+        return;   // (another add-on's bye)
+    WifiInfo w;
+    WifiGet(&w);
+    bool apUp = w.state == WIFI_AP && !w.apAuto, held = s_apAa.held;
+    int r = ApAaAsk(&s_apAa, on, s_cfg.wifiApAa, apUp, GetTickCount());
+    if (r == APAA_REFUSED)
+        VLog(L"wifi: %s просит точку доступа - «Для Android Auto» выключено (Настройки → Wi-Fi)", who);
+    else if (r == APAA_UP) {
+        wcsncpy(s_apAaWho, who, 23);
+        if (!held)
+            VLog(L"wifi: точка доступа для Android Auto (%s)%s", who, s_cfg.wifiOn ? L"" : L" - но Wi-Fi выключен");
+        WifiApManual(true);
+    } else if (!on && held)
+        VLog(L"wifi: %s - телефон ушёл, точка доступа ещё минуту", who);
+}
+
+static bool ApAaMode()
+{
+    return s_cfg.wifiApAa;
+}
+
+static void ApAaTickNow()   // once a second
+{
+    if (ApAaTick(&s_apAa, s_cfg.wifiApAa, GetTickCount()) != APAA_DOWN)
+        return;
+    VLog(L"wifi: точка доступа для Android Auto выключена - Wi-Fi как был");
+    WifiApManual(false);
+}
+
 static void PlugPlaying(Plugin* p, const wchar_t* cmd)
 {
     wchar_t v[16];
@@ -758,6 +795,9 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         VLog(L"навигация: %s %s", p->id, v[0] == L'1' ? L"взяло навигацию" : L"отдало навигацию");
     } else if (!wcscmp(verb, L"playing")) {
         PlugPlaying(p, cmd);
+    } else if (!wcscmp(verb, L"wifi.ap")) {   // wireless Android Auto: the phone wants the access point / is gone
+        VhapField(cmd, L"on", v, 4);
+        ApAaAskNow(p->id, v[0] == L'1');
     } else if (!wcscmp(verb, L"nav")) {
         VNavParse(cmd, &s_nav);
         s_navPlug = (int)(p - s_plug);
@@ -765,6 +805,7 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
             RedrawArea(0, 0, 800, 56);
     } else if (!wcscmp(verb, L"bye")) {
         VLog(L"дополнение: %s отключилось", p->id);
+        ApAaAskNow(p->id, false);   // (gone with its phone: the access point down a minute later)
         if (s_navPlug == (int)(p - s_plug))
             s_navPlug = -1;
         if (s_plugSound == (int)(p - s_plug))

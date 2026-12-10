@@ -111,6 +111,7 @@
 #include "slide.h"     // a page sliding over the still background
 #include "cover.h"     // the track's cover: in its tag or its folder
 #include "radiodb.h"   // the FM station by the city and the frequency, its logo by its name
+#include "apaa.h"      // the access point for wireless Android Auto, at the phone's request
 #include "clockfix.h"  // the date from the net's Date header (the MCU's clock: VestaStub)
 #include "btkick.h"    // the phone's music sink shaken once its stream is live
 #include "btcmdlog.h"  // the Bluetooth commands and their outcome in the log
@@ -198,7 +199,7 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
               A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN,
-              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL };
+              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL, A_WIFIAPAA };
 
 // S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
 // S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome) and S_REBOOT (the knob held) are windows over the previous screen.
@@ -969,6 +970,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             BtOwnerTick();
             ObdWifiTick();
             ClockWatchTick();
+            ApAaTickNow();
             static int s_mixTicks;
             if (++s_mixTicks % 2 == 0)
                 NaviMixTick();
