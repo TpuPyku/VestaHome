@@ -1,6 +1,7 @@
 // pecheck.cpp - a PE's facts and export names from its bytes (pecheck.h). Every read is bounded by the reader itself
 // (out of the file: 0), so a short or broken file reads as "not a PE" or "no exports", never past its end.
 #include <string.h>
+#include <wchar.h>
 #include "pecheck.h"
 
 struct Pe {
@@ -136,4 +137,44 @@ int FwVersion(const unsigned char* b, int len, int part)
             return (v[2] - '0') * 1000 + (v[3] - '0') * 100 + (v[5] - '0') * 10 + (v[6] - '0');
     }
     return 0;
+}
+
+// ---- the programs a file names (PeExeNames): its words that end ".exe"
+
+static void ExeWord(const wchar_t* w, int n, wchar_t (*out)[96], int cap, int* k)
+{
+    if (n < 5 || n > 95 || *k >= cap || _wcsnicmp(w + n - 4, L".exe", 4))
+        return;
+    for (int i = 0; i < *k; i++)
+        if ((int)wcslen(out[i]) == n && !_wcsnicmp(out[i], w, n))
+            return;   // (once: G3NavHMI.exe and G3NAVHMI.EXE are one)
+    wcsncpy(out[*k], w, n);
+    out[(*k)++][n] = 0;
+}
+
+// One pass over b: step 1 - its ASCII characters, 2 - its UTF-16LE ones from byte `from`
+static void ExeWords(const unsigned char* b, int len, int step, int from, wchar_t (*out)[96], int cap, int* k)
+{
+    wchar_t w[96];
+    int n = 0;   // (96: too long - none, not its tail)
+    for (int i = from; i + step <= len; i += step) {
+        unsigned c = step == 1 ? b[i] : (unsigned)(b[i] | b[i + 1] << 8);
+        if (c > 0x20 && c < 0x7F) {
+            if (n < 96)
+                w[n++] = (wchar_t)c;
+            continue;
+        }
+        ExeWord(w, n, out, cap, k);
+        n = 0;
+    }
+    ExeWord(w, n, out, cap, k);
+}
+
+int PeExeNames(const unsigned char* b, int len, wchar_t (*out)[96], int cap)
+{
+    int k = 0;
+    ExeWords(b, len, 1, 0, out, cap, &k);
+    ExeWords(b, len, 2, 0, out, cap, &k);
+    ExeWords(b, len, 2, 1, out, cap, &k);
+    return k;
 }

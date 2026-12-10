@@ -27,3 +27,8 @@ int  FwKnown(int part, unsigned stamp);
 // The vendor's version string "Itelma_TR8005_14_0<part>_<aa>.<bb>" (any letter case) in b: aabb (4125), 0 none.
 // part 2 - the shell's SW (27.0.0.<aabb>), 1 - the MCU's (TR8005-<aabb>, its 0x7902 answer), 3 - the OS's.
 int  FwVersion(const unsigned char* b, int len, int part);
+
+// The programs b names: the words ending ".exe" (any letter case; a word - printable characters without spaces) in
+// its ASCII and UTF-16LE runs of 4 characters on; each once (letter case not counted), into out; the count (cap at
+// most).
+int  PeExeNames(const unsigned char* b, int len, wchar_t (*out)[96], int cap);

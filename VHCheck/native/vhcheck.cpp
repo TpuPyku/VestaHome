@@ -221,10 +221,69 @@ static void Files()
         L"\\ResidentFlash\\dll\\xBtProt.dll",
         L"\\ResidentFlash\\navigation\\app\\Config\\ExternNavi.cfg", L"\\ResidentFlash\\SwUpdate.flag",
         L"\\ResidentFlash\\CreateProcessFail.flag",
+        // the rescue's way (Main.exe starts SwDnl: the card's, else these) and the CAN panel 1.3.5's start (2026-12-10)
+        L"\\ResidentFlash\\SwDnl.exe", L"\\ResidentFlash\\SwDnl_bk.exe", L"\\Windows\\SwDnl.exe",
+        L"\\Windows\\StartUp.exe", L"\\Windows\\InitApp.exe",
     };
     Log(L"== файлы");
     for (int i = 0; i < (int)(sizeof(kFiles) / sizeof(kFiles[0])); i++)
         FileFacts(Firm(kFiles[i]), NULL, false);
+}
+
+// ---------------------------------------------------------------- who starts the shell
+
+// A name of n ending with `tail` - all of it, or after a backslash (letter case not counted)
+static bool Names(wchar_t (*n)[96], int k, const wchar_t* tail)
+{
+    int t = (int)wcslen(tail);
+    for (int i = 0; i < k; i++) {
+        int l = (int)wcslen(n[i]);
+        if (l >= t && !_wcsicmp(n[i] + l - t, tail) && (l == t || n[i][l - t - 1] == L'\\'))
+            return true;
+    }
+    return false;
+}
+
+// The programs a launcher names (its .exe strings), and its answer: does it start the shell where our loader goes
+static void Launcher(const wchar_t* path)
+{
+    if (GetFileAttributes(Firm(path)) == 0xFFFFFFFF) {
+        Log(L"  %s: нет", path);
+        return;
+    }
+    int len = 0;
+    unsigned char* b = ReadAll(Firm(path), &len, 8 * 1024 * 1024);
+    if (!b) {
+        Log(L"  %s: есть, как файл не читается (модуль ПЗУ)", path);
+        return;
+    }
+    static wchar_t n[40][96];
+    int k = PeExeNames(b, len, n, 40);
+    free(b);
+    static wchar_t line[1600];
+    line[0] = 0;
+    for (int i = 0; i < k && wcslen(line) + wcslen(n[i]) + 3 < 1600; i++) {
+        wcscat(line, L" ");
+        wcscat(line, n[i]);
+    }
+    Log(L"  %s называет:%s", path, k ? line : L" ничего");
+    bool shell = Names(n, k, L"G3NavHMI.exe"), init = Names(n, k, L"Init.exe"), dnl = Names(n, k, L"SwDnl.exe");
+    if (shell || init || dnl)
+        Sum(L"%s запускает: G3NavHMI.exe %s, Init.exe %s, SwDnl %s", path, shell ? L"да" : L"нет",
+            init ? L"да" : L"нет", dnl ? L"да" : L"нет");
+}
+
+// The user 2026-12-10 (MAIN/HU_logs/canpanel logs/NOINIT): the CAN panel 1.3.5 runs from the OS's [init] Launch98,
+// no \Windows\Init.exe - the installer refuses it. Does its Main start G3NavHMI.exe as the stock one does?
+static void StartChain()
+{
+    Log(L"== кто запускает оболочку (имена .exe в запускающих программах)");
+    static const wchar_t* const kLaunchers[] = {
+        L"\\Windows\\main.exe", L"\\ResidentFlash\\Main.exe", L"\\Windows\\Init.exe", L"\\Windows\\StartUp.exe",
+        L"\\Windows\\InitApp.exe",
+    };
+    for (int i = 0; i < (int)(sizeof(kLaunchers) / sizeof(kLaunchers[0])); i++)
+        Launcher(kLaunchers[i]);
 }
 
 // ---------------------------------------------------------------- the firmware
@@ -529,7 +588,12 @@ static void Processes()
     for (BOOL ok = s_p1(h, &e); ok; ok = s_pn(h, &e)) {
         wchar_t mods[500];
         Modules(e.th32ProcessID, mods, 500);
-        Log(L"  %s pid %08X, потоков %u:%s", e.szExeFile, e.th32ProcessID, e.cntThreads, mods);
+        wchar_t parent[MAX_PATH];   // (who started it: the shell's and the CAN panel's starter, 2026-12-10)
+        if (!ExeOf(e.th32ParentProcessID, parent, MAX_PATH))
+            _snwprintf(parent, MAX_PATH, L"pid %08X", e.th32ParentProcessID);
+        Log(L"  %s pid %08X от %s, потоков %u:%s", e.szExeFile, e.th32ProcessID, parent, e.cntThreads, mods);
+        if (!_wcsicmp(e.szExeFile, L"G3NavHMI.exe") || !_wcsicmp(e.szExeFile, L"can_panel.exe"))
+            Sum(L"%s запущен от %s", e.szExeFile, parent);
         _wcslwr(mods);
         if (wcsstr(mods, L"spipowermgr.dll") && wcslen(mcu) + wcslen(e.szExeFile) + 3 < 200) {
             wcscat(mcu, L" ");
@@ -987,11 +1051,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
     MEMORYSTATUS ms;
     ms.dwLength = sizeof(ms);
     GlobalMemoryStatus(&ms);
-    Log(L"=== VHCheck 1.6: ОС %u.%u.%u, память свободно %u из %u КБ", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber,
+    Log(L"=== VHCheck 1.7: ОС %u.%u.%u, память свободно %u из %u КБ", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber,
         ms.dwAvailPhys / 1024, ms.dwTotalPhys / 1024);
     bool th = Toolhelp();
     Firmware();
     Files();
+    StartChain();
     Functions();
     Registry();
     if (th)
@@ -1026,6 +1091,7 @@ int wmain(int argc, wchar_t** argv)   // the PC: VHCheckPC.exe <folders of an un
     Log(L"=== VHCheckPC 1.0: %d папок", s_nroots);
     Firmware();
     Files();
+    StartChain();
     Functions();
     Log(L"=== конец");
     return 0;

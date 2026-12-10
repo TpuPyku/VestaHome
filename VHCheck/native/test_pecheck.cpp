@@ -185,8 +185,58 @@ static void TestFileVersion()
     Check(PeFileVersion(e, len, v) && v[0] == 1 && v[1] == 3 && v[2] == 6 && v[3] == 0, "real: CAN panel 1.3.6.0");
 }
 
+// The programs a launcher names (the user 2026-12-10: the CAN panel 1.3.5 without Init.exe - does its main.exe start
+// the shell, G3NavHMI.exe, where our loader goes?)
+static bool HasExe(wchar_t (*n)[96], int k, const wchar_t* want)
+{
+    for (int i = 0; i < k; i++)
+        if (!wcscmp(n[i], want))
+            return true;
+    return false;
+}
+
+static void TestExeNames()
+{
+    static unsigned char b[512];
+    wchar_t n[8][96];
+    memset(b, 0, sizeof(b));
+    const char* a = "xx MAIN: ERR CreateProcess G3NavHMI.exe ! err\\SDMemory\\SwDnl.EXE";
+    memcpy(b + 1, a, strlen(a));
+    const wchar_t* w = L"\\ResidentFlash\\navigation\\app\\G3NavHMI.exe";
+    memcpy(b + 100, w, wcslen(w) * 2);
+    const wchar_t* w2 = L"G3NAVHMI.EXE init.exe";
+    memcpy(b + 300, w2, wcslen(w2) * 2);
+    int k = PeExeNames(b, sizeof(b), n, 8);
+    Check(k == 4, "exe names: four, each once (letter case not counted)");
+    Check(HasExe(n, k, L"G3NavHMI.exe") && HasExe(n, k, L"err\\SDMemory\\SwDnl.EXE"), "exe names: ASCII ones, as written");
+    Check(HasExe(n, k, L"\\ResidentFlash\\navigation\\app\\G3NavHMI.exe"), "exe names: a UTF-16 path");
+    Check(HasExe(n, k, L"init.exe"), "exe names: the second word of a UTF-16 run");
+    Check(PeExeNames(b, sizeof(b), n, 2) == 2, "exe names: cap kept");
+    Check(PeExeNames((const unsigned char*)"a.ex", 4, n, 8) == 0, "exe names: none");
+    Check(PeExeNames((const unsigned char*)".exe", 4, n, 8) == 0, "exe names: no name before .exe");
+    Check(PeExeNames((const unsigned char*)"ab.exe", 6, n, 8) == 1 && !wcscmp(n[0], L"ab.exe"),
+          "exe names: from the first byte to the last");
+    Check(PeExeNames((const unsigned char*)"\x7F" "ab.exe", 7, n, 8) == 1 && !wcscmp(n[0], L"ab.exe"),
+          "exe names: DEL not a word's character");
+    memset(b, 0, sizeof(b));
+    const wchar_t* odd = L"\x0430x.exe";   // (a Cyrillic letter: not a word's; at an odd byte)
+    memcpy(b + 11, odd, wcslen(odd) * 2);
+    Check(PeExeNames(b, sizeof(b), n, 8) == 1 && !wcscmp(n[0], L"x.exe"), "exe names: UTF-16 at an odd byte");
+    memset(b, 'a', 100);
+    memcpy(b + 100, "b.exe", 5);
+    Check(PeExeNames(b, 105, n, 8) == 0, "exe names: a word too long - none (not its tail)");
+    memset(b, 'a', 90);
+    memcpy(b + 90, "b.exe", 5);
+    Check(PeExeNames(b, 95, n, 8) == 1 && wcslen(n[0]) == 95, "exe names: 95 characters - still one");
+    memset(b, 'a', 91);
+    memcpy(b + 91, "b.exe", 5);
+    Check(PeExeNames(b, 96, n, 8) == 0, "exe names: 96 characters - none");
+    Check(PeExeNames((const unsigned char*)"a.exe b.exe", 11, n, 8) == 2, "exe names: two of one length - both");
+}
+
 int main()
 {
+    TestExeNames();
     TestFileVersion();
     TestVersion();
     TestFirmware();
