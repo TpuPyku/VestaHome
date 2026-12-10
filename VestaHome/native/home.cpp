@@ -936,7 +936,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DWORD now = GetTickCount();
             bool front = IsWindowVisible(hwnd) && GetForegroundWindow() == hwnd;
             static bool s_wasFront;   // (the user 2026-11-14: OSMapsCE closed - the saver at once: the minutes in
-            if (!s_lastTouch || (front && !s_wasFront))   // another program are use, not idle - counted from the return)
+            BtState bt;               // another program are use, not idle - counted from the return; a call too)
+            bool call = BtGet(&bt, NULL) && bt.call[0] != BT_CALL_NONE;
+            if (SaverIdleRestart(!s_lastTouch, front && !s_wasFront, call))
                 s_lastTouch = now;
             s_wasFront = front;
             if (s_screen != S_SAVER)

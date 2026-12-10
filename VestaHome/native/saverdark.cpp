@@ -5,3 +5,8 @@ bool SaverDarkWanted(bool saverShown, bool black, bool camera, bool call, DWORD 
 {
     return saverShown && black && !camera && !call && sinceSaverMs >= kSaverDarkMs;
 }
+
+bool SaverIdleRestart(bool never, bool cameFront, bool call)
+{
+    return never || cameFront || call;
+}
