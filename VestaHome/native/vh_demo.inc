@@ -82,10 +82,12 @@ static const DmMsg kDmBoot[] = {
 static const DmMsg kDmRadioSets[] = {
     { 0x0920, 3, { 0, 1, 0 } }, { 0x0921, 3, { 0, 0, 1 } }, { 0x0924, 3, { 0, 0, 1 } }, { 0x092D, 3, { 0, 0, 0 } },
     { 0x092E, 3, { 0, 0, 0 } } };
-// The unit's details ("О системе", after the product info's request): its BT address, the machine ID.
+// The unit's details ("О системе", after the product info's request): its BT address. No machine ID (0x4118 /
+// 0x4111 / 0x4112; the user 2026-12-11: VestaTrip took the demo's for the unit's and asked a key for it): the PC's
+// unit ID is its own (vlicense: the volume's serial), one and the same in VestaHome and the add-ons - and a demo ID
+// would be the same on every PC, one key for them all.
 static const DmMsg kDmInfo[] = {
-    { 0x7922, 8, { 0, 6, 0x00, 0x1D, 0xDE, 0x00, 0x00, 0x01 } }, { 0x7902, 5, { 0, 0, 1, 0x4B, 0x2D } },
-    { 0x4118, 5, { 0, 0x20, 0x26, 0xDE, 0x01 } }, { 0x4111, 5, { 0, 0x20, 0x26, 0x11, 0x22 } } };
+    { 0x7922, 8, { 0, 6, 0x00, 0x1D, 0xDE, 0x00, 0x00, 0x01 } }, { 0x7902, 5, { 0, 0, 1, 0x4B, 0x2D } } };
 
 static void DmPostText(unsigned short id, const unsigned char* head, int hn, const char* text)
 {
@@ -99,10 +101,9 @@ static void DmPostText(unsigned short id, const unsigned char* head, int hn, con
 
 static void DmInfo()
 {
-    static const unsigned char sw[5] = { 0, 0, 0, 0, 16 }, hw[5] = { 0, 3, 0, 0, 6 }, num[1] = { 0 };
+    static const unsigned char sw[5] = { 0, 0, 0, 0, 16 }, hw[5] = { 0, 3, 0, 0, 6 };
     DmPostText(0x7902, sw, 5, "VESTA.4120.DEMO.");
     DmPostText(0x7902, hw, 5, "HW 1.0");
-    DmPostText(0x4112, num, 1, "DEMO0000001");
     DmPostAll(kDmInfo, sizeof(kDmInfo) / sizeof(kDmInfo[0]));
 }
 
