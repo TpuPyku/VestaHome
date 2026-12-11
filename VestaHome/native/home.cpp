@@ -138,6 +138,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
 #include "wglayout.h"  // the main screen's widgets in their places
+#include "wggrid.h"    // ... on the free 6 x 4 grid (an ini of before taken over from wglayout's)
 #include "webcover.h"  // a song's cover from the net (Bluetooth, the internet radio)
 #include "callwin.h"   // an incoming call over any program
 #include "tonequeue.h" // the call's tones (the keypad in a call) one at a time
@@ -205,7 +206,7 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_KEYS, A_HOMEGPS, A_WXNOW, A_CAMFILE, A_CAMKIND, A_CAMCTRY, A_CAMDL, A_TZ,
               A_GPSPORT, A_GPSBAUD, A_HOUR, A_MINUTE, A_CANLOG, A_CANMARK, A_CANREC, A_CANRECMARK, A_MCULOG, A_MCUREQ, A_EQ, A_EQPRESET,
               A_BAL, A_FADE, A_BALCENTER, A_BALXY, A_AVTEST, A_AVDEV, A_PRESET, A_RKEY, A_REBOOTNO, A_BTMUSIC, A_BTCMD, A_RPAGE, A_RLIST, A_RSCAN, A_SNDVOL, A_PLAY, A_PREVTRK, A_NEXTTRK, A_SEEK, A_SHUFFLE, A_REPEAT,
-              A_MFILE, A_MUP, A_MALL, A_PHONECALL, A_PHONEANS, A_PHONEEND, A_PBCONTACT, A_PBDIAL, A_PBRELOAD, A_PBFAV, A_FAVDIAL, A_PBFIND, A_PBSIM, A_PBDEL, A_BTCONNECT, A_SHELL, A_PTYSEL, A_PTYGO, A_CARSENS, A_THEME, A_LIGHT, A_WGVIS, A_WGMOVE, A_PHFILE, A_PHSTEP, A_PHROT, A_PHSHOW, A_PHINT, A_SCROLL, A_USERWG, A_TASKTAB, A_TASKSORT, A_TASKKILL, A_TASKSWITCH, A_NAVCHIP,
+              A_MFILE, A_MUP, A_MALL, A_PHONECALL, A_PHONEANS, A_PHONEEND, A_PBCONTACT, A_PBDIAL, A_PBRELOAD, A_PBFAV, A_FAVDIAL, A_PBFIND, A_PBSIM, A_PBDEL, A_BTCONNECT, A_SHELL, A_PTYSEL, A_PTYGO, A_CARSENS, A_THEME, A_LIGHT, A_WGVIS, A_PHFILE, A_PHSTEP, A_PHROT, A_PHSHOW, A_PHINT, A_SCROLL, A_USERWG, A_TASKTAB, A_TASKSORT, A_TASKKILL, A_TASKSWITCH, A_NAVCHIP,
               A_TASKCLOSE, A_KEYFIELD, A_CLIPCOPY, A_CLIPPASTE, A_CLIPCLEAR, A_KEYEYE,
               A_VFILE, A_VUP, A_VPLAY, A_VPREV, A_VNEXT, A_VSEEK, A_VFULL,
               A_NRPLAY, A_NRSTEP, A_NRPICK, A_WIFINET, A_WIFIFORGET, A_WIFISCAN, A_PAGESTEP, A_WIFIAP,
@@ -213,7 +214,8 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
               A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN,
-              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL, A_WIFIAPAA, A_NAVIASK };
+              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL, A_WIFIAPAA, A_NAVIASK,
+              A_WGARRANGE, A_WGGRAB, A_WGSIZE, A_WGHIDE, A_WGEPAGE, A_WGADDLIST, A_WGUNDO, A_WGDONE };
 
 // S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
 // S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome), S_REBOOT (the knob held) and S_NAVIASK (Android Auto and OSMapsCE
@@ -229,7 +231,7 @@ enum Screen { S_HOME, S_RADIO, S_RADIO_LIST, S_RADIO_PTY, S_AUDIO, S_AUDIO_LIST,
               S_SET_VIDEO, S_SET_PHOTO, S_INFO, S_WARNING, S_VOLUME, S_SAVER, S_EXIT, S_REBOOT,
               S_CAR, S_APPS, S_EDIT, S_KEYS, S_FILES, S_DIAG, S_TEST_SCREEN, S_TEST_TOUCH, S_TEST_MEM,
               S_WSET_WEATHER, S_WSET_SPEED, S_WSET_CAR, S_SET_HOME, S_CAMDL, S_SET_CAR, S_TEST_CAN, S_TEST_MCU,
-              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_PLUGINS, S_PLUGTEXT, S_NAVIASK, S_NONE };
+              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_PLUGINS, S_PLUGTEXT, S_NAVIASK, S_WGEDIT, S_NONE };
 
 struct Btn {
     RECT        rc;
@@ -422,6 +424,7 @@ static bool VhSeen()
 #include "vh_tasks.inc"
 #include "vh_userwidgets.inc"
 #include "vh_widgetset.inc"
+#include "vh_homegrid.inc"   // (the grid's places, arranging them)
 #include "vh_textedit.inc"
 #include "vh_sound.inc"
 #include "vh_camdl.inc"
@@ -485,8 +488,11 @@ static void FingerMove(int x, int y)
         VidBarDrag(s_vt.x);
         return;
     }
+    if (HomeEditCarry())   // a widget carried / its corner pulled (arranging the main screen)
+        return;
     if (st != VT_DRAG)
         return;
+    KillTimer(s_wnd, TIMER_WGHOLD);   // (a swipe is no hold)
     if (!s_drag && !s_listDrag)
         FingerDragBegin();
     Scroll* ls = s_listDrag ? ListUnderFinger() : NULL;
@@ -596,6 +602,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_TIMER: {
+        if (wp == TIMER_WGHOLD) {   // a finger held still on the main screen: arranging its widgets
+            KillTimer(hwnd, TIMER_WGHOLD);
+            if (s_screen == S_HOME && !s_drag && !s_listDrag) {
+                s_pressed = -1;   // (the release does nothing)
+                HomeEditOpen();
+                Redraw();
+            }
+            return 0;
+        }
         if (wp == TIMER_CANREC) {   // can.log after the COM3 recording: enough (vh_canrec.inc)
             CanRecLogEnd();
             return 0;
@@ -865,7 +880,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 RECT wr;
                 DWORD sig = (DWORD)(s_trip.km * 10) * 1000 + s_trip.movingS / 60 + (DWORD)s_trip.maxKmh * 7919
                             + (DWORD)(s_trip.fuelL * 10) * 104729;
-                if (sig != s_tripSig && s_screen == S_HOME && IsWindowVisible(hwnd) && HomeRect(WG_TRIP, &wr)) {
+                static const int kTripIds[2] = { WG_TRIP, WG_TRIPPILL };
+                if (sig != s_tripSig && s_screen == S_HOME && IsWindowVisible(hwnd) && HomeRects(kTripIds, 2, &wr)) {
                     s_tripSig = sig;
                     RedrawArea(wr.left, wr.top, wr.right, wr.bottom);
                 }
@@ -874,11 +890,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             PlaceRemember();
             for (int u = 0; u < s_uwCount; u++) {   // the user widgets' data: re-read as often as each asks
                 UserWg& w = s_uw[u];
-                if (!WgShown(WG_COUNT + u) || GetTickCount() - w.readTick < (DWORD)w.refresh * 1000)
+                if (!UserWgUsed(u) || GetTickCount() - w.readTick < (DWORD)w.refresh * 1000)
                     continue;   // (a hidden one reads nothing)
                 w.readTick = GetTickCount();
                 RECT wr;
-                if (UserWgRead(w) && s_screen == S_HOME && IsWindowVisible(hwnd) && HomeRect(WG_COUNT + u, &wr))
+                int ids[2] = { WG_COUNT + u, u == TrafficUw() ? WG_TRAFPILL : WG_COUNT + u };   // (and its plate)
+                if (UserWgRead(w) && s_screen == S_HOME && IsWindowVisible(hwnd) && HomeRects(ids, 2, &wr))
                     RedrawArea(wr.left, wr.top, wr.right, wr.bottom);
             }
             if (s_cfgSoon && (int)(GetTickCount() - s_cfgSoonDue) >= 0) {
@@ -1388,7 +1405,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             WeatherRefresh();
         }
         RECT sr;
-        bool spd = s_screen == S_HOME && HomeRect(WG_SPEED, &sr);
+        static const int kSpeedIds[2] = { WG_SPEED, WG_SPEED2 };
+        bool spd = s_screen == S_HOME && HomeRects(kSpeedIds, 2, &sr);
         bool shown = spd || s_screen == S_WSET_SPEED || s_screen == S_SET_CAR ||
                      s_screen == S_TEST_CAN || s_screen == S_INFO;
         if (VhSeen() && (cam || (shown && GetTickCount() - s_drawTick >= 1000))) {
@@ -1461,6 +1479,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                                (s_btns[s_pressed].action == A_BTCMD &&
                                 (s_btns[s_pressed].arg == BT_CMD_NEXT || s_btns[s_pressed].arg == BT_CMD_PREV))))
             SetTimer(hwnd, TIMER_LONG, s_btns[s_pressed].action == A_PRESET ? 1200 : kLongMs, NULL);
+        else if (s_screen == S_HOME)   // held there: arranging the widgets (the user 2026-12-11)
+            SetTimer(hwnd, TIMER_WGHOLD, kWgHoldMs, NULL);
         SetCapture(hwnd);
         if (s_pressed >= 0 && s_screen != S_TEST_TOUCH)
             RedrawBtn(s_pressed);   // (only its pressed look)
@@ -1499,6 +1519,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONUP: {
         KillTimer(hwnd, TIMER_LONG);
+        KillTimer(hwnd, TIMER_WGHOLD);
         double vx, vy;   // (the pen-up point not used: a stray on the panel - the settled press point, the last shown)
         bool dragged = VTouchUp(&s_vt, GetTickCount(), &vx, &vy);
         if (s_kbBubble.n > 0) {   // the keyboard's bubble: the character picked
@@ -1550,6 +1571,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (was >= 0 && s_btns[was].action == A_VSEEK) {   // the video's bar: the seek where the finger left it
             VidBarUp(dragged ? s_vt.x : s_vt.px);
+            Redraw();
+            return 0;
+        }
+        if (s_edCarry >= 0) {   // a widget put down there
+            HomeEditDrop(dragged);
             Redraw();
             return 0;
         }

@@ -2358,9 +2358,14 @@ enum { TIMER_NAVANIM = 21, kNavShrinkMs = 120, kNavStepMs = 150, kNavFrameMs = 2
 static int   s_navFrom = -1, s_navTo = -1;
 static DWORD s_navStart;   // 0: not started yet
 
+// The bar (the Dusk mockup, the user 2026-12-11): equal cells on a glass plate 12..788 x 412..472 - the sections,
+// then day / night; the add-ons' buttons make them narrower, still equal.
+static int NavSlots() { return NavItems() + 1; }
+static bool BarLeft();   // (vh_homegrid.inc: screen.bar - the main screen's bar on the left)
+
 static int NavCxPos(int pos)   // the centre of a place: the sections, then day / night
 {
-    return 56 + pos * 688 / NavItems();
+    return 16 + (2 * pos + 1) * 768 / (2 * NavSlots());
 }
 
 static int NavCx(int i)
@@ -2368,16 +2373,19 @@ static int NavCx(int i)
     return NavCxPos(NavPos(i));
 }
 
-static int NavPillW(HDC dc, int i)   // with add-ons' buttons the places are narrow: the pill without its name
+static int NavPillW()   // the pill fills its cell
 {
-    int w = 18 + 24 + 8 + TextWidth(dc, NavLabel(i), 15, 700) + 18;
-    return NavItems() > 6 ? 64 : w;   // (a name would run into the neighbours' icons)
+    return 768 / NavSlots() - 8;
+}
+
+static bool NavLabelFits(HDC dc, int i)   // the icon and the name in the pill
+{
+    return 24 + 6 + TextWidth(dc, NavLabel(i), 14, 700) <= NavPillW() - 16;
 }
 
 static int NavPillX(int cx, int w)
 {
-    int x = cx - w / 2;
-    return x < 16 ? 16 : x + w > 784 ? 784 - w : x;
+    return cx - w / 2;
 }
 
 static int NavAnimMs()
@@ -2387,8 +2395,8 @@ static int NavAnimMs()
 
 static void NavAnimStart(int from, int to)
 {
-    if (from < 0 || to < 0 || from > 5 || to > 5 || from == to)
-        return;
+    if (from < 0 || to < 0 || from > 5 || to > 5 || from == to || (BarLeft() && (from == 0 || to == 0)))
+        return;   // (the bar on the left is the main screen's alone: no pill between the two bars)
     s_navFrom = from;
     s_navTo = to;
     s_navStart = 0;
@@ -2401,42 +2409,69 @@ static double Ease(double p)   // in and out
     return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
 }
 
-// The pill of section i at width w (44: a circle) with its orange icon and as much of its name as fits.
+// The pill of section i at width w (44: a circle) in the accent, its icon dark, its name when it is whole and fits.
 static void NavPill(HDC dc, int i, int w)
 {
-    int cx = NavCx(i), full = NavPillW(dc, i), x = NavPillX(cx, w), fx = NavPillX(cx, full);
-    RSoft(x, 426, w, 44, 22);
-    int ix = (cx - 12) + (fx + 18 - (cx - 12)) * (w - 44) / (full - 44 > 0 ? full - 44 : 1);   // centred -> its place
-    Ico(dc, NavIc(i), ix, 436, 24, kOrange);
-    if (w > 64) {   // the name, cut at the pill's right edge
-        int saved = SaveDC(dc);
-        IntersectClipRect(dc, x, 426, x + w - 12, 470);
-        T(dc, ix + 32, 454, NavLabel(i), 15, kOrange, 700);
-        RestoreDC(dc, saved);
+    int cx = NavCx(i), x = NavPillX(cx, w);
+    R(dc, x, 420, w, 44, 18, kOrange);
+    bool name = w >= NavPillW() && NavLabelFits(dc, i);
+    int lw = name ? 30 + TextWidth(dc, NavLabel(i), 14, 700) : 24;
+    Ico(dc, NavIc(i), cx - lw / 2, 430, 24, kInk);
+    if (name)
+        T(dc, cx - lw / 2 + 30, 447, NavLabel(i), 14, kInk, 700);
+}
+
+// The section i's button (and day / night after the sections): where it leads, its action, its icon.
+static void NavItemOf(int i, int active, Screen* to, Action* a, Icon* ic)
+{
+    bool night = i == NavItems();
+    *ic = !night ? NavIc(i) : s_night ? IC_SUN : IC_MOON;
+    *to = i == 2 ? s_media : i < 6 ? kNav[i].to : night ? S_NONE : S_PLUGINS;
+    *a = night ? A_NIGHT : i == active && s_histLen == 0 && s_screen == *to ? A_NONE : A_NAV;
+}
+
+// The bar on the left (screen.bar=1, the main screen only - 2.0): the same cells top to bottom on a glass plate
+// 12..88 x 64..468, the current one an accent square without its name.
+static void NavBarLeft(HDC dc, int active)
+{
+    R(dc, 12, 64, 76, 404, 22, kPanel);
+    int slots = NavSlots();
+    for (int i = 0; i < slots; i++) {
+        Screen to;
+        Action a;
+        Icon ic;
+        NavItemOf(i, active, &to, &a, &ic);
+        int p = i == NavItems() ? i : NavPos(i), y0 = 64 + p * 404 / slots, cy = 64 + (2 * p + 1) * 404 / (2 * slots);
+        bool d = Zone(12, y0, 76, 404 / slots, a, to);
+        if (i == active || d)
+            R(dc, 18, cy - 24, 64, 48, 18, kOrange);
+        Ico(dc, ic, 38, cy - 12, 24, i == active || d ? kInk : kMuted);
     }
 }
 
-// Bottom bar of the main screens (design 0.6): the six sections and day/night as icons without labels in seven fixed
-// places (nothing moves when the section changes), the current section a soft orange pill with its name, grown around
-// its place (it stays clear of the neighbours' icons). 64 px high (416..480) on the background colour; the main screens
+// Bottom bar of the main screens (the Dusk mockup, the user 2026-12-11): equal cells on a glass plate (the theme's
+// card), the sections and day / night as icons; the current section a pill in the accent filling its cell, with its
+// name when it fits. A change of section: the pill shrinks to a circle, slides, opens (s_navFrom). The main screens
 // keep their content above y 400.
 static void NavBar(HDC dc, int active)
 {
-    Dock(dc);
+    if (active == 0 && BarLeft()) {   // (section 0: the main screen)
+        NavBarLeft(dc, active);
+        return;
+    }
+    R(dc, 12, 412, 776, 60, 22, kPanel);
     int animIc = -1;   // the icon the animation draws itself
     if (s_navFrom >= 0 && s_navTo == active) {
         if (!s_navStart)
             s_navStart = GetTickCount();
-        int el = (int)(GetTickCount() - s_navStart), move = NavAnimMs() - 2 * kNavShrinkMs;
+        int el = (int)(GetTickCount() - s_navStart), move = NavAnimMs() - 2 * kNavShrinkMs, full = NavPillW();
         if (el < kNavShrinkMs) {   // the pill left shrinks to a circle
-            int full = NavPillW(dc, s_navFrom);
             NavPill(dc, s_navFrom, full - (int)((full - 44) * Ease((double)el / kNavShrinkMs)));
             animIc = s_navFrom;
         } else if (el < kNavShrinkMs + move) {   // the circle slides
             int cx = NavCx(s_navFrom) + (int)((NavCx(s_navTo) - NavCx(s_navFrom)) * Ease((double)(el - kNavShrinkMs) / move));
-            RSoft(cx - 22, 426, 44, 44, 22);
+            R(dc, cx - 22, 420, 44, 44, 22, kOrange);
         } else if (el < NavAnimMs()) {   // it opens into the new pill
-            int full = NavPillW(dc, s_navTo);
             NavPill(dc, s_navTo, 44 + (int)((full - 44) * Ease((double)(el - kNavShrinkMs - move) / kNavShrinkMs)));
             animIc = s_navTo;
         } else {
@@ -2446,27 +2481,23 @@ static void NavBar(HDC dc, int active)
         s_navFrom = -1;
     }
     bool anim = s_navFrom >= 0;
-    int items = NavItems(), sp = 688 / items;
-    for (int i = 0; i <= items; i++) {   // the sections, then day / night (i == items)
-        bool night = i == items;
-        int cx = night ? NavCxPos(items) : NavCx(i);
-        Icon ic = !night ? NavIc(i) : s_night ? IC_SUN : IC_MOON;
-        Screen to = i == 2 ? s_media : i < 6 ? kNav[i].to : night ? S_NONE : S_PLUGINS;
-        bool on = i == active && !anim;
-        Action a = night ? A_NIGHT : i == active && s_histLen == 0 && s_screen == to ? A_NONE : A_NAV;
-        bool d = Zone(cx - sp / 2, 416, sp, 64, a, to);
+    int slots = NavSlots(), sp = 768 / slots;
+    for (int i = 0; i < slots; i++) {   // the sections, then day / night (i == NavItems())
+        int cx = i == NavItems() ? NavCxPos(i) : NavCx(i);
+        Screen to;
+        Action a;
+        Icon ic;
+        NavItemOf(i, active, &to, &a, &ic);
+        bool d = Zone(cx - sp / 2, 412, sp, 68, a, to);
         if (i == animIc && !d)
             continue;
-        int w = on ? NavPillW(dc, i) : 64, x = NavPillX(cx, w);
-        if (on || d)
-            RSel(dc, x, 426, w, 44, 22, on, d, CLR_INVALID);
-        COLORREF fg = d ? kInk : on ? kOrange : kMuted;
-        if (on && w > 64) {
-            Ico(dc, ic, x + 18, 436, 24, fg);
-            T(dc, x + 50, 454, NavLabel(i), 15, fg, 700);
-        } else {
-            Ico(dc, ic, cx - 13, 435, 26, fg);
+        if (i == active && !anim) {
+            NavPill(dc, i, NavPillW());
+            continue;
         }
+        if (d)
+            R(dc, NavPillX(cx, NavPillW()), 420, NavPillW(), 44, 18, kOrange);
+        Ico(dc, ic, cx - 12, 430, 24, d ? kInk : kMuted);
     }
 }
 

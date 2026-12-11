@@ -67,6 +67,7 @@ static void DrawScreen(HDC dc, Screen s)
     case S_WSET_CAR:    ScrWSetCar(dc); break;
     case S_WSET_TRIP:   ScrWSetTrip(dc); break;
     case S_SET_HOME:    ScrSetHome(dc); break;
+    case S_WGEDIT:      ScrHomeEdit(dc); break;
     case S_SET_THEME:   ScrSetTheme(dc); break;
     case S_SET_CAR:     ScrSetCar(dc); break;
     case S_TEST_CAN:    ScrTestCan(dc); break;
@@ -145,7 +146,7 @@ static void DrawFrame(HDC dc)
 {
     DWORD t0 = GetTickCount();
     CardMaskClear();   // (the glass of the cards drawn below: their own)
-    if (s_screen == S_HOME)
+    if (s_screen == S_HOME || s_screen == S_WGEDIT)   // (arranging: the main screen's own)
         MainBackground(dc);
     else
         SubBackground(dc);

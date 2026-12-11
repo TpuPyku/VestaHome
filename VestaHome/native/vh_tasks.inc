@@ -234,6 +234,8 @@ static bool Widget(HDC dc, int x, int y, int w, int h, const wchar_t* caption, I
         R(dc, x, y, w, h, 20, d ? kOrange : kPanel2);   // design 0.6: a card without a border (HU 2026-10-24: lighter)
     if (hd)
         R(dc, x + 2, y + 2, w - 4, 40, 18, kOrange);
+    if (!caption)
+        return d;   // a plate: no caption strip
     Ico(dc, ic, x + 16, y + 12, 22, d || hd ? kInk : kOrange);
     T(dc, x + 46, y + 29, caption, 13, d || hd ? kInk : kMuted, 700, AL_START, w - (settings != S_NONE ? 90 : 62));
     if (settings != S_NONE)
@@ -347,7 +349,7 @@ struct MediaGeo {
     int  x, y, w, h, cx, cy, isz, step, r, play, barW;
 };
 
-static MediaGeo MediaGeoOf(int x, int y, int shape)
+static MediaGeo MediaGeoOf(int x, int y, int w, int h, int shape)
 {
     MediaGeo g;
     bool tall = shape == WS_TALL;
@@ -355,15 +357,15 @@ static MediaGeo MediaGeoOf(int x, int y, int shape)
     g.big = shape == WS_BIG;
     g.x = x;
     g.y = y;
-    g.w = tall ? kWgW : kWgW2;
-    g.h = shape == WS_WIDE ? kWgH : kWgH2;
-    g.cx = tall ? x + kWgW / 2 : g.big ? x + kWgW2 / 2 : x + 312;   // the compact one: right of the cover
+    g.w = w;
+    g.h = h;
+    g.cx = tall || g.big ? x + w / 2 : x + 312 + (w - kWgW2) / 2;   // the compact one: right of the cover
     g.cy = tall ? y + 292 : g.big ? y + 282 : y + 136;
     g.isz = tall ? 30 : g.big ? 36 : 28;
     g.step = tall ? 74 : g.big ? 114 : 102;   // the arrows' centres from the middle
     g.r = tall ? 26 : g.big ? 36 : 20;
     g.play = tall ? 24 : g.big ? 32 : 22;
-    g.barW = tall ? 216 : g.big ? 468 : 352;
+    g.barW = tall ? w - 32 : g.big ? w - 40 : w - 156;
     return g;
 }
 
@@ -385,42 +387,42 @@ static void WMediaBody(HDC dc, const MediaGeo& g, bool d, Icon ic, const wchar_t
     int x = g.x, y = g.y;
     if (g.shape == WS_TALL) {
         if (art == ART_NONE || (art == ART_COVER && !CoverHave()))   // the picture: behind the card (Widget), the
-            MediaArt(dc, ic, ART_NONE, x + 64, y + 50, 120, 16, 56);   // facets without one
-        T(dc, g.cx, y + 200, title, 22, fg, 700, AL_MID, 216);
-        T(dc, g.cx, y + 222, sub, 15, mg, 400, AL_MID, 216);
+            MediaArt(dc, ic, ART_NONE, g.cx - 60, y + 50, 120, 16, 56);   // facets without one
+        T(dc, g.cx, y + 200, title, 22, fg, 700, AL_MID, g.w - 32);
+        T(dc, g.cx, y + 222, sub, 15, mg, 400, AL_MID, g.w - 32);
         if (k >= 0) {
             R(dc, x + 16, y + 236, g.barW, 6, 3, d ? kInk : kLine);
             R(dc, x + 16, y + 236, k > 6 ? k : 6, 6, 3, d ? kInk : kOrange);
             T(dc, x + 16, y + 258, t0, 13, mg, 600);
-            T(dc, x + 232, y + 258, t1, 13, mg, 600, AL_END);
+            T(dc, x + g.w - 16, y + 258, t1, 13, mg, 600, AL_END);
         } else if (third) {
-            T(dc, g.cx, y + 244, third, 13, d ? kInk : kDim, 400, AL_MID, 216);
+            T(dc, g.cx, y + 244, third, 13, d ? kInk : kDim, 400, AL_MID, g.w - 32);
         }
         return;
     }
     if (g.big) {
         MediaArt(dc, ic, art, x + 20, y + 52, 132, 18, 64);
-        T(dc, x + 172, y + 98, title, 28, fg, 700, AL_START, 316);
-        TWrap(dc, x + 172, y + 126, sub, 17, mg, 400, 316, 1, 0);
+        T(dc, x + 172, y + 98, title, 28, fg, 700, AL_START, g.w - 192);
+        TWrap(dc, x + 172, y + 126, sub, 17, mg, 400, g.w - 192, 1, 0);
         if (third)
-            TWrap(dc, x + 172, y + 152, third, 14, d ? kInk : kDim, 400, 316, 1, 0);
+            TWrap(dc, x + 172, y + 152, third, 14, d ? kInk : kDim, 400, g.w - 192, 1, 0);
         if (k >= 0) {
             R(dc, x + 20, y + 206, g.barW, 6, 3, d ? kInk : kLine);
             R(dc, x + 20, y + 206, k > 6 ? k : 6, 6, 3, d ? kInk : kOrange);
             T(dc, x + 20, y + 234, t0, 15, mg, 600);
-            T(dc, x + 488, y + 234, t1, 15, mg, 600, AL_END);
+            T(dc, x + g.w - 20, y + 234, t1, 15, mg, 600, AL_END);
         }
         return;
     }
     MediaArt(dc, ic, art, x + 16, y + 42, 100, 14, 52);
-    T(dc, x + 136, y + 70, title, 26, fg, 700, AL_START, 352);
+    T(dc, x + 136, y + 70, title, 26, fg, 700, AL_START, g.w - 156);
     wchar_t times[40] = L"";
     if (k >= 0 && t0 && t1 && t0[0])
         _snwprintf(times, 40, L"%s / %s", t0, t1);
     int tw = times[0] ? TextWidth(dc, times, 15, 600) + 12 : 0;
-    TWrap(dc, x + 136, y + 94, sub, 16, mg, 400, 352 - tw, 1, 0);
+    TWrap(dc, x + 136, y + 94, sub, 16, mg, 400, g.w - 156 - tw, 1, 0);
     if (times[0])
-        T(dc, x + kWgW2 - 20, y + 94, times, 15, mg, 600, AL_END);
+        T(dc, x + g.w - 20, y + 94, times, 15, mg, 600, AL_END);
     if (k >= 0) {
         R(dc, x + 136, y + 106, g.barW, 6, 3, d ? kInk : kLine);
         R(dc, x + 136, y + 106, k > 6 ? k : 6, 6, 3, d ? kInk : kOrange);
@@ -471,9 +473,9 @@ static void WMediaAddon(HDC dc, const MediaGeo& g)
     Ico(dc, s_ap.state == 2 ? IC_PAUSE : IC_PLAY, g.cx - g.play / 2, g.cy - g.play / 2, g.play, kInk);
 }
 
-static void WMediaAt(HDC dc, int x, int y, int shape)
+static void WMediaAt(HDC dc, int x, int y, int w, int h, int shape)
 {
-    MediaGeo g = MediaGeoOf(x, y, shape);
+    MediaGeo g = MediaGeoOf(x, y, w, h, shape);
     bool big = g.big || shape == WS_TALL;   // (the frequency's place: two rows high)
     if (AddonPlayShown()) {
         WMediaAddon(dc, g);
@@ -575,81 +577,80 @@ static void WMediaAt(HDC dc, int x, int y, int shape)
     PlayDisc(dc, g.cx, g.cy, g.r, g.play, A_PLAY, PlayerPlaying());
 }
 
-static void WMedia(HDC dc, int x, int y)   // big, 2 x 2
+// "Сейчас играет" in its three kinds, by its rectangle: narrow - the tall one, low - the compact one, else the big one.
+// (Each kind's least size, kWidgets, is its own rectangle of before the grid.)
+static void WMedia(HDC dc, int x, int y, int w, int h)
 {
-    WMediaAt(dc, x, y, WS_BIG);
-}
-
-static void WMediaSmall(HDC dc, int x, int y)   // compact, 1 x 2
-{
-    WMediaAt(dc, x, y, WS_WIDE);
-}
-
-static void WMediaTall(HDC dc, int x, int y)   // tall, 2 x 1
-{
-    WMediaAt(dc, x, y, WS_TALL);
+    WMediaAt(dc, x, y, w, h, w < 380 ? WS_TALL : h < 250 ? WS_WIDE : WS_BIG);
 }
 
 static const wchar_t* kHeadings[8] = { L"С", L"СВ", L"В", L"ЮВ", L"Ю", L"ЮЗ", L"З", L"СЗ" };
 
 // Speed: the car's own from the CAN module ("@,<km/h>") when it comes, otherwise GPS; a camera ahead shows as its
 // speed sign ("КАМ" without a limit) with the distance to it.
-static void WSpeed(HDC dc, int x, int y)
+// The speed now, km/h (8 characters at least in v): the car's own (CAN) while it comes, else GPS's with a fix; *car:
+// the car's. -1 and "—": none.
+static int SpeedNow(const Gps& g, wchar_t* v, bool* car)
+{
+    *car = g.carTick && GetTickCount() - g.carTick < 3000;
+    int kmh = *car ? g.carSpeed : GpsFresh(g, 5000) ? (int)(g.speedKmh + 0.5) : -1;
+    if (kmh >= 0)
+        _snwprintf(v, 8, L"%d", kmh);
+    else
+        wcscpy(v, L"—");
+    return kmh;
+}
+
+static void WSpeed(HDC dc, int x, int y, int w, int h)
 {
     Gps g;
     GpsGet(&g);
-    bool fix = GpsFresh(g, 5000);
-    bool car = g.carTick && GetTickCount() - g.carTick < 3000;
-    Widget(dc, x, y, 248, 158, car ? L"Скорость · CAN" : L"Скорость · GPS", IC_NAV, A_NONE, 0, S_WSET_SPEED);
+    bool fix = GpsFresh(g, 5000), car;
     wchar_t v[64];
-    if (car)
-        _snwprintf(v, 8, L"%d", g.carSpeed);
-    else if (fix)
-        _snwprintf(v, 8, L"%d", (int)(g.speedKmh + 0.5));
-    else
-        wcscpy(v, L"—");
-    int end = T(dc, x + 16, y + 108, v, 64, fix || car ? kText : kDim, 700);
+    int kmh = SpeedNow(g, v, &car);
+    Widget(dc, x, y, w, h, car ? L"Скорость · CAN" : L"Скорость · GPS", IC_NAV, A_NONE, 0, S_WSET_SPEED);
+    int end = T(dc, x + 16, y + 108, v, 64, kmh >= 0 ? kText : kDim, 700);
     bool cam = s_camNear >= 0;
     int limit = cam ? s_cams[s_camNear].speed : 0, camDist = s_camNearDist;
     if (cam)
-        SpeedSign(dc, x + 204, y + 84, 30, limit);   // (the real sign's colours, the user 2026-10-26)
-    if (!cam || end + 8 + TextWidth(dc, L"км/ч", 18, 600) <= x + 170)   // (three digits and the sign: no room)
+        SpeedSign(dc, x + w - 44, y + 84, 30, limit);   // (the real sign's colours, the user 2026-10-26)
+    if (!cam || end + 8 + TextWidth(dc, L"км/ч", 18, 600) <= x + w - 78)   // (three digits and the sign: no room)
         T(dc, end + 8, y + 108, L"км/ч", 18, kMuted, 600);
     if (cam) {
         if (limit > 0)
             _snwprintf(v, 64, L"камера %d · %d м", limit, camDist);
         else
             _snwprintf(v, 64, L"камера · %d м", camDist);
-        T(dc, x + 16, y + 144, v, 15, CamOver() ? kStop : kOrange, 700, AL_START, 216);
+        T(dc, x + 16, y + 144, v, 15, CamOver() ? kStop : kOrange, 700, AL_START, w - 32);
         return;
     }
     if (fix) {
         _snwprintf(v, 64, L"%s · %d м · спутников %d", kHeadings[((int)(g.course + 22.5) / 45) % 8], (int)g.alt, g.sats);
-        TWrap(dc, x + 16, y + 144, v, 14, kMuted, 400, 216, 1, 0);
+        TWrap(dc, x + 16, y + 144, v, 14, kMuted, 400, w - 32, 1, 0);
     } else {   // (no fix: the speed a dash, the status in two lines - it is a long one)
         GpsStatusText(v, 64);
-        TWrap(dc, x + 16, y + 130, v, 13, kDim, 400, 216, 2, 16);
+        TWrap(dc, x + 16, y + 130, v, 13, kDim, 400, w - 32, 2, 16);
     }
 }
 
 // The radio widget: the MCU's frequency and RDS name; the arrows step the presets of the page playing.
-static void WRadio(HDC dc, int x, int y)
+static void WRadio(HDC dc, int x, int y, int w, int h)
 {
     Tuner t;
     TunerGet(&t);
     wchar_t f[16];
     FreqText(t.f10, f, 16);
-    bool d = Widget(dc, x, y, 248, 158, t.band == 2 || (t.f10 > 0 && t.f10 < 3000) ? L"Радио · СВ"
+    bool d = Widget(dc, x, y, w, h, t.band == 2 || (t.f10 > 0 && t.f10 < 3000) ? L"Радио · СВ"
                     : t.band == 1 || (t.f10 >= 6500 && t.f10 < 8750) ? L"Радио · УКВ" : L"Радио · FM", IC_RADIO, A_NAV,
                     S_RADIO);
     T(dc, x + 16, y + 88, f, 44, d ? kInk : t.f10 ? kText : kDim, 700);
     // the name shown (the table's, RDS's, the learned); the logo at the right
     bool logo;
     const wchar_t* nm = RadioNow(t, &logo);
-    if (logo && RadioLogoArt(x + 160, y + 48, 72, 12))
-        TWrap(dc, x + 16, y + 114, nm, 17, d ? kInk : kMuted, 600, 136, 1, 0);
+    if (logo && RadioLogoArt(x + w - 88, y + 48, 72, 12))
+        TWrap(dc, x + 16, y + 114, nm, 17, d ? kInk : kMuted, 600, w - 112, 1, 0);
     else
-        TWrap(dc, x + 16, y + 114, nm, 17, d ? kInk : kMuted, 600, 216, 1, 0);
+        TWrap(dc, x + 16, y + 114, nm, 17, d ? kInk : kMuted, 600, w - 32, 1, 0);
     if (t.presets > 0) {   // previous / next preset (none playing: the first)
         int per = t.presets < 8 ? t.presets : 8;
         IconBtn(dc, IC_PREV, x + 24, y + 124, 26, d ? kInk : kText, A_PRESET, PresetNext(t.cur, -1, per));
@@ -683,7 +684,7 @@ static void WxIcon(HDC dc, int kind, int x, int y, COLORREF fg)
 }
 
 // Weather: a tap on it refreshes, the caption leads to its settings (provider, place).
-static void WWeather(HDC dc, int x, int y)
+static void WWeather(HDC dc, int x, int y, int cw, int ch)
 {
     Weather w;
     WxGet(&w);
@@ -694,7 +695,7 @@ static void WWeather(HDC dc, int x, int y)
     } else {
         wcscpy(cap, L"Погода");
     }
-    bool d = Widget(dc, x, y, 248, 158, cap, IC_CLOUD, A_WXNOW, 0, S_WSET_WEATHER);
+    bool d = Widget(dc, x, y, cw, ch, cap, IC_CLOUD, A_WXNOW, 0, S_WSET_WEATHER);
     COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
     // Two numbers (the user 2026-12-04, 2026-12-11): the internet's and the car's outside sensor; the big one is the
     // setting's ("Главная цифра", wxmain.h) - a dash while it has none, no swap; the other beside it on the right.
@@ -711,25 +712,25 @@ static void WWeather(HDC dc, int x, int y)
     if (n.sideHave || (n.mainHave && n.mainSrc == WXM_CAR)) {
         int right = x + 16 + TextWidth(dc, s, 64, 700) + 12;
         bool netSide = n.sideHave && n.mainSrc == WXM_CAR;
-        T(dc, x + 232, y + 64, netSide ? L"интернет" : L"за бортом", 12, mg, 400, AL_END, x + 232 - right);
+        T(dc, x + cw - 16, y + 64, netSide ? L"интернет" : L"за бортом", 12, mg, 400, AL_END, x + cw - 16 - right);
         if (n.sideHave) {
             _snwprintf(s, 16, L"%+d°", n.sideT);
-            T(dc, x + 232, y + 96, s, 28, mg, 700, AL_END, x + 232 - right);
+            T(dc, x + cw - 16, y + 96, s, 28, mg, 700, AL_END, x + cw - 16 - right);
         }
     }
     if (!w.have) {
         TWrap(dc, x + 16, y + 126, WxBusy() ? L"Загрузка погоды…" : w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg,
-              400, 216, 2, 18);
+              400, cw - 32, 2, 18);
         return;
     }
     _snwprintf(s, 100, L"%s · ветер %d м/с", w.desc, w.wind);
     CharUpperBuff(s, 1);
-    TWrap(dc, x + 16, y + 126, s, 14, mg, 400, 216, 1, 0);
+    TWrap(dc, x + 16, y + 126, s, 14, mg, 400, cw - 32, 1, 0);
     if (w.ok < 0)
         _snwprintf(s, 100, L"не обновилась: %s", w.err);
     else
         _snwprintf(s, 100, L"днём %+d°, ночью %+d° · %02d:%02d", w.tmax, w.tmin, w.at.wHour, w.at.wMinute);   // (the user 2026-11-06: back)
-    TWrap(dc, x + 16, y + 146, s, 14, d ? kInk : kDim, 400, 216, 1, 0);
+    TWrap(dc, x + 16, y + 146, s, 14, d ? kInk : kDim, 400, cw - 32, 1, 0);
 }
 
 // The screen saver's weather, centred on cx: the picture and the main number (the widget's "Главная цифра", a dash
@@ -762,9 +763,9 @@ static bool CarSensorShown(int id);
 
 // The car (2026-10-22, out of the demo; the user: three lines, chosen in its settings): the sensors chosen, "—"
 // while one has no data.
-static void WCar(HDC dc, int x, int y)
+static void WCar(HDC dc, int x, int y, int w, int h)
 {
-    bool d = Widget(dc, x, y, 248, 158, L"Автомобиль", IC_CAR, A_SCREEN, S_CAR, S_WSET_CAR);
+    bool d = Widget(dc, x, y, w, h, L"Автомобиль", IC_CAR, A_SCREEN, S_CAR, S_WSET_CAR);
     for (int i = 0, k = 0; i < 3; i++) {
         if (s_cfg.carSens[i] < 0 || !CarSensorShown(s_cfg.carSens[i]))
             continue;
@@ -772,7 +773,7 @@ static void WCar(HDC dc, int x, int y)
         bool have = CarSensor(s_cfg.carSens[i], v, 32);
         int ly = y + 74 + k++ * 30;
         T(dc, x + 16, ly, CarSensorName(s_cfg.carSens[i]), 15, d ? kInk : kMuted, 400, AL_START, 132);
-        T(dc, x + 232, ly, have ? v : L"—", 19, d ? kInk : have ? kText : kDim, 700, AL_END, 96);
+        T(dc, x + w - 16, ly, have ? v : L"—", 19, d ? kInk : have ? kText : kDim, 700, AL_END, 96);
     }
 }
 
@@ -865,15 +866,20 @@ static void TripTick()   // once a second
         s_trip.maxKmh = kmh;
 }
 
-static void WTrip(HDC dc, int x, int y)
+static void TripKm(wchar_t* s, int n)   // the trip's distance: "12,4" (from 100 km whole)
 {
-    bool d = Widget(dc, x, y, kWgW2, kWgH2, s_trip.src == 1 ? L"Бортовой компьютер · Поездка · CAN"
-                    : L"Бортовой компьютер · Поездка · GPS", IC_CLOCK, A_SCREEN, S_CAR, S_WSET_TRIP);
-    wchar_t v[4][16];
-    _snwprintf(v[0], 16, s_trip.km < 100 ? L"%.1f" : L"%.0f", s_trip.km);
-    for (wchar_t* c = v[0]; *c; c++)
+    _snwprintf(s, n, s_trip.km < 100 ? L"%.1f" : L"%.0f", s_trip.km);
+    for (wchar_t* c = s; *c; c++)
         if (*c == L'.')
             *c = L',';
+}
+
+static void WTrip(HDC dc, int x, int y, int w, int h)
+{
+    bool d = Widget(dc, x, y, w, h, s_trip.src == 1 ? L"Бортовой компьютер · Поездка · CAN"
+                    : L"Бортовой компьютер · Поездка · GPS", IC_CLOCK, A_SCREEN, S_CAR, S_WSET_TRIP);
+    wchar_t v[4][16];
+    TripKm(v[0], 16);
     _snwprintf(v[1], 16, L"%u:%02u", (unsigned)(s_trip.movingS / 3600), (unsigned)(s_trip.movingS / 60 % 60));
     if (s_trip.movingS >= 60)
         _snwprintf(v[2], 16, L"%d", (int)(s_trip.km * 3600 / s_trip.movingS + 0.5));
@@ -886,7 +892,7 @@ static void WTrip(HDC dc, int x, int y)
     const wchar_t* head[4] = { L"Пробег", L"В движении", L"Средняя", L"Максимальная" };
     const wchar_t* unit[4] = { L"км", L"ч:мин", L"км/ч", L"км/ч" };
     for (int i = 0; i < 4; i++) {   // big (design 0.6): 2 x 2, the number large with its unit after it
-        int cx = x + 20 + i % 2 * 244, cy = y + 50 + i / 2 * 98;
+        int cx = x + 20 + i % 2 * ((w - 20) / 2), cy = y + 50 + i / 2 * 98;
         T(dc, cx, cy + 18, head[i], 14, d ? kInk : kMuted, 400, AL_START, 228);
         int end = T(dc, cx, cy + 70, v[i], 46, d ? kInk : kText, 700, AL_START, 160);
         T(dc, end + 8, cy + 70, unit[i], 16, d ? kInk : kMuted, 400);
@@ -902,30 +908,30 @@ static void WTrip(HDC dc, int x, int y)
         _snwprintf(f, 48, L"сожжено %d,%d л", (int)s_trip.fuelL, (int)(s_trip.fuelL * 10) % 10);
     f[47] = 0;
     CharUpperBuff(f, 1);
-    Sep(dc, x + 20, y + 246, kWgW2 - 40);   // the service (the user 2026-11-14); the fuel (OBD's alone) below it
+    Sep(dc, x + 20, y + 246, w - 40);   // the service (the user 2026-11-14); the fuel (OBD's alone) below it
     wchar_t sv[96];
     int lv = SvcText(sv, 96);
-    T(dc, x + 20, y + 280, sv, 18, d ? kInk : lv == 2 ? kStop : lv == 1 ? kOrange : kText, 700, AL_START, kWgW2 - 40);
+    T(dc, x + 20, y + 280, sv, 18, d ? kInk : lv == 2 ? kStop : lv == 1 ? kOrange : kText, 700, AL_START, w - 40);
     if (s_trip.started) {
         _snwprintf(s, 96, kObdOn ? L"поездка с %02d:%02d · %s" : L"поездка с %02d:%02d", s_trip.start.wHour,
                    s_trip.start.wMinute, f);
         s[95] = 0;
-        T(dc, x + 20, y + 306, s, 14, d ? kInk : kDim, 400, AL_START, kWgW2 - 40);
+        T(dc, x + 20, y + 306, s, 14, d ? kInk : kDim, 400, AL_START, w - 40);
     }
 }
 
 static bool SunNight(int* rise, int* set);
 
-static void WDate(HDC dc, int x, int y)
+static void WDate(HDC dc, int x, int y, int w, int h)
 {
     SYSTEMTIME t;
     GetLocalTime(&t);
     wchar_t day[4];
     _snwprintf(day, 4, L"%d", t.wDay);
-    bool d = Widget(dc, x, y, 248, 158, L"Календарь", IC_CLOCK, A_NAV, S_SETTINGS);
+    bool d = Widget(dc, x, y, w, h, L"Календарь", IC_CLOCK, A_NAV, S_SETTINGS);
     int end = T(dc, x + 16, y + 112, day, 64, d ? kInk : kText, 700);
-    T(dc, end + 12, y + 84, kMonths[(t.wMonth + 11) % 12], 19, d ? kInk : kText, 700, AL_START, x + 232 - end - 12);
-    T(dc, end + 12, y + 108, kDays[t.wDayOfWeek % 7], 15, d ? kInk : kMuted, 400, AL_START, x + 232 - end - 12);
+    T(dc, end + 12, y + 84, kMonths[(t.wMonth + 11) % 12], 19, d ? kInk : kText, 700, AL_START, x + w - 16 - end - 12);
+    T(dc, end + 12, y + 108, kDays[t.wDayOfWeek % 7], 15, d ? kInk : kMuted, 400, AL_START, x + w - 16 - end - 12);
     int rise, set;   // our own sun (the theme's AUTO: GPS, else home, else 7:00-20:00) - no weather needed
     SunNight(&rise, &set);
     wchar_t s[48];
@@ -937,18 +943,18 @@ static void WDate(HDC dc, int x, int y)
         _snwprintf(s, 48, L"Восход %d:%02d · закат %d:%02d", rise / 60, rise % 60, set / 60, set % 60);
     else
         wcscpy(s, rise == -1 ? L"Полярная ночь" : L"Полярный день");
-    TWrap(dc, x + 16, y + 144, s, 14, d ? kInk : kDim, 400, 216, 1, 0);
+    TWrap(dc, x + 16, y + 144, s, 14, d ? kInk : kDim, 400, w - 32, 1, 0);
 }
 
 // Climate control, only when the car has it (the car widget's settings); demo until the MCU protocol is known.
 // The climate: live from the MCU (through the proxy) when it has sent anything since start - the knob's
 // position (0..16: the Vesta's climate reports a knob, not degrees), the blower 1..7, A/C, auto, the rear window
 // heating and the outside temperature; otherwise the demo.
-static void WClimate(HDC dc, int x, int y)
+static void WClimate(HDC dc, int x, int y, int cw, int ch)
 {
     Hvac h;
     if (HvacGet(&h)) {
-        Widget(dc, x, y, 248, 158, L"Климат", IC_CAR, A_SCREEN, S_TEST_MCU, S_WSET_CAR);
+        Widget(dc, x, y, cw, ch, L"Климат", IC_CAR, A_SCREEN, S_TEST_MCU, S_WSET_CAR);
         wchar_t s[24];
         if (h.temp >= 0) {
             for (int i = 0; i < 16; i++) {   // the knob: blue to red, the set part lit
@@ -972,11 +978,11 @@ static void WClimate(HDC dc, int x, int y)
         T(dc, x + 192, y + 140, L"Обогрев", 12, h.rear == 1 ? kInk : kMuted, 700, AL_MID);
         if (h.outer > -100) {
             _snwprintf(s, 24, L"за бортом %+d°", h.outer);
-            T(dc, x + 232, y + 54, s, 13, kMuted, 600, AL_END);
+            T(dc, x + cw - 16, y + 54, s, 13, kMuted, 600, AL_END);
         }
         return;
     }
-    Widget(dc, x, y, 248, 158, L"Климат · Демо", IC_CAR, A_NONE, 0, S_WSET_CAR);
+    Widget(dc, x, y, cw, ch, L"Климат · Демо", IC_CAR, A_NONE, 0, S_WSET_CAR);
     T(dc, x + 16, y + 100, L"22,0°", 46, kText, 700);
     T(dc, x + 156, y + 72, L"Авто", 15, kOrange, 700);
     for (int i = 0; i < 5; i++)   // fan speed 3 of 5
@@ -990,7 +996,7 @@ static void WClimate(HDC dc, int x, int y)
 // The phone (2026-10-21, out of the demo): the shell's Bluetooth through our proxy - the phone connected, its
 // operator, battery and signal, a call going on (answer / hang up here). Not connected: the last phone's name.
 // The last calls come with the phone book (PBAP).
-static void WPhone(HDC dc, int x, int y)
+static void WPhone(HDC dc, int x, int y, int w, int h)
 {
     BtState bt;
     bool proxy = BtGet(&bt, NULL), on = proxy && bt.hf == 2;
@@ -1001,14 +1007,14 @@ static void WPhone(HDC dc, int x, int y)
         _snwprintf(title, 96, L"Телефон · %s", name);
         title[95] = 0;
     }
-    bool d = Widget(dc, x, y, 248, 158, title, IC_PHONE, A_NAV, S_PHONE);
+    bool d = Widget(dc, x, y, w, h, title, IC_PHONE, A_NAV, S_PHONE);
     COLORREF big = d ? kInk : kText, mut = d ? kInk : kMuted;
     if (!proxy) {
-        TWrap(dc, x + 16, y + 92, L"Bluetooth не запущен (загрузчик)", 15, mut, 400, 216, 2, 20);
+        TWrap(dc, x + 16, y + 92, L"Bluetooth не запущен (загрузчик)", 15, mut, 400, w - 32, 2, 20);
         return;
     }
     if (!on) {
-        T(dc, x + 16, y + 94, L"не подключён", 22, d ? kInk : kDim, 700, AL_START, 216);
+        T(dc, x + 16, y + 94, L"не подключён", 22, d ? kInk : kDim, 700, AL_START, w - 32);
         name[0] = 0;   // the last phone, if it is among the paired ones
         for (int i = 0; i < bt.paired && i < BT_PAIRED; i++) {
             wchar_t a[18];
@@ -1019,7 +1025,7 @@ static void WPhone(HDC dc, int x, int y)
         if (name[0]) {
             _snwprintf(s, 96, L"последний: %s", name);
             s[95] = 0;
-            T(dc, x + 16, y + 122, s, 15, mut, 400, AL_START, 216);
+            T(dc, x + 16, y + 122, s, 15, mut, 400, AL_START, w - 32);
         }
         return;
     }
@@ -1035,13 +1041,13 @@ static void WPhone(HDC dc, int x, int y)
         T(dc, x + 16, y + 100, num[0] ? num : L"номер скрыт", 22, big, 700, AL_START, 150);
         bool in = call == BT_CALL_INCOMING || call == BT_CALL_WAITING;
         if (in) {
-            bool a = Zone(x + 100, y + 104, 64, 44, A_BTCMD, BT_CMD_ANSWER);
-            R(dc, x + 100, y + 104, 64, 44, 10, a ? Mix(kOk, kInk, 160) : kOk);
-            Ico(dc, IC_CALL, x + 116, y + 110, 32, kInk);
+            bool a = Zone(x + w - 148, y + 104, 64, 44, A_BTCMD, BT_CMD_ANSWER);
+            R(dc, x + w - 148, y + 104, 64, 44, 10, a ? Mix(kOk, kInk, 160) : kOk);
+            Ico(dc, IC_CALL, x + w - 132, y + 110, 32, kInk);
         }
-        bool e = Zone(x + 172, y + 104, 64, 44, A_BTCMD, BT_CMD_END);
-        R(dc, x + 172, y + 104, 64, 44, 10, e ? Mix(kStop, kInk, 160) : kStop);
-        Ico(dc, IC_HANGUP, x + 188, y + 110, 32, kInk);
+        bool e = Zone(x + w - 76, y + 104, 64, 44, A_BTCMD, BT_CMD_END);
+        R(dc, x + w - 76, y + 104, 64, 44, 10, e ? Mix(kStop, kInk, 160) : kStop);
+        Ico(dc, IC_HANGUP, x + w - 60, y + 110, 32, kInk);
         return;
     }
     MultiByteToWideChar(CP_UTF8, 0, bt.operatorName, -1, s, 96);
@@ -1055,20 +1061,20 @@ static void WPhone(HDC dc, int x, int y)
     _snwprintf(s, 96, L"батарея %s · сеть %s", bs, ss);
     s[95] = 0;
     T(dc, x + 16, y + 122, s, 15, mut, 400, AL_START, 150);
-    bool c = Zone(x + 172, y + 98, 64, 48, A_SCREEN, S_PHONE);   // the keypad
-    R(dc, x + 172, y + 98, 64, 48, 10, c ? Mix(kOk, kInk, 160) : kOk);
-    Ico(dc, IC_CALL, x + 188, y + 106, 32, kInk);
+    bool c = Zone(x + w - 76, y + 98, 64, 48, A_SCREEN, S_PHONE);   // the keypad
+    R(dc, x + w - 76, y + 98, 64, 48, 10, c ? Mix(kOk, kInk, 160) : kOk);
+    Ico(dc, IC_CALL, x + w - 60, y + 106, 32, kInk);
 }
 
 // The first three programs of the list; the widget itself leads to all of them.
-static void WFavorites(HDC dc, int x, int y)
+static void WFavorites(HDC dc, int x, int y, int w, int h)
 {
-    bool d = Widget(dc, x, y, 248, 158, L"Приложения", IC_APPS, A_NAV, S_APPS);
+    bool d = Widget(dc, x, y, w, h, L"Приложения", IC_APPS, A_NAV, S_APPS);
     if (s_appCount == 0) {
-        TWrap(dc, x + 16, y + 92, L"Добавьте программы в «Приложениях»", 16, d ? kInk : kMuted, 400, 216, 2, 22);
+        TWrap(dc, x + 16, y + 92, L"Добавьте программы в «Приложениях»", 16, d ? kInk : kMuted, 400, w - 32, 2, 22);
         return;
     }
-    for (int i = 0; i < 3 && i < s_appCount; i++) {
+    for (int i = 0; i < (w - 16) / 78 && i < s_appCount; i++) {   // (as many as fit)
         int cx = x + 8 + i * 78;
         bool p = Zone(cx, y + 44, 76, 106, A_RUN, i);
         if (p)
@@ -1092,16 +1098,147 @@ static int NaviApp()
     return -1;
 }
 
-static void WNavi(HDC dc, int x, int y)
+static void WNavi(HDC dc, int x, int y, int w, int h)
 {
     int app = NaviApp();
     const wchar_t* name = app >= 0 ? s_apps[app].name : L"OSMapsCE не найден";
-    bool d = Widget(dc, x, y, 248, 158, L"Навигация", IC_NAV, app >= 0 ? A_RUN : A_NAV, app >= 0 ? app : S_APPS);
+    bool d = Widget(dc, x, y, w, h, L"Навигация", IC_NAV, app >= 0 ? A_RUN : A_NAV, app >= 0 ? app : S_APPS);
     Ico(dc, IC_MAP, x + 16, y + 52, 48, d ? kInk : kText);
-    T(dc, x + 78, y + 74, name, 19, d ? kInk : kText, 700, AL_START, 154);
-    TWrap(dc, x + 78, y + 96, L"маршрут не задан", 15, d ? kInk : kMuted, 400, 154, 1, 0);
+    T(dc, x + 78, y + 74, name, 19, d ? kInk : kText, 700, AL_START, w - 94);
+    TWrap(dc, x + 78, y + 96, L"маршрут не задан", 15, d ? kInk : kMuted, 400, w - 94, 1, 0);
     TWrap(dc, x + 16, y + 144, app >= 0 ? L"нажмите, чтобы открыть карты" : L"добавьте его в «Приложениях»", 14,
-          d ? kInk : kDim, 400, 216, 1, 0);
+          d ? kInk : kDim, 400, w - 32, 1, 0);
+}
+
+// ---- The Dusk mockup's widgets (the user 2026-12-11: new widgets, the old ones stay): the speed with its arc, the
+// plates of the weather, the trip and the traffic. Their data the old ones'; the colours the theme's (the accent, its
+// cards). Each in any rectangle down to its least (kWidgets), smaller - simpler.
+
+// Dots along an arc round cx, cy: degrees a0 to a1 (0 to the right, on clockwise - the screen's y goes down), step
+// apart, each of radius dot.
+static void ArcDots(HDC dc, int cx, int cy, int r, int a0, int a1, int step, int dot, COLORREF c)
+{
+    for (int a = a0; a <= a1; a += step) {
+        double t = a * 3.14159265 / 180;
+        Disc(dc, cx + (int)floor(r * cos(t) + 0.5), cy + (int)floor(r * sin(t) + 0.5), dot, c);
+    }
+}
+
+// «Скорость»: the number in the middle of an arc of 0..180 km/h (red when over a camera's limit), under it the course
+// and the satellites; below 2 x 2 cells the number alone.
+static void WSpeedArc(HDC dc, int x, int y, int w, int h)
+{
+    Gps g;
+    GpsGet(&g);
+    bool car;
+    wchar_t v[64];
+    int kmh = SpeedNow(g, v, &car), cx = x + w / 2;
+    bool full = w >= 240 && h >= 150;
+    Widget(dc, x, y, w, h, full ? L"Скорость" : NULL, IC_NAV, A_NONE, 0, full ? S_WSET_SPEED : S_NONE);
+    COLORREF fg = kmh >= 0 ? kText : kDim;
+    if (!full) {
+        T(dc, cx, y + h / 2 + 8, v, h >= 70 ? 32 : 24, fg, 700, AL_MID, w - 12);
+        T(dc, cx, y + h / 2 + 26, L"км/ч", 12, kMuted, 400, AL_MID, w - 12);
+        return;
+    }
+    int cy = y + 98 + (h - 162) / 2, k = kmh > 180 ? 180 : kmh;
+    ArcDots(dc, cx, cy, 60, 150, 390, 8, 1, kDim);   // the scale
+    ArcDots(dc, cx, cy, 50, 150, 390, 3, 3, kLine);   // the track, the speed's part lit
+    if (k > 0)
+        ArcDots(dc, cx, cy, 50, 150, 150 + 240 * k / 180, 3, 3, CamOver() ? kStop : kOrange);
+    T(dc, cx, cy + 12, v, 40, fg, 700, AL_MID);
+    T(dc, cx, cy + 32, L"км/ч", 12, kMuted, 400, AL_MID);
+    if (GpsFresh(g, 5000))
+        _snwprintf(v, 64, L"%s · спутников %d", kHeadings[((int)(g.course + 22.5) / 45) % 8], g.sats);
+    else
+        GpsStatusText(v, 64);
+    T(dc, cx, y + h - 10, v, 12, kDim, 400, AL_MID, w - 24);
+}
+
+// «Погода · плашка»: the sky's sign, the main number, the sky and the wind; the other number on the right (as the
+// weather widget's: wxmain.h). A tap refreshes.
+static void WWeatherPill(HDC dc, int x, int y, int w, int h)
+{
+    Weather wx;
+    WxGet(&wx);
+    bool d = Widget(dc, x, y, w, h, NULL, IC_CLOUD, A_WXNOW);
+    COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
+    int car, cy = y + h / 2, right = x + w - 14;
+    bool haveCar = CarOutside(&car);
+    WxNums n = WxMainSide(s_cfg.weatherMain, haveCar, car, wx.have, wx.temp);
+    Ico(dc, wx.have && wx.kind == WX_SUN ? IC_SUN : IC_CLOUD, x + 16, cy - 16, 32, d ? kInk : kOrange);
+    wchar_t s[100];
+    if (n.mainHave)
+        _snwprintf(s, 16, L"%+d°", n.mainT);
+    else
+        wcscpy(s, L"—");
+    int mid = T(dc, x + 58, cy + 10, s, 28, fg, 700) + 12;
+    if (n.sideHave || (n.mainHave && n.mainSrc == WXM_CAR)) {
+        bool netSide = n.sideHave && n.mainSrc == WXM_CAR;
+        const wchar_t* lab = netSide ? L"интернет" : L"за бортом";
+        int lw = TextWidth(dc, lab, 11, 400);
+        T(dc, right, cy - 4, lab, 11, mg, 400, AL_END);
+        if (n.sideHave) {
+            _snwprintf(s, 16, L"%+d°", n.sideT);
+            T(dc, right, cy + 16, s, 17, mg, 700, AL_END);
+        }
+        right -= lw + 10;
+    }
+    if (!wx.have) {
+        T(dc, mid, cy + 6, WxBusy() ? L"загрузка…" : L"нажмите", 13, mg, 400, AL_START, right - mid);
+        return;
+    }
+    wcscpy(s, wx.desc);
+    CharUpperBuff(s, 1);
+    T(dc, mid, cy - 2, s, 15, fg, 700, AL_START, right - mid);
+    _snwprintf(s, 100, L"ветер %d", wx.wind);
+    T(dc, mid, cy + 16, s, 12, mg, 400, AL_START, right - mid);
+}
+
+// A plate's two lines (the trip's, the traffic's): the name small, the value under it; in the rectangle's middle.
+static void PillText(HDC dc, int x, int y, int w, int h, bool d, const wchar_t* name, const wchar_t* value)
+{
+    int top = y + (h - 77) / 2;
+    T(dc, x + 14, top + 30, name, 12, d ? kInk : kMuted, 400, AL_START, w - 28);
+    T(dc, x + 14, top + 56, value, 18, d ? kInk : kText, 700, AL_START, w - 28);
+}
+
+// «Поездка · плашка»: the trip's distance (the trip widget's); a tap - the car's screen.
+static void WTripPill(HDC dc, int x, int y, int w, int h)
+{
+    wchar_t km[16], s[24];
+    TripKm(km, 16);
+    _snwprintf(s, 24, L"%s км", km);
+    PillText(dc, x, y, w, h, Widget(dc, x, y, w, h, NULL, IC_CAR, A_SCREEN, S_CAR), L"Поездка", s);
+}
+
+static int TrafficUw();   // (vh_userwidgets.inc: its user widget u.probki)
+
+static const wchar_t* BallWord(int n)   // «1 балл», «2 балла», «5 баллов»
+{
+    n = n < 0 ? -n : n;
+    if (n % 10 == 1 && n % 100 != 11)
+        return L"балл";
+    return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? L"балла" : L"баллов";
+}
+
+// «Пробки · плашка»: the score of the user widget u.probki (its example probki.ini: Yandex's), its state's lamp; a
+// tap - as the widget's own. Without it: a dash.
+static void WTrafficPill(HDC dc, int x, int y, int ww, int hh)
+{
+    int u = TrafficUw();
+    const UserWg* w = u >= 0 && s_uw[u].have && s_uw[u].value[0] ? &s_uw[u] : NULL;
+    bool d = Widget(dc, x, y, ww, hh, NULL, IC_WARN, u >= 0 && s_uw[u].tap[0] ? A_USERWG : A_NONE, u);
+    wchar_t s[48] = L"—";
+    if (w && !wcsncmp(w->unit, L"балл", 4))
+        _snwprintf(s, 48, L"%s %s", w->value, BallWord(_wtoi(w->value)));
+    else if (w)
+        _snwprintf(s, 48, L"%s %s", w->value, w->unit);
+    s[47] = 0;
+    PillText(dc, x, y, ww, hh, d, L"Пробки", s);
+    const COLORREF kLamp[4] = { 0, kOk, kOrange, kStop };
+    if (w && w->state)
+        Disc(dc, x + ww - 17, y + 23, 5, d ? kInk : kLamp[w->state]);
 }
 
 // "Перезагрузить ГУ" in Diagnostics (the user 2026-11-28: a unit whose knob is broken). Our only restart (kOffOn

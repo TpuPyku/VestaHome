@@ -523,6 +523,7 @@ static void UserWgFetchOne(const UwgJob& j)
 }
 
 static bool WgShown(int id);   // (below)
+static bool UserWgUsed(int u);
 
 // (2026-10-22, the user: a hidden widget must not work) A hidden user widget fetches nothing, starts no script and
 // reads no data; shown again (A_WGVIS: UserWgWake) it starts, reads and fetches at once.
@@ -535,7 +536,7 @@ static DWORD WINAPI UserWgThread(LPVOID)
         EnterCriticalSection(&s_uwCs);
         for (int i = 0; i < s_uwCount && !due; i++) {
             UserWg& w = s_uw[i];
-            if (!w.url[0] || !WgShown(WG_COUNT + i) ||
+            if (!w.url[0] || !UserWgUsed(i) ||
                 (w.fetchTick && GetTickCount() - w.fetchTick < (DWORD)w.every * 1000))
                 continue;
             w.fetchTick = GetTickCount();
@@ -579,7 +580,7 @@ static int     s_uwStartedCount;
 static void UserWgStart(int u)   // its start= once a run, when it is shown
 {
     UserWg& w = s_uw[u];
-    if (!w.start[0] || !WgShown(WG_COUNT + u))
+    if (!w.start[0] || !UserWgUsed(u))
         return;
     for (int k = 0; k < s_uwStartedCount; k++)
         if (!wcscmp(s_uwStarted[k], w.key))
@@ -656,7 +657,7 @@ static void UserWidgetsScan()
         VLog(L"виджеты пользователя: %d (%s, %s)", s_uwCount, dirs[0], dirs[1]);
     HomeWidgetsLoad(s_cfg.homeRaw);   // the hidden ones known from here
     for (int i = 0; i < s_uwCount; i++)
-        if (WgShown(WG_COUNT + i)) {
+        if (UserWgUsed(i)) {
             UserWgRead(s_uw[i]);
             UserWgStart(i);
         }
@@ -664,10 +665,9 @@ static void UserWidgetsScan()
 
 static bool PlugWidgetDraw(HDC dc, const UserWg& w, int x, int y, int ww, int hh);   // (vh_plugins.inc)
 
-static void WUser(HDC dc, int x, int y, int u)
+static void WUser(HDC dc, int x, int y, int ww, int hh, int u)
 {
     const UserWg& w = s_uw[u];
-    int ww = w.wide ? kWgW2 : kWgW, hh = w.big ? kWgH2 : kWgH;
     bool d = Widget(dc, x, y, ww, hh, w.title, w.ic, w.tap[0] ? A_USERWG : A_NONE, u);
     if (PlugWidgetDraw(dc, w, x, y, ww, hh))
         return;   // an add-on's picture
@@ -704,45 +704,60 @@ static void WUser(HDC dc, int x, int y, int u)
     }
 }
 
-// shape (wglayout.h): a single, a double (1 x 2), a big one (2 x 2, design 0.6), a tall one (2 x 1, a column).
-struct WidgetDef { const wchar_t* name; int shape; Icon ic; void (*draw)(HDC dc, int x, int y); };
+// Each widget's size in the grid's cells (wggrid.h, 6 x 4 a page): as it comes and its least; it draws itself in any
+// rectangle not below that (the old ones: their old shape - a single 2 x 2, a double 4 x 2, a big one 4 x 4, a tall
+// one 2 x 4; the new ones smaller, a simpler look there).
+struct WidgetDef { const wchar_t* name; Icon ic; void (*draw)(HDC dc, int x, int y, int w, int h); int w, h, minW, minH; };
 static const WidgetDef kWidgets[WG_COUNT] = {
-    { L"Сейчас играет", WS_BIG, IC_MUSIC, WMedia }, { L"Скорость", WS_ONE, IC_NAV, WSpeed },
-    { L"Радио", WS_ONE, IC_RADIO, WRadio }, { L"Погода", WS_ONE, IC_CLOUD, WWeather },
-    { L"Приложения", WS_ONE, IC_APPS, WFavorites }, { L"Поездка", WS_BIG, IC_CLOCK, WTrip },
-    { L"Климат", WS_ONE, IC_CAR, WClimate }, { L"Календарь", WS_ONE, IC_CLOCK, WDate },
-    { L"Телефон", WS_ONE, IC_PHONE, WPhone }, { L"Автомобиль", WS_ONE, IC_CAR, WCar },
-    { L"Навигация", WS_ONE, IC_NAV, WNavi }, { L"Сейчас играет · компактный", WS_WIDE, IC_MUSIC, WMediaSmall },
-    { L"Сейчас играет · вертикальный", WS_TALL, IC_MUSIC, WMediaTall } };
+    { L"Сейчас играет", IC_MUSIC, WMedia, 4, 4, 4, 4 }, { L"Скорость · GPS", IC_NAV, WSpeed, 2, 2, 2, 2 },
+    { L"Радио", IC_RADIO, WRadio, 2, 2, 2, 2 }, { L"Погода", IC_CLOUD, WWeather, 2, 2, 2, 2 },
+    { L"Приложения", IC_APPS, WFavorites, 2, 2, 2, 2 }, { L"Поездка", IC_CLOCK, WTrip, 4, 4, 4, 4 },
+    { L"Климат", IC_CAR, WClimate, 2, 2, 2, 2 }, { L"Календарь", IC_CLOCK, WDate, 2, 2, 2, 2 },
+    { L"Телефон", IC_PHONE, WPhone, 2, 2, 2, 2 }, { L"Автомобиль", IC_CAR, WCar, 2, 2, 2, 2 },
+    { L"Навигация", IC_NAV, WNavi, 2, 2, 2, 2 }, { L"Сейчас играет · компактный", IC_MUSIC, WMedia, 4, 2, 4, 2 },
+    { L"Сейчас играет · вертикальный", IC_MUSIC, WMedia, 2, 4, 2, 4 },
+    { L"Скорость", IC_NAV, WSpeedArc, 2, 2, 1, 1 }, { L"Погода · плашка", IC_CLOUD, WWeatherPill, 2, 1, 2, 1 },
+    { L"Поездка · плашка", IC_CAR, WTripPill, 1, 1, 1, 1 }, { L"Пробки · плашка", IC_WARN, WTrafficPill, 1, 1, 1, 1 } };
 
 // A widget by its id (built-in or the user's): the only way to it for the layout, the settings and the screen.
-static int WgShapeOf(int id)
+// Its size as it comes (w, h) and its least (mw, mh), in cells; the user's: a single, wide= or an add-on's big one.
+static void WgSizes(int id, int* w, int* h, int* mw, int* mh)
 {
-    if (id < WG_COUNT)
-        return kWidgets[id].shape;
+    if (id < WG_COUNT) {
+        *w = kWidgets[id].w;
+        *h = kWidgets[id].h;
+        *mw = kWidgets[id].minW;
+        *mh = kWidgets[id].minH;
+        return;
+    }
     const UserWg& u = s_uw[id - WG_COUNT];
-    return u.big ? WS_BIG : u.wide ? WS_WIDE : WS_ONE;
+    *w = *mw = u.big || u.wide ? 4 : 2;
+    *h = *mh = u.big ? 4 : 2;
+}
+
+static int WgShapeOf(int id)   // the old layout's shape (wglayout.h): an ini of before the grid taken over
+{
+    int w, h, mw, mh;
+    WgSizes(id, &w, &h, &mw, &mh);
+    return w == 4 && h == 4 ? WS_BIG : w == 4 ? WS_WIDE : h == 4 ? WS_TALL : WS_ONE;
 }
 static const wchar_t* WgName(int id) { return id < WG_COUNT ? kWidgets[id].name : s_uw[id - WG_COUNT].title; }
-static bool WgWide(int id) { return WgShapeOf(id) == WS_WIDE || WgShapeOf(id) == WS_BIG; }
-static bool WgBig(int id) { return WgShapeOf(id) == WS_BIG; }
-static bool WgTall(int id) { return WgShapeOf(id) == WS_BIG || WgShapeOf(id) == WS_TALL; }   // two rows high
 static Icon WgIcon(int id) { return id < WG_COUNT ? kWidgets[id].ic : s_uw[id - WG_COUNT].ic; }
-static void WgDraw(int id, HDC dc, int x, int y)
+static void WgDraw(int id, HDC dc, int x, int y, int w, int h)
 {
     if (id < WG_COUNT)
-        kWidgets[id].draw(dc, x, y);
+        kWidgets[id].draw(dc, x, y, w, h);
     else
-        WUser(dc, x, y, id - WG_COUNT);
+        WUser(dc, x, y, w, h, id - WG_COUNT);
 }
 
 // Shown: not hidden (the climate too: a car without it hides it here, "General -> Widgets of the main screen";
 // the user 2026-10-21 - it no longer stands in for the calendar).
 static bool WgShown(int id);
 
-static bool WeatherWanted()   // its widget shown, or the screen saver on (it shows the weather)
+static bool WeatherWanted()   // its widget (or plate) shown, or the screen saver on (it shows the weather)
 {
-    return WgShown(WG_WEATHER) || s_cfg.saverMin > 0;
+    return WgShown(WG_WEATHER) || WgShown(WG_WXPILL) || s_cfg.saverMin > 0;
 }
 
 static bool WgShown(int id)
@@ -750,24 +765,56 @@ static bool WgShown(int id)
     return !(s_cfg.homeHidden >> id & 1) && id != WG_CLIMATE;   // the climate: off for now (no data from the car)
 }
 
-// Where each shown widget goes (wglayout.cpp: in their order, each into the first free place of its shape). page < 0:
-// not placed. Returns the pages.
-struct WgPlace { int page, x, y; };
+// The traffic plate's data: the user widget u.probki (its example probki.ini), -1 none.
+static int TrafficUw()
+{
+    for (int u = 0; u < s_uwCount; u++)
+        if (!wcscmp(s_uw[u].key, L"u.probki"))
+            return u;
+    return -1;
+}
+
+// A user widget at work (it fetches, runs its start=, reads its data): shown, or its data shown by the traffic plate.
+static bool UserWgUsed(int u)
+{
+    return WgShown(WG_COUNT + u) || (WgShown(WG_TRAFPILL) && u == TrafficUw());
+}
+
+// The widgets' grid on the screen (the Dusk mockup, the user 2026-12-11): 6 x 4 cells, 8 px apart, between the top bar
+// and the bottom bar - or, the bar on the left (screen.bar), right of it down to the screen's bottom.
+enum { kGridGap = 8 };
+static RECT HomeGridArea()
+{
+    RECT r = { 16, 64, 784, 396 };
+    if (s_cfg.barLeft)
+        r.left = 100, r.bottom = 468;
+    return r;
+}
+
+struct WgPlace { int page, x, y, w, h; };
+static WgPlace WgPlaceOf(const WgBox& b)   // a box's pixels (its page as it is)
+{
+    RECT g = HomeGridArea();
+    int gw = g.right - g.left, gh = g.bottom - g.top;
+    WgPlace p = { b.page, WgEdge(b.col, g.left, gw, kGridCols, kGridGap), WgEdge(b.row, g.top, gh, kGridRows, kGridGap),
+                  0, 0 };
+    p.w = WgEdge(b.col + b.w, g.left, gw, kGridCols, kGridGap) - kGridGap - p.x;
+    p.h = WgEdge(b.row + b.h, g.top, gh, kGridRows, kGridGap) - kGridGap - p.y;
+    return p;
+}
+
+// Where each shown widget is (its place on the grid, s_cfg.homeBox: vh_homegrid.inc). page < 0: not placed (hidden,
+// no room). Returns the pages.
 static int HomeLayout(WgPlace* at)
 {
-    int shapes[kWgMax];
-    WgCell cells[kWgMax];
+    WgBox shown[kWgMax];
     int n = WgCount();
-    for (int i = 0; i < n; i++)
-        shapes[i] = WgShown(s_cfg.homeOrder[i]) ? WgShapeOf(s_cfg.homeOrder[i]) : WS_HIDDEN;
-    int pages = WgPlaceAll(shapes, n, kWgPages, cells);
-    for (int i = 0; i < n; i++) {
-        WgPlace& p = at[s_cfg.homeOrder[i]];
-        p.page = cells[i].page;
-        p.x = 16 + cells[i].cell % 3 * (kWgW + kWgGap);
-        p.y = 64 + cells[i].cell / 3 * (kWgH + kWgGap);
+    for (int id = 0; id < n; id++) {
+        shown[id] = s_cfg.homeBox[id];
+        shown[id].page = WgShown(id) ? shown[id].page : WG_OFF;
+        at[id] = WgPlaceOf(shown[id]);
     }
-    return pages;
+    return WgPagesUsed(shown, n);
 }
 
 static int HomePages()
@@ -785,17 +832,16 @@ static bool HomeRect(int id, RECT* rc)
         return false;
     rc->left = at[id].x;
     rc->top = at[id].y;
-    rc->right = at[id].x + (WgWide(id) ? kWgW2 : kWgW);
-    rc->bottom = at[id].y + (WgTall(id) ? kWgH2 : kWgH);
+    rc->right = at[id].x + at[id].w;
+    rc->bottom = at[id].y + at[id].h;
     return true;
 }
 
-// The "now playing" widgets on the page shown (the big one, the compact one, the tall one): their area.
-static bool HomeMediaRect(RECT* rc)
+// The area of those of n widgets on the page shown (one datum drawn by several: the old and the new speed...)
+static bool HomeRects(const int* ids, int n, RECT* rc)
 {
-    static const int ids[3] = { WG_MEDIA, WG_MEDIA2, WG_MEDIA3 };
     bool any = false;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < n; i++) {
         RECT r;
         if (!HomeRect(ids[i], &r))
             continue;
@@ -806,6 +852,13 @@ static bool HomeMediaRect(RECT* rc)
         any = true;
     }
     return any;
+}
+
+// The "now playing" widgets on the page shown (the big one, the compact one, the tall one): their area.
+static bool HomeMediaRect(RECT* rc)
+{
+    static const int ids[3] = { WG_MEDIA, WG_MEDIA2, WG_MEDIA3 };
+    return HomeRects(ids, 3, rc);
 }
 
 // The main screen: the date as the title, the widgets of the page, the page dots.
@@ -823,13 +876,15 @@ static void DrawHome(HDC dc)
         s_homePage = pages - 1;
     for (int id = 0; id < WgCount(); id++)
         if (at[id].page == s_homePage)
-            WgDraw(id, dc, at[id].x, at[id].y);
+            WgDraw(id, dc, at[id].x, at[id].y, at[id].w, at[id].h);
     bool any = false;
     for (int id = 0; id < WgCount(); id++)
         any = any || at[id].page >= 0;
+    RECT g = HomeGridArea();
+    int cx = (g.left + g.right) / 2;
     if (!any)
-        T(dc, 400, 230, L"Все виджеты скрыты: «Настройки → Общие → Виджеты главной»", 16, kMuted, 400, AL_MID, 740);
-    PageDots(dc, s_homePage, pages);
+        T(dc, cx, 230, L"Все виджеты скрыты: удерживайте палец здесь, «Добавить»", 16, kMuted, 400, AL_MID, 740);
+    PageDots(dc, s_homePage, pages, cx, s_cfg.barLeft ? 472 : 398);
 }
 
 // Settings -> General -> the main screen's widgets: in their order (down the left column, then the right, 12 a
@@ -860,6 +915,8 @@ static int SetHomePages()
     return (WgListIds(ids) + kSetHomePer - 1) / kSetHomePer;
 }
 
+static void WgPlaceText(int id, wchar_t* out, int cap);   // (vh_homegrid.inc: "2 × 2 · стр. 1")
+
 static void ScrSetHome(HDC dc)
 {
     int ids[kWgMax], n = WgListIds(ids), pages = SetHomePages();
@@ -870,27 +927,27 @@ static void ScrSetHome(HDC dc)
         bool shown = !(s_cfg.homeHidden >> id & 1);
         R(dc, x, y, 380, kRowH, 14, kPanel);   // a plate, as every list's row
         Ico(dc, WgIcon(id), x + 8, y + 11, 26, shown ? kOrange : kDim);
-        const wchar_t* sub = WgBig(id) ? L"большой" : WgWide(id) ? L"двойной" : WgTall(id) ? L"столбец" : NULL;
-        wchar_t usub[48];
+        wchar_t sub[64], place[24];
+        WgPlaceText(id, place, 24);
         if (id >= WG_COUNT && !wcsncmp(s_uw[id - WG_COUNT].key, L"p:", 2)) {   // an add-on's: nothing to edit
-            _snwprintf(usub, 48, L"дополнение%s", WgWide(id) ? L" · двойной" : L"");
-            sub = usub;
+            _snwprintf(sub, 64, L"дополнение · %s", place);
         } else if (id >= WG_COUNT) {
-            _snwprintf(usub, 48, L"%s.ini · изменить%s", s_uw[id - WG_COUNT].key + 2, WgWide(id) ? L" · двойной" : L"");
-            sub = usub;
-            if (Zone(x, y, 218, kRowH, A_UWEDIT, id - WG_COUNT))   // its file into the editor
-                R(dc, x, y, 218, kRowH, 14, kPanel2);
+            _snwprintf(sub, 64, L"%s.ini · изменить · %s", s_uw[id - WG_COUNT].key + 2, place);
+            if (Zone(x, y, 310, kRowH, A_UWEDIT, id - WG_COUNT))   // its file into the editor
+                R(dc, x, y, 310, kRowH, 14, kPanel2);
+        } else {
+            wcscpy(sub, place);
         }
-        T(dc, x + 46, y + (sub ? 23 : 32), WgName(id), 18, shown ? kText : kDim, 700, AL_START, 172);
-        if (sub)
-            T(dc, x + 46, y + 42, sub, 13, kMuted, 400, AL_START, 172);
-        Button(dc, x + 226, y + 6, 44, 40, NULL, i ? B_N : B_DIS, IC_UP, 15, 24, A_WGMOVE, id * 2);
-        Button(dc, x + 274, y + 6, 44, 40, NULL, i < n - 1 ? B_N : B_DIS, IC_DOWN, 15, 24, A_WGMOVE, id * 2 + 1);
+        sub[63] = 0;
+        T(dc, x + 46, y + 23, WgName(id), 18, shown ? kText : kDim, 700, AL_START, 264);
+        T(dc, x + 46, y + 42, sub, 13, kMuted, 400, AL_START, 264);
         Button(dc, x + 322, y + 6, 50, 40, NULL, shown ? B_SEL : B_N, shown ? IC_EYE : IC_EYE_OFF, 15, 24, A_WGVIS,
                id);   // hidden: the eye crossed out (the user 2026-10-24)
     }
-    T(dc, 96, 440, L"вверх / вниз — раньше / позже; следующие занимают место скрытых. Свои виджеты — "
-                   L"VHContent\\VHWidgets\\*.ini на \\ResidentFlash или SD", 13, kDim, 400, AL_START, 510);   // (to the page buttons)
+    // the places: arranged on the main screen (the user 2026-12-11: a hold there, or this button)
+    Button(dc, 96, 418, 168, 44, L"Расставить", B_PRI, IC_NONE, 16, 0, A_WGARRANGE);
+    T(dc, 276, 436, L"или удерживайте палец на главной. Свои виджеты —", 13, kDim, 400, AL_START, 330);
+    T(dc, 276, 454, L"VHContent\\VHWidgets\\*.ini на \\ResidentFlash или SD", 13, kDim, 400, AL_START, 330);
     ListPages(dc, s_setHomePage, pages);
 }
 
