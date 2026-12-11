@@ -92,6 +92,7 @@
 #include "vhseen.h"     // VestaHome seen (drawn) with another program's small window in front
 #include "navimix.h"    // Navitel's voice over the radio, as navione
 #include "canrec.h"     // the CAN panel's COM3 recorded (branch canrec)
+#include "com3.h"       // its thread: the recording, the bridge (vh_canrec.inc)
 #include "uarttap.h"   // COM2 listened to while the logs are on (vh_diag.inc)
 #include "../../SPIPower/bt/btshm.h"   // the Bluetooth proxy's shared memory
 
@@ -592,7 +593,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == TIMER_CANRECUI) {
-            if (!s_canRecOn)
+            if (!Com3Recording())
                 KillTimer(hwnd, TIMER_CANRECUI);
             if (IsWindowVisible(hwnd) && s_screen == S_DIAG)
                 Redraw();

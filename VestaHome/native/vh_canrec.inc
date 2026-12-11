@@ -1,280 +1,23 @@
 ﻿// vh_canrec.inc - part of home.cpp (included there, in order; branch canrec): the CAN panel's COM3 recorded raw
 // (canrec.h). Diagnostics -> "COM3 панели": the panel ended, COM3 read kCanRecMs into VestaLogs\com3_*.bin, the
 // panel started again from \ResidentFlash\CAN; then can.log (its NMEA on COM4) for kCanRecLogMs to compare.
+// COM3's thread itself (the recording, the bridge alone, the values decoded, our GPS's lines): com3.cpp; here when
+// it runs, the file's name, the marks, the boot job, the screen.
 
-#define WM_APP_CANREC (WM_APP + 40)   // wParam 1 recorded, 0 failed; lParam the bytes
+#define WM_APP_CANREC (WM_APP + 40)   // wParam COM3_REC_*; lParam the bytes
 enum { TIMER_CANREC = 40, TIMER_CANRECUI = 41, kCanRecLogMs = 120000 };   // (kCanRecMs: canrec.h)
 
-static volatile LONG s_canRecOn;      // the thread records
-static volatile LONG s_canThread;     // the COM3 thread runs: the recording, or the bridge alone (canrec.h)
 static bool s_canBootOff;             // "CAN-панель при запуске" off at this start: the loader left the panel off
-static volatile LONG s_canRecStop;    // "stop" pressed
-static volatile LONG s_canRecBytes;   // read so far
-static DWORD         s_canRecStart;
-static DWORD         s_canRecPid;     // the panel's process, 0: it did not run
 static bool          s_canRecBack;    // the panel started after: it ran, or this boot left it off (the canrec job)
 static wchar_t       s_canRecPath[MAX_PATH];
 static wchar_t       s_canRecLast[64];   // the last run's result, for the button's line
-static int           s_canRecFail;       // the failure's letter (canrec.h CRF_*) and its GetLastError: the thread
-static DWORD         s_canRecErr;        // writes them before WM_APP_CANREC, the window reads them after
 static wchar_t       s_canRecFailFull[160];   // the failure's full wording: the check window stays open with it
                                               // (the user 2026-11-29); empty - no failure shown
-// the decoded values (VestaCore vcan3) while it records: the thread writes, the screen reads a copy (the user
-// 2026-11-27: seen live); the marks pressed meanwhile into <recording>_marks.txt
-static CRITICAL_SECTION s_canLiveCs;
-static CanGpsQ          s_canGpsQ;      // the bridge's lines for our own GPS (CanGpsSource; s_canLiveCs)
-static bool             s_canGpsOn;     // our GPS takes them (the bridge runs): GpsSetSource
-static VCan3            s_canLive;
-static wchar_t          s_canMarkPath[MAX_PATH];
+static bool             s_canGpsOn;     // our GPS takes the bridge's lines (it runs): GpsSetSource
+static wchar_t          s_canMarkPath[MAX_PATH];   // the marks pressed while it records: <recording>_marks.txt
 static wchar_t          s_canMarkLast[48];   // the last mark, for the screen
 static int              s_canRecMarkN;
 static int              s_canRecStep;          // the step on the screen (canrec.h CanRecSteps)
-
-static const wchar_t kCanPanelExe[] = L"\\ResidentFlash\\CAN\\can_panel.exe";   // (Init.exe starts it from there)
-
-static void CanRecPanelBack()
-{
-    if (!s_canRecBack)
-        return;
-    PROCESS_INFORMATION pi;
-    if (CreateProcess(kCanPanelExe, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi)) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        VLog(L"COM3 панели: панель запущена снова");
-    } else {
-        VLog(L"COM3 панели: панель не запустилась, ошибка %lu - перезагрузите ГУ", GetLastError());
-    }
-}
-
-// The panel ended and gone (its handle signalled within 3 s). The shell and VestaHome itself answer
-// TerminateProcess 170 while their threads sit in drivers' calls (PROJECT.md) - the panel may too: then false,
-// it keeps COM3 and runs on, so it is not started a second time.
-static bool CanRecEndPanel()
-{
-    HANDLE h = OpenProcess(0, FALSE, s_canRecPid);
-    if (!h) {
-        VLog(L"COM3 панели: процесс панели не открыть, ошибка %lu", GetLastError());
-        return false;
-    }
-    BOOL ok = TerminateProcess(h, 1);
-    DWORD err = ok ? 0 : GetLastError();
-    bool gone = WaitForSingleObject(h, 3000) == WAIT_OBJECT_0;
-    CloseHandle(h);
-    VLog(L"COM3 панели: TerminateProcess %s (ошибка %lu), процесс %s", ok ? L"да" : L"нет", err,
-         gone ? L"завершился" : L"остался");
-    return gone;
-}
-
-// The bridge's ports (canrec.h; VestaCore VCan3OwnWanted): the panel's own - COM4 (RMC, @ANG, "@,"), COM5 / COM7 (the
-// navigators: RMC, GGA). COM4/COM5 the way the panel writes them: vsp.dll's memory (canrec.h CanVspPut; the
-// "VSP4:" device the bridge opened before 2026-12-09 is not there - Vl10 and every log: no port opened); COM7 a port.
-// One that does not open is left out.
-struct CanPort { HANDLE h, mutex, map; unsigned char* view; };
-
-static const wchar_t* const kCanOuts[3] = { L"COM4 ", L"COM5 ", L"COM7:" };
-
-static void CanPortShut(CanPort* p)
-{
-    if (p->view)
-        UnmapViewOfFile(p->view);
-    if (p->map)
-        CloseHandle(p->map);
-    if (p->mutex)
-        CloseHandle(p->mutex);
-    if (p->h != INVALID_HANDLE_VALUE)
-        CloseHandle(p->h);
-    memset(p, 0, sizeof(*p));
-    p->h = INVALID_HANDLE_VALUE;
-}
-
-// vsp.dll's mutex and memory of index n, only if it made them (the panel's firmware): ours alone would be no port
-static bool CanVspOpen(int n, CanPort* p)
-{
-    wchar_t name[24];
-    _snwprintf(name, 24, L"vsp_mutex_%d", n);
-    p->mutex = CreateMutex(NULL, FALSE, name);
-    if (p->mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        _snwprintf(name, 24, L"vsp_map_file_%d", n);
-        p->map = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x1000, name);
-        if (p->map && GetLastError() == ERROR_ALREADY_EXISTS)
-            p->view = (unsigned char*)MapViewOfFile(p->map, FILE_MAP_WRITE, 0, 0, 0);
-    }
-    if (!p->view)
-        CanPortShut(p);
-    return p->view != NULL;
-}
-
-static void CanBridgeOpen(CanPort* p)   // (p: closed ones)
-{
-    wchar_t got[48] = L"";
-    for (int i = 0; i < 3; i++) {
-        bool ok = i < 2 ? CanVspOpen(4 + i, &p[i]) : false;
-#ifdef UNDER_CE
-        if (i == 2) {
-            p[i].h = CreateFile(kCanOuts[i], GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-            ok = p[i].h != INVALID_HANDLE_VALUE;
-        }
-#endif
-        if (ok)
-            wcscat(got, kCanOuts[i]);
-    }
-    VLog(L"CAN без панели: GPS и руль из COM3 в %s", got[0] ? got : L"(ни один порт не открылся)");
-}
-
-static void CanPut(CanPort* p, const char* s)
-{
-    DWORD put;
-    if (p->view) {   // (abandoned - a reader ended holding it: the mutex is ours all the same)
-        if (WaitForSingleObject(p->mutex, 500) == WAIT_TIMEOUT)
-            return;
-        CanVspPut(p->view, s);
-        ReleaseMutex(p->mutex);
-    } else if (p->h != INVALID_HANDLE_VALUE) {
-        WriteFile(p->h, s, (DWORD)strlen(s), &put, NULL);
-    }
-}
-
-static void CanGpsLine(const char* s)   // (the bridge's thread)
-{
-    EnterCriticalSection(&s_canLiveCs);
-    CanGpsPut(&s_canGpsQ, s);
-    LeaveCriticalSection(&s_canLiveCs);
-}
-
-static int CanGpsSource(char* buf, int cap)   // vgps GpsSourceFn (its thread)
-{
-    EnterCriticalSection(&s_canLiveCs);
-    int n = CanGpsTake(&s_canGpsQ, buf, cap);
-    LeaveCriticalSection(&s_canLiveCs);
-    return n;
-}
-
-static void CanBridgeWrite(CanPort* h, const VCan3* c, CanOut* o)
-{
-    char s[128];
-    int due = CanBridgeDue(c, o, GetTickCount());
-    if (due & CBO_POS) {
-        if (VCan3Rmc(c, s, 128)) {
-            for (int i = 0; i < 3; i++)
-                CanPut(&h[i], s);
-            CanGpsLine(s);
-        }
-        if (VCan3Gga(c, s, 128)) {
-            CanPut(&h[1], s);
-            CanPut(&h[2], s);
-            CanGpsLine(s);
-        }
-        if (VCan3Car(c, s, 128)) {
-            CanPut(&h[0], s);
-            CanGpsLine(s);
-        }
-    }
-    if ((due & CBO_ANG) && VCan3Ang(c, s, 128)) {
-        CanPut(&h[0], s);
-        CanGpsLine(s);
-    }
-}
-
-// arg non-NULL: the recording (the panel ended first, the file, the panel back after), NULL: the bridge alone
-static DWORD WINAPI CanRecThread(LPVOID arg)
-{
-    bool rec = arg != NULL;
-    if (rec && s_canRecPid && !CanRecEndPanel()) {
-        PostMessage(s_wnd, WM_APP_CANREC, 2, 0);   // the panel runs on, COM3 is its: the boot job instead
-        InterlockedExchange((LONG*)&s_canRecOn, 0);
-        InterlockedExchange((LONG*)&s_canThread, 0);
-        return 0;
-    }
-    // COM3 ours (VestaCore vcan3shm): VestaTrip, if it reads it, lets it go at once; our state shared with it
-    VCan3Want(true);
-    HANDLE owner = VCan3OwnerWait(3000);
-    HANDLE com = VCan3PortOpen(10);   // (the ended panel's handle goes a little later)
-#ifndef UNDER_CE   // the PC: a recording from the unit played back at its pace (com3_replay.bin beside the exe)
-    wchar_t rp[MAX_PATH];
-    _snwprintf(rp, MAX_PATH, L"%scom3_replay.bin", s_dir);
-    rp[MAX_PATH - 1] = 0;
-    HANDLE rf = CreateFile(rp, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    bool replay = rf != INVALID_HANDLE_VALUE;   // (it wins over a COM3 the PC may have)
-    if (replay) {
-        if (com != INVALID_HANDLE_VALUE)
-            CloseHandle(com);
-        com = rf;
-    }
-#endif
-    HANDLE f = com == INVALID_HANDLE_VALUE || !rec ? INVALID_HANDLE_VALUE
-               : CreateFile(s_canRecPath, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    bool ok = rec ? f != INVALID_HANDLE_VALUE : com != INVALID_HANDLE_VALUE;
-    if (!ok) {
-        s_canRecErr = GetLastError();
-        s_canRecFail = com == INVALID_HANDLE_VALUE ? CRF_PORT : CRF_FILE;
-        VLog(s_canRecFail == CRF_PORT ? L"COM3 панели: COM3 не открылся, ошибка %lu"
-                                      : L"COM3 панели: файл не создаётся, ошибка %lu", s_canRecErr);
-    }
-    static unsigned char buf[512], out[6 + 512];
-    static VCan3 dec;
-    VCan3Init(&dec);
-    CanPort outs[3];
-    CanOut sent;
-    memset(&sent, 0, sizeof(sent));
-    memset(outs, 0, sizeof(outs));
-    outs[0].h = outs[1].h = outs[2].h = INVALID_HANDLE_VALUE;
-    if (ok)
-        CanBridgeOpen(outs);   // (while it records too: the navigators keep their GPS)
-    while (ok && !s_canRecStop && (!rec || GetTickCount() - s_canRecStart < kCanRecMs)) {
-        DWORD got = 0, put;
-#ifndef UNDER_CE
-        if (replay) {   // one chunk [ms u32][len u16][bytes], given when its time comes
-            unsigned char h[6];
-            DWORD r = 0;
-            if (!ReadFile(com, h, 6, &r, NULL) || r != 6)
-                break;
-            DWORD at = h[0] | h[1] << 8 | h[2] << 16 | (DWORD)h[3] << 24, len = h[4] | h[5] << 8;
-            while (GetTickCount() - s_canRecStart < at && !s_canRecStop)
-                Sleep(10);
-            ReadFile(com, buf, len < sizeof(buf) ? len : sizeof(buf), &got, NULL);
-        } else
-#endif
-        if (!ReadFile(com, buf, sizeof(buf), &got, NULL))
-            Sleep(50);
-        int n = rec ? CanRecPack(out, GetTickCount() - s_canRecStart, buf, (int)got) : 0;
-        if (n && WriteFile(f, out, n, &put, NULL))
-            InterlockedExchangeAdd((LONG*)&s_canRecBytes, (LONG)got);
-        if (VCan3Feed(&dec, buf, (int)got)) {   // (one writer: this thread; the screen takes a copy)
-            VCan3ShmPut(&dec);
-            EnterCriticalSection(&s_canLiveCs);
-            s_canLive = dec;
-            LeaveCriticalSection(&s_canLiveCs);
-            CanBridgeWrite(outs, &dec, &sent);
-        }
-    }
-    for (int i = 0; i < 3; i++)
-        CanPortShut(&outs[i]);
-    if (f != INVALID_HANDLE_VALUE)
-        CloseHandle(f);
-    if (com != INVALID_HANDLE_VALUE)
-        CloseHandle(com);
-    VCan3OwnerDrop(owner);
-    VCan3Want(false);
-    if (rec) {
-        CanRecPanelBack();
-        PostMessage(s_wnd, WM_APP_CANREC, ok ? 1 : 0, s_canRecBytes);
-        InterlockedExchange((LONG*)&s_canRecOn, 0);
-    } else {
-        VLog(L"CAN без панели: остановлен, кадров %lu", dec.frames);
-    }
-    InterlockedExchange((LONG*)&s_canThread, 0);
-    return 0;
-}
-
-// COM3 let go: the bridge (or the recording) told to stop and waited for (3 s at most)
-static void CanThreadStop()
-{
-    if (!s_canThread)
-        return;
-    InterlockedExchange((LONG*)&s_canRecStop, 1);
-    for (int i = 0; i < 30 && s_canThread; i++)
-        Sleep(100);
-}
 
 static DWORD CanPanelPid()   // the panel's process, 0: not running
 {
@@ -288,29 +31,17 @@ static DWORD CanPanelPid()   // the panel's process, 0: not running
     return at >= 0 ? s_crTask.proc[at].pid : 0;
 }
 
-static void CanCsMake()
-{
-    static bool s_csMade;
-    if (!s_csMade) {
-        InitializeCriticalSection(&s_canLiveCs);
-        s_csMade = true;
-    }
-}
-
 // Our GPS from COM3 while a thread of ours reads it - the bridge or the recording (the panel is off then, COM4 silent:
 // vhcan11 28.11, 7 min of the recording with no GPS), else the port
 static void CanGpsFollow()
 {
-    bool want = s_canThread != 0;
+    bool want = Com3Reads();
     if (want == s_canGpsOn)
         return;
     s_canGpsOn = want;
-    if (want) {   // (the lines left from the thread before: not taken as new)
-        EnterCriticalSection(&s_canLiveCs);
-        s_canGpsQ.n = 0;
-        LeaveCriticalSection(&s_canLiveCs);
-    }
-    GpsSetSource(want ? CanGpsSource : NULL);
+    if (want)   // (the lines left from the thread before: not taken as new)
+        Com3GpsClear();
+    GpsSetSource(want ? Com3GpsLines : NULL);
     VLog(want ? L"CAN без панели: GPS VestaHome - из COM3" : L"CAN без панели: GPS VestaHome - снова с порта");
 }
 
@@ -323,7 +54,7 @@ static void CanBridgeTick(DWORD now)
     if (!s_up)
         s_up = now;
     CanGpsFollow();
-    if (now - s_last < 10000 || s_canRecOn)
+    if (now - s_last < 10000 || Com3Recording())
         return;
     s_last = now;
     if (s_exe < 0)
@@ -331,20 +62,14 @@ static void CanBridgeTick(DWORD now)
     if (!s_exe)
         return;
     bool runs = CanPanelPid() != 0;
-    if (runs && s_canThread) {
+    if (runs && Com3Reads()) {
         VLog(L"CAN без панели: панель запущена - COM3 отдаю ей");
-        CanThreadStop();
+        Com3Stop();
     }
-    if (!VCan3OwnWanted(true, runs, now - s_up, s_canThread != 0, s_canBootOff))   // (off: at once, 2026-12-10)
+    if (!VCan3OwnWanted(true, runs, now - s_up, Com3Reads(), s_canBootOff))   // (off: at once, 2026-12-10)
         return;
-    CanCsMake();
-    s_canRecStop = 0;
-    s_canThread = 1;
-    HANDLE h = CreateThread(NULL, 0, CanRecThread, NULL, 0, NULL);
-    if (h)
-        CloseHandle(h);
-    else
-        s_canThread = 0;
+    Com3Init(s_wnd, WM_APP_CANREC, s_dir);
+    Com3Bridge();
     CanGpsFollow();   // (4123: VSP4/VSP5 not there - no port gives them)
 }
 
@@ -357,35 +82,23 @@ static void CanRecBegin(bool boot)
         wcscpy(s_canRecLast, L"нет SD-карты или USB-диска");
         return;
     }
-    CanThreadStop();   // the bridge, if it reads COM3 (the recording writes its lines too)
-    s_canRecPid = CanPanelPid();
-    s_canRecBack = s_canRecPid || boot;
+    Com3Stop();   // the bridge, if it reads COM3 (the recording writes its lines too)
+    DWORD pid = CanPanelPid();
+    s_canRecBack = pid || boot;
     SYSTEMTIME t;
     GetLocalTime(&t);
     CanRecName(name, 40, &t);
     _snwprintf(s_canRecPath, MAX_PATH, L"%s%s", dir, name);
     s_canRecPath[MAX_PATH - 1] = 0;
-    s_canRecStop = 0;
-    s_canRecBytes = 0;
     CanRecMarkPath(s_canMarkPath, MAX_PATH, s_canRecPath);
     s_canMarkLast[0] = 0;
     s_canRecMarkN = 0;
     s_canRecStep = 0;
-    CanCsMake();
-    EnterCriticalSection(&s_canLiveCs);
-    VCan3Init(&s_canLive);
-    LeaveCriticalSection(&s_canLiveCs);
-    s_canRecStart = GetTickCount();
-    s_canRecOn = 1;
-    s_canThread = 1;
-    VLog(L"COM3 панели: запись в %s, панель %s", s_canRecPath, s_canRecPid ? L"останавливается"
+    Com3Init(s_wnd, WM_APP_CANREC, s_dir);
+    VLog(L"COM3 панели: запись в %s, панель %s", s_canRecPath, pid ? L"останавливается"
          : boot ? L"не запущена (задание загрузчика)" : L"не запущена");
-    HANDLE h = CreateThread(NULL, 0, CanRecThread, (LPVOID)1, 0, NULL);
-    if (h) {
-        CloseHandle(h);
-    } else {
-        s_canRecOn = s_canThread = 0;
-        DWORD e = GetLastError();
+    DWORD e;
+    if (!Com3Record(s_canRecPath, pid, s_canRecBack, &e)) {
         CanRecResult(s_canRecLast, 64, false, 0, CRF_THREAD, e);
         CanRecFailText(s_canRecFailFull, 160, CRF_THREAD, e);
         VLog(L"COM3 панели: %s - %s", s_canRecLast, s_canRecFailFull);
@@ -395,8 +108,8 @@ static void CanRecBegin(bool boot)
 
 static void CanRecToggle()   // the diagnostics' button
 {
-    if (s_canRecOn)
-        InterlockedExchange((LONG*)&s_canRecStop, 1);
+    if (Com3Recording())
+        Com3StopAsk();
     else
         CanRecBegin(false);
 }
@@ -452,22 +165,24 @@ static void CanRecAtStart()
 // VestaHome closing while it records: the thread told to stop and waited for - the panel must come back
 static void CanRecQuit()
 {
-    CanThreadStop();   // (the bridge too: COM3 let go)
-    for (int i = 0; i < 10 && s_canThread; i++)
+    Com3Stop();   // (the bridge too: COM3 let go)
+    for (int i = 0; i < 10 && Com3Reads(); i++)
         Sleep(100);
 }
 
 // The recording done: can.log (the panel's NMEA on COM4) for kCanRecLogMs, unless it is recorded already
-static void CanRecDone(int how, DWORD bytes)   // how: 1 recorded, 0 failed, 2 the panel did not end
+static void CanRecDone(int how, DWORD bytes)   // how: COM3_REC_*
 {
-    if (how == 2) {
+    if (how == COM3_REC_PANEL_ON) {
         CanRecArm();
         return;
     }
-    bool ok = how == 1;
-    CanRecResult(s_canRecLast, 64, ok, bytes, s_canRecFail, s_canRecErr);
+    bool ok = how == COM3_REC_DONE;
+    DWORD err;
+    int fail = Com3RecFail(&err);
+    CanRecResult(s_canRecLast, 64, ok, bytes, fail, err);
     if (!ok)
-        CanRecFailText(s_canRecFailFull, 160, s_canRecFail, s_canRecErr);
+        CanRecFailText(s_canRecFailFull, 160, fail, err);
     VLog(ok ? L"COM3 панели: %s" : L"COM3 панели: %s - %s", s_canRecLast, s_canRecFailFull);
     if (ok && s_canRecBack && s_canLog == INVALID_HANDLE_VALUE) {
         CanLogToggle();
@@ -484,10 +199,10 @@ static void CanRecLogEnd()   // TIMER_CANREC
 
 static void CanRecLabel(wchar_t* s, int n, bool* busy)   // the diagnostics' button
 {
-    *busy = s_canRecOn != 0;
-    if (s_canRecOn) {
-        DWORD left = (kCanRecMs - (GetTickCount() - s_canRecStart)) / 1000;
-        _snwprintf(s, n, L"COM3: %u КБ · %u:%02u · стоп", (unsigned)(s_canRecBytes / 1024), (unsigned)(left / 60),
+    *busy = Com3Recording();
+    if (*busy) {
+        DWORD left = (kCanRecMs - (GetTickCount() - Com3RecStart())) / 1000;
+        _snwprintf(s, n, L"COM3: %u КБ · %u:%02u · стоп", (unsigned)(Com3RecBytes() / 1024), (unsigned)(left / 60),
                    (unsigned)(left % 60));
     } else if (s_canLog != INVALID_HANDLE_VALUE && s_canRecLast[0]) {
         _snwprintf(s, n, L"COM3 есть · пишется can.log");
@@ -501,10 +216,10 @@ static void CanRecLabel(wchar_t* s, int n, bool* busy)   // the diagnostics' but
 // reset keeps it) and go on, "Назад" goes back
 static void CanRecMark(int button)
 {
-    if (!s_canRecOn || s_canRecStep >= CRS_COUNT && button != CRB_BACK)
+    if (!Com3Recording() || s_canRecStep >= CRS_COUNT && button != CRB_BACK)
         return;
     if (CanRecStepMarks(button)) {
-        DWORD ms = GetTickCount() - s_canRecStart;
+        DWORD ms = GetTickCount() - Com3RecStart();
         char line[48];
         CanRecMarkLine(line, 48, ms, s_canRecStep, button == CRB_SKIP);
         HANDLE f = CreateFile(s_canMarkPath, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -638,17 +353,15 @@ static void CanRecFailScreen(HDC dc)
 
 static bool CanRecScreen(HDC dc)   // false: not recording, no failure to show
 {
-    if (!s_canRecOn && s_canRecFailFull[0]) {
+    if (!Com3Recording() && s_canRecFailFull[0]) {
         CanRecFailScreen(dc);
         return true;
     }
-    if (!s_canRecOn)
+    if (!Com3Recording())
         return false;
     static const wchar_t* const labels[3] = { L"Готово", L"Пропустить", L"Назад" };
     VCan3 c;
-    EnterCriticalSection(&s_canLiveCs);
-    c = s_canLive;
-    LeaveCriticalSection(&s_canLiveCs);
+    Com3Live(&c);
     CanCarPic(dc, 150, 72, &c);
     CanPill(dc, 40, 362, 104, L"Ручник", CanPart(c.hasHand, c.hand), kStop);
     CanPill(dc, 156, 362, 104, L"Зажигание", CanPart(c.hasBody, c.ign == 5), kOk);
