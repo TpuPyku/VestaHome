@@ -2138,7 +2138,6 @@ static void Now(wchar_t* s, int n)   // the clock: 24 h, or 12 h ("General -> Ti
 // the last action's result, then the status marks (GPS, Bluetooth, USB), the volume (MCU) and the clock.
 // A main screen may put one action button of its own before the marks (act). Demo: the Bluetooth mark opens
 // the incoming call window, the clock the volume window. VestaHome is closed from the settings' diagnostics.
-static bool OutsideTemp(int* t);
 static bool VolGet(int* vol, int* mute, int* src);
 static bool CamChip(wchar_t* s, int n);
 static bool PlugCanBack();   // (vh_plugins.inc: an add-on screen under the one shown)

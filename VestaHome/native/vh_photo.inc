@@ -690,7 +690,7 @@ static void DoActionOn(const Btn& b)
             s_cfg.saverMin = kSaverMins[b.arg % 16 % 5];
             SaveCfg();
         }
-        if (b.arg / 16 == G_WPROV || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_CAMSND)
+        if (b.arg / 16 == G_WPROV || b.arg / 16 == G_WMAIN || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_CAMSND)
             ControlsToCfg();
         if (b.arg / 16 == G_CAMSND && b.arg % 16 > 0)
             Beep2();   // a sample: how it sounds over the radio

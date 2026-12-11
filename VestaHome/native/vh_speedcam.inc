@@ -701,16 +701,6 @@ static bool CarOutside(int* t)
     return false;
 }
 
-static bool OutsideTemp(int* t)
-{
-    if (CarOutside(t))   // the car's own sensor
-        return true;
-    Weather w;
-    WxGet(&w);
-    *t = w.temp;
-    return w.have;
-}
-
 // "КЛИМАТ 7/16 · ВЕНТ 3 · A/C" for the plate.
 static bool HvacChip(wchar_t* s, int n)
 {

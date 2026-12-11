@@ -526,6 +526,7 @@ static void CfgToControls()
     s_seg[G_PHOTO_SCALE] = s_cfg.photoFill ? 1 : 0;
     s_seg[G_VIDEO_SCALE] = s_cfg.videoStretch ? 1 : 0;
     s_seg[G_WPROV] = s_cfg.weatherProv;
+    s_seg[G_WMAIN] = s_cfg.weatherMain;
     s_seg[G_CAMDIST] = 0;
     for (int i = 0; i < 4; i++)
         if (kCamDists[i] == s_cfg.camDist)
@@ -581,6 +582,7 @@ static void ControlsToCfg()
         VideoSetStretch(s_cfg.videoStretch);
     }
     s_cfg.weatherProv = s_seg[G_WPROV];
+    s_cfg.weatherMain = s_seg[G_WMAIN] ? WXM_CAR : WXM_NET;
     s_cfg.camDist = kCamDists[s_seg[G_CAMDIST] & 3];
     if (!s_cfg.camAlert)
         s_camNear = -1;

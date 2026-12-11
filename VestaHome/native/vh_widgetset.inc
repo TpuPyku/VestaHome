@@ -28,8 +28,12 @@ static void ScrWSetWeather(HDC dc)
     const wchar_t* key = s_cfg.weatherKey[p];
     WRow(dc, 124, L"Ключ API", p == W_OMETEO ? L"не нужен" : key[0] ? key : L"не задан — нажмите, чтобы ввести",
          p == W_OMETEO ? A_NONE : A_KEYS, K_WKEY, 776);
-    WRow(dc, 180, L"Место по GPS", L"основное; без фикса — домашняя точка", A_NONE, 0, 640);
-    Toggle(dc, 688, 190, T_W_GPS);
+    // two halves (the user 2026-12-11: the big number chosen, no swap by itself): the place, the main number
+    RowCore(dc, 24, 180, 56, 320, 320, 220, L"Место по GPS", L"без фикса — дом", A_NONE, 0, false);
+    Toggle(dc, 260, 190, T_W_GPS);
+    static const wchar_t* mainOf[2] = { L"Интернет", L"За бортом" };
+    RowCore(dc, 352, 180, 56, 424, 424, 190, L"Главная цифра", L"крупно", A_NONE, 0, false);
+    Seg(dc, 556, 186, 212, 44, mainOf, 2, G_WMAIN, 14);
     WRow(dc, 236, L"Домашняя точка", s_cfg.homeName[0] ? s_cfg.homeName : L"название — нажмите, чтобы ввести", A_KEYS,
          K_HOMENAME, 776);
     bool set = s_cfg.homeLat || s_cfg.homeLon;   // two fields of digits (the user 2026-11-14)

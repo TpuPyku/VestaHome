@@ -45,6 +45,7 @@ struct Cfg {
     int     weatherProv;
     wchar_t weatherKey[W_COUNT][64];   // API key per provider (Open-Meteo needs none)
     bool    weatherGps;                // the place where the car is; without a fix the home point
+    int     weatherMain;               // the widget's big number: WXM_NET the internet's, WXM_CAR the car's (wxmain.h)
     wchar_t homeName[48];
     int btAutoConnect, btAutoAnswer;   // the stack's options, -1 never set (VestaStub applies them at each boot)
     int pbAuto;                        // the kept phone book refreshed at each connect (the user 2026-11-12: off)
@@ -491,6 +492,8 @@ static void LoadCfg()
             }
         } else if (!wcscmp(k, L"weather.gps")) {
             s_cfg.weatherGps = CfgBool(v);
+        } else if (!wcscmp(k, L"weather.main")) {
+            s_cfg.weatherMain = WxMainKey(v);
         } else if (!wcscmp(k, L"bt.autoconnect")) {
             s_cfg.btAutoConnect = _wtoi(v);
         } else if (!wcscmp(k, L"bt.autoanswer")) {
@@ -800,7 +803,8 @@ static void SaveCfg()
         L"# VestaHome settings (changed from its screens; the file is rewritten whole).\r\n"
         L"weather.provider=%S\r\nweather.key.owm=%s\r\nweather.key.yandex=%s\r\n"
         L"# Yandex requests made that day (its free tariff: 30 a day)\r\nweather.yandex.day=%d\r\nweather.yandex.count=%d\r\n"
-        L"weather.gps=%d\r\nhome.name=%s\r\nhome.lat=%.5f\r\nhome.lon=%.5f\r\n"
+        L"weather.gps=%d\r\n# weather.main: the weather widget's big number - net (the internet's) or car (outside, CAN)\r\n"
+        L"weather.main=%s\r\nhome.name=%s\r\nhome.lat=%.5f\r\nhome.lon=%.5f\r\n"
         L"# gps.last: the last place the GPS told (written when 2 km away), used till the next fix\r\n"
         L"gps.last.lat=%.5f\r\ngps.last.lon=%.5f\r\n"
         L"# bt.name: the unit's name seen by phones (VestaStub sets it at the boot, before Bluetooth starts)\r\n"
@@ -863,7 +867,7 @@ static void SaveCfg()
         L"# sound.volalgo: the MCU's volume algorithm (the shell's balance screen); sound.navimix: Navitel's voice over\r\n"
         L"# the radio (IsNaviSourceCouldIn held while it runs)\r\nsound.volalgo=%d\r\nsound.navimix=%d\r\n",
         kProvKey[s_cfg.weatherProv], s_cfg.weatherKey[W_OWM], s_cfg.weatherKey[W_YANDEX], s_cfg.yaDay, s_cfg.yaCount,
-        s_cfg.weatherGps, s_cfg.homeName, s_cfg.homeLat, s_cfg.homeLon, s_cfg.lastLat, s_cfg.lastLon, s_cfg.btName, s_cfg.btAutoConnect, s_cfg.btAutoAnswer, s_cfg.pbAuto,
+        s_cfg.weatherGps, WxMainName(s_cfg.weatherMain), s_cfg.homeName, s_cfg.homeLat, s_cfg.homeLon, s_cfg.lastLat, s_cfg.lastLon, s_cfg.btName, s_cfg.btAutoConnect, s_cfg.btAutoAnswer, s_cfg.pbAuto,
         s_cfg.gpsPort, (unsigned)s_cfg.gpsBaud, s_cfg.gpsTime, s_cfg.tzMin, s_cfg.camAlert, s_cfg.camSound,
         s_cfg.camOver, s_cfg.camOverBy, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, countries, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
         s_cfg.eq[0], s_cfg.eq[1], s_cfg.eq[2], s_cfg.balance, s_cfg.fader, s_cfg.musicDir, s_cfg.musicFile,

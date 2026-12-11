@@ -121,6 +121,7 @@
 #include "accentsel.h" // the accent tiles: the theme's own colour after the paints
 #include "musicpos.h"  // the music's place in its track over a restart (music.pos)
 #include "mutepause.h" // MUTE as a pause of the music, the video, the phone's music
+#include "wxmain.h"    // the weather widget's two numbers: the main one by the setting
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
 #include "wglayout.h"  // the main screen's widgets in their places
@@ -233,7 +234,7 @@ enum { T_GPS_TIME, T_NOISE, T_MW, T_RDS, T_AF, T_CT, T_TA, T_BT, T_AUTOCONNECT, 
 static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, true, true, false,
                               true, false, false, true };
 enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
-       G_COUNT };
+       G_WMAIN, G_COUNT };
 static int s_seg[G_COUNT] = { 1, 2, 1, 0 };
 enum { K_DIAL, K_PASS, K_TONE };   // the number being dialled, the Wi-Fi password, the call's tones
 enum { K_WKEY, K_HOMENAME, K_HOMELAT, K_HOMELON, K_BTNAME, K_NETAPN, K_NETUSER, K_NETPASS, K_ODO, K_SVCKM, K_SVCDATE, K_SVCEVERY, K_OBDWIFI };   // typed settings (A_KEYS)

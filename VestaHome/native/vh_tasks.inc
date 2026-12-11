@@ -696,22 +696,24 @@ static void WWeather(HDC dc, int x, int y)
     }
     bool d = Widget(dc, x, y, 248, 158, cap, IC_CLOUD, A_WXNOW, 0, S_WSET_WEATHER);
     COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
-    // The car's outside sensor (the user 2026-12-04): no internet (no weather, or its last try failed) - it is the main
-    // number; with the weather - beside it on the right, smaller.
+    // Two numbers (the user 2026-12-04, 2026-12-11): the internet's and the car's outside sensor; the big one is the
+    // setting's ("Главная цифра", wxmain.h) - a dash while it has none, no swap; the other beside it on the right.
     int car;
-    bool haveCar = CarOutside(&car), carMain = haveCar && (!w.have || w.ok < 0);
-    if (!w.have && !carMain) {
-        T(dc, x + 16, y + 84, s_wxBusy ? L"Загрузка…" : L"Нет данных", 22, fg, 700, AL_START, 216);
-        TWrap(dc, x + 16, y + 108, w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg, 400, 216, 3, 18);
-        return;
-    }
-    _snwprintf(s, 16, L"%+d°", carMain ? car : w.temp);   // one main number (ideas 0.7): the degrees, under them the sky and the wind
+    bool haveCar = CarOutside(&car);
+    WxNums n = WxMainSide(s_cfg.weatherMain, haveCar, car, w.have, w.temp);
+    if (n.mainHave)
+        _snwprintf(s, 16, L"%+d°", n.mainT);   // the degrees (ideas 0.7), under them the sky and the wind
+    else
+        wcscpy(s, L"—");
     T(dc, x + 16, y + 108, s, 64, fg, 700);
-    if (haveCar) {   // at the card's right edge (the user 2026-12-09): «+5°» and «-12°» end in one place
+    // at the card's right edge (the user 2026-12-09): «+5°» and «-12°» end in one place; the label names the side's
+    // source, or the big one's when it is the car's alone
+    if (n.sideHave || (n.mainHave && n.mainSrc == WXM_CAR)) {
         int right = x + 16 + TextWidth(dc, s, 64, 700) + 12;
-        T(dc, x + 232, y + 64, L"за бортом", 12, mg, 400, AL_END, x + 232 - right);
-        if (!carMain) {
-            _snwprintf(s, 16, L"%+d°", car);
+        bool netSide = n.sideHave && n.mainSrc == WXM_CAR;
+        T(dc, x + 232, y + 64, netSide ? L"интернет" : L"за бортом", 12, mg, 400, AL_END, x + 232 - right);
+        if (n.sideHave) {
+            _snwprintf(s, 16, L"%+d°", n.sideT);
             T(dc, x + 232, y + 96, s, 28, mg, 700, AL_END, x + 232 - right);
         }
     }
@@ -736,8 +738,9 @@ static void SaverWeather(HDC dc, int cx, int y)
 {
     Weather w;
     WxGet(&w);
-    int temp;
-    if (!OutsideTemp(&temp))
+    int temp, car;
+    bool haveCar = CarOutside(&car);
+    if (!WxOne(s_cfg.weatherMain, haveCar, car, w.have, w.temp, &temp))   // the chosen one, else the other
         return;
     wchar_t ts[16];
     _snwprintf(ts, 16, L"%+d°", temp);
