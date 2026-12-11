@@ -1,7 +1,8 @@
 // wxmain.h - the weather widget's two numbers (the user 2026-12-11): the internet's weather and the car's outside
 // sensor ("за бортом", CAN / the MCU's climate), both shown; which one is the big one is a setting ("Главная цифра",
 // VestaHome.ini weather.main=net|car) - no swap by itself any more (was: no internet - the car's number took the
-// main place). The saver has one number: the chosen one, else the other. Plain functions, tested by test_wxmain.
+// main place). The saver shows the main one too (the user 2026-12-11: "на заставке погода по главной цифре"), a
+// dash while it has none. Plain functions, tested by test_wxmain.
 #ifndef WXMAIN_H
 #define WXMAIN_H
 
@@ -27,13 +28,15 @@ static WxNums WxMainSide(int pref, bool haveCar, int car, bool haveNet, int net)
     return n;
 }
 
-// The saver's one number: the chosen source's, else the other's; false - neither has one.
-static bool WxOne(int pref, bool haveCar, int car, bool haveNet, int net, int* t)
+enum { WXS_NONE, WXS_DASH, WXS_NUM };   // the saver's weather: no line, a dash, the number
+
+// The saver's number: the main one (*t), a dash while only the other has one, no line when neither has.
+static int WxSaver(int pref, bool haveCar, int car, bool haveNet, int net, int* t)
 {
     WxNums n = WxMainSide(pref, haveCar, car, haveNet, net);
-    if (n.mainHave || n.sideHave)
-        *t = n.mainHave ? n.mainT : n.sideT;
-    return n.mainHave || n.sideHave;
+    if (n.mainHave)
+        *t = n.mainT;
+    return n.mainHave ? WXS_NUM : n.sideHave ? WXS_DASH : WXS_NONE;
 }
 
 static int WxMainKey(const wchar_t* v)   // the ini's value: "car", anything else the internet's (the default)

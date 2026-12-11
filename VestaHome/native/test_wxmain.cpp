@@ -31,11 +31,12 @@ int main()
     n = WxMainSide(WXM_NET, false, 0, false, 0);
     Check(!n.mainHave && !n.sideHave, "nothing at all");
     int t = 99;
-    Check(WxOne(WXM_CAR, true, -2, true, 4, &t) && t == -2, "the saver: the chosen one (the car's)");
-    Check(WxOne(WXM_NET, true, -2, true, 4, &t) && t == 4, "the saver: the chosen one (the internet's)");
-    Check(WxOne(WXM_NET, true, -2, false, 0, &t) && t == -2, "the saver, the chosen one missing: the other");
-    Check(WxOne(WXM_CAR, false, 0, true, 4, &t) && t == 4, "the saver, no car sensor: the internet's");
-    Check(!WxOne(WXM_CAR, false, 0, false, 0, &t), "the saver: none - no number");
+    Check(WxSaver(WXM_CAR, true, -2, true, 4, &t) == WXS_NUM && t == -2, "the saver: the main one (the car's)");
+    Check(WxSaver(WXM_NET, true, -2, true, 4, &t) == WXS_NUM && t == 4, "the saver: the main one (the internet's)");
+    Check(WxSaver(WXM_NET, true, -2, false, 0, &t) == WXS_DASH, "the saver, the main one missing: a dash, not the other");
+    Check(WxSaver(WXM_CAR, false, 0, true, 4, &t) == WXS_DASH, "the saver, no car sensor: a dash, not the internet's");
+    Check(WxSaver(WXM_CAR, false, 0, false, 0, &t) == WXS_NONE, "the saver: none at all - no weather line");
+    Check(WxSaver(WXM_NET, false, 0, false, 0, &t) == WXS_NONE, "the saver: none at all (internet main) - no line");
     Check(WxMainKey(L"car") == WXM_CAR && WxMainKey(L"net") == WXM_NET && WxMainKey(L"") == WXM_NET &&
           WxMainKey(L"x") == WXM_NET, "the ini's weather.main: car / net (net by default)");
     Check(!wcscmp(WxMainName(WXM_CAR), L"car") && !wcscmp(WxMainName(WXM_NET), L"net"), "the ini's names back");

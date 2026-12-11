@@ -732,18 +732,22 @@ static void WWeather(HDC dc, int x, int y)
     TWrap(dc, x + 16, y + 146, s, 14, d ? kInk : kDim, 400, 216, 1, 0);
 }
 
-// The screen saver's weather, centred on cx: the picture and the temperature (the car's sensor first), below them
-// the sky's text.
+// The screen saver's weather, centred on cx: the picture and the main number (the widget's "Главная цифра", a dash
+// while it has none), below them the sky's text.
 static void SaverWeather(HDC dc, int cx, int y)
 {
     Weather w;
     WxGet(&w);
-    int temp, car;
+    int temp = 0, car;
     bool haveCar = CarOutside(&car);
-    if (!WxOne(s_cfg.weatherMain, haveCar, car, w.have, w.temp, &temp))   // the chosen one, else the other
+    int shown = WxSaver(s_cfg.weatherMain, haveCar, car, w.have, w.temp, &temp);
+    if (shown == WXS_NONE)
         return;
     wchar_t ts[16];
-    _snwprintf(ts, 16, L"%+d°", temp);
+    if (shown == WXS_NUM)
+        _snwprintf(ts, 16, L"%+d°", temp);
+    else
+        wcscpy(ts, L"—");
     int tw = TextWidth(dc, ts, 40, 700), iw = w.have ? 72 : 0, x = cx - (iw + tw) / 2;
     if (w.have)
         WxIcon(dc, w.kind, x, y, kText);
