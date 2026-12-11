@@ -45,8 +45,8 @@ int main()
     f = Good(); f.shellSw = 0;
     Check(GateProblems(f) == GATE_SHELL && GateAllows(GateProblems(f)), "no shell version (1.3.6.1 panel's 2017 shell) - told, allowed");
     f = Good(); f.canPanel = true;
-    Check(GateProblems(f) == GATE_CANPANEL && !GateAllows(GateProblems(f)),
-          "the CAN panel without \Windows\Init.exe (the second build: who starts the shell - unknown) - refused");
+    Check(GateProblems(f) == GATE_CANPANEL_EXP && GateAllows(GateProblems(f)),
+          "the CAN panel without \Windows\Init.exe (1.3.5: InitApp -> main.exe -> G3NavHMI.exe, VHCheck 1.7) - allowed, told (the user 2026-12-11)");
     f.canInit = true;
     Check(GateProblems(f) == GATE_CANPANEL_EXP && GateAllows(GateProblems(f)),
           "the CAN panel with Init.exe (1.3.6: it starts G3NavHMI.exe, where the loader goes) - allowed, told (the user 2026-11-23)");
@@ -54,17 +54,17 @@ int main()
     Check(GateProblems(f) == 0, "Init.exe without the panel - nothing");
     f = Good(); f.canPanel = true;
     f.spm = -1; f.flc = 2; f.sv = -1;
-    Check(GateProblems(f) == (GATE_CANPANEL | GATE_NO_SPM | GATE_FLC_MISS | GATE_SV), "several at once");
+    Check(GateProblems(f) == (GATE_CANPANEL_EXP | GATE_NO_SPM | GATE_FLC_MISS | GATE_SV), "several at once");
     Check(GateAllows(GATE_NO_FLC | GATE_BTAPI | GATE_SV | GATE_FLC_MISS), "only the told ones - allowed");
     static const unsigned kAll[] = { GATE_NO_SPM, GATE_SPM_MISS, GATE_NO_FLC, GATE_FLC_MISS, GATE_BTAPI, GATE_SV,
-                                     GATE_SHELL, GATE_CANPANEL, GATE_CANPANEL_EXP };
+                                     GATE_SHELL, GATE_CANPANEL_EXP };
     unsigned seen = 0;
     bool single = true;
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 8; i++) {
         single = single && kAll[i] && !(kAll[i] & (kAll[i] - 1)) && !(seen & kAll[i]);
         seen |= kAll[i];
     }
-    Check(single && seen == 0x1FF, "each problem its own bit (the installer words them one by one)");
+    Check(single && seen == 0x17F, "each problem its own bit (the installer words them one by one)");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

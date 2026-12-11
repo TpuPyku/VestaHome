@@ -283,10 +283,10 @@ static const wchar_t* kForeignWhy[] = { L"прошивка с CAN-панелью
 // VestaHome go on as an experiment (the user 2026-11-23); the proxies never.
 static const wchar_t* kCanInit = L"\\Windows\\Init.exe";
 
-static bool ForeignFirmware(bool proxy = false)   // g_status: the refusal, true when this firmware is one of them
+// Only the proxies are refused there: the loader goes on the CAN panel, Init.exe or not (the user 2026-12-11; the gate
+// tells it, GATE_CANPANEL_EXP)
+static bool ForeignFirmware()   // g_status: the refusal, true when this firmware is one of them
 {
-    if (!proxy && GetFileAttributes(kCanInit) != 0xFFFFFFFF)
-        return false;   // (the CAN panel with Init.exe: the gate tells it, GATE_CANPANEL_EXP)
     for (int i = 0; i < (int)(sizeof(kForeignFw) / sizeof(kForeignFw[0])); i++)
         if (GetFileAttributes(kForeignFw[i]) != 0xFFFFFFFF) {
             _snwprintf(g_status, 512, L"Отказ: %s. Ничего не изменено.", kForeignWhy[i]);
@@ -344,7 +344,7 @@ static unsigned GateRun(wchar_t* rep, int cap)
     GateLine(rep, cap, L"desay_sdk_api (маршрут звука)", f.sv, GATE_N(kNeedSv));
     if (f.canPanel)
         AppendStr(rep, cap, f.canInit ? L"проверка: прошивка с CAN-панелью (Init.exe) — экспериментально\n"
-                                      : L"проверка: прошивка с CAN-панелью без Init.exe — пока не поддерживается\n");
+                                      : L"проверка: прошивка с CAN-панелью без Init.exe (оболочку запускает штатный main.exe) — экспериментально\n");
     AppendStr(rep, cap, !GateAllows(p) ? L"ИТОГ проверки: установка НЕ разрешена\n"
                         : p ? L"ИТОГ проверки: можно, но часть функций работать не будет\n"
                             : L"ИТОГ проверки: всё нужное на месте, установка разрешена\n");
@@ -1136,7 +1136,7 @@ static int DoInstall(int logging, int force)
 {
     SetPaths();
     LogMsg(logging ? L"--- install (logging on) ---" : L"--- install (pass-through) ---");
-    if (ForeignFirmware(true))   // (the proxies: never on the CAN panel)
+    if (ForeignFirmware())   // (the proxies: never on the CAN panel)
         return 0;
 
     if (FlagByte() >= 0) {
@@ -1496,8 +1496,6 @@ static int CopyTree(const wchar_t* from, const wchar_t* to)
 // Install or update; the outcome goes to g_status. 1 = done.
 static int DoVhInstall()
 {
-    if (ForeignFirmware())   // (before any file: the loader and the proxy would be refused after it anyway)
-        return 0;
     VhPayload pl;
     if (!VhGetPayload(&pl)) {
         wcscpy(g_status, L"VestaHome: встроенные файлы повреждены (CRC) — скачайте установщик заново.");
@@ -2867,8 +2865,6 @@ static int DoBootArm(const char* verb, int force)
     // proxy's ("install p2" / "rollback"); the boot run does the stub first
     int isRollback = strstr(verb, "rollback") != NULL, isInstall = strstr(verb, "install") != NULL;
     int isStub = strstr(verb, "stub") != NULL, stubOn = strstr(verb, "stub on") != NULL;
-    if ((isInstall || stubOn) && ForeignFirmware())
-        return 0;
     if (isStub && !stubOn && !isRollback && !isInstall && !IsStubFile(kShellPath) && !IsStubFile(kPanelPlace.exe)) {
         wcscpy(g_status, L"Загрузчик VestaHome не установлен — на месте G3NavHMI.exe штатная оболочка.");
         return 0;
