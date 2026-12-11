@@ -11,7 +11,8 @@
 // Whose skin file: the installer's skin.ini, a theme's user_skin.ini (as the skin, its fonts taken), the user's own.
 enum { SKF_BASE, SKF_THEME, SKF_USER };
 
-static const wchar_t* const kPicKey[SKP_COUNT] = { L"background", L"saver", L"tile", L"card", L"card_small" };
+static const wchar_t* const kPicKey[SKP_COUNT] = { L"background", L"saver", L"tile", L"card", L"card_small",
+                                                   L"background_all" };
 
 static void SkinColor(SkinTarget* t, const wchar_t* key, COLORREF c, bool user)
 {

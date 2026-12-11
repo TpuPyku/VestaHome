@@ -115,7 +115,8 @@ static void TestBase()
     Check(s_icon[I_MAP][1] && EndsWith(s_icon[I_MAP][1], L"\\Skin\\map_d.png") && !s_icon[I_MAP][0],
           "<name>_down: the pressed one");
     Check(EndsWith(s_pic[SKP_BACKGROUND], L"\\Skin\\bg.png") && EndsWith(s_pic[SKP_CARD_SMALL], L"\\Skin\\cs.png")
-          && !s_pic[SKP_SAVER][0] && !s_pic[SKP_TILE][0] && !s_pic[SKP_CARD][0], "the named pictures");
+          && !s_pic[SKP_SAVER][0] && !s_pic[SKP_TILE][0] && !s_pic[SKP_CARD][0] && !s_pic[SKP_BACKGROUND_ALL][0],
+          "the named pictures (background is not background_all)");
     Check(!s_face[0] && !s_font[0][0], "skin.ini's fonts: not taken (a theme's or the user's only)");
     Check(!s_t.userAccent && !s_t.userFacet && s_c[C_FACET] == RGB(0x22, 0x22, 0x22),
           "skin.ini's facet: taken, not the user's");
@@ -124,7 +125,8 @@ static void TestBase()
 static void TestThemeAndUser()
 {
     Put(L"VHContent\\Skin\\Dusk\\user_skin.ini", "[colors]\r\naccent = 00FF00\r\n[fonts]\r\nface = Dusk\r\n"
-                                                 "bold = dusk_b.ttf\r\n[images]\r\nsaver = s.png\r\n");
+                                                 "bold = dusk_b.ttf\r\n[images]\r\nsaver = s.png\r\n"
+                                                 "background_all = all.png\r\n");
     Put(L"VHContent\\Skin\\Dusk\\radio.png", "x");
     Put(L"SDMemory\\VHContent\\Skin\\Dusk\\user_skin.ini", "[colors]\r\naccent = 0000FF\r\n");
     Put(L"VHContent\\Skin\\user_skin.ini", "[colors]\r\nfacet = 111111\r\n");
@@ -136,6 +138,8 @@ static void TestThemeAndUser()
     Check(!wcscmp(s_face, L"Dusk") && EndsWith(s_font[1], L"\\Dusk\\dusk_b.ttf") && !s_font[0][0],
           "a theme's fonts taken: face, bold");
     Check(EndsWith(s_pic[SKP_SAVER], L"\\VHContent\\Skin\\Dusk\\s.png"), "a theme's picture");
+    Check(EndsWith(s_pic[SKP_BACKGROUND_ALL], L"\\VHContent\\Skin\\Dusk\\all.png") && !s_pic[SKP_TILE][0],
+          "background_all: its own picture");
     Check(EndsWith(s_icon[I_RADIO][0], L"\\VHContent\\Skin\\Dusk\\radio.png"),
           "a picture of the same name in the theme's folder: that one");
     Check(EndsWith(s_pic[SKP_BACKGROUND], L"\\SDMemory\\VHContent\\Skin\\bg.png"),

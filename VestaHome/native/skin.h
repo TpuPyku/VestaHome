@@ -7,14 +7,15 @@
 #include <windows.h>
 #include "themelist.h"
 
-enum { SKP_BACKGROUND, SKP_SAVER, SKP_TILE, SKP_CARD, SKP_CARD_SMALL, SKP_COUNT };   // the skin's named pictures
+enum { SKP_BACKGROUND, SKP_SAVER, SKP_TILE, SKP_CARD, SKP_CARD_SMALL, SKP_BACKGROUND_ALL, SKP_COUNT };   // its pictures
 
 struct SkinColorKey { const wchar_t* key; COLORREF* c; const char* note; };   // [colors] key = RRGGBB: the colour
 
 struct SkinTarget {
     const SkinColorKey* colors;   // [colors]
     int                 nColors;
-    wchar_t*            pic[SKP_COUNT];   // [images] background, saver, tile, card, card_small: its file (MAX_PATH)
+    wchar_t*            pic[SKP_COUNT];   // [images] background, saver, tile, card, card_small, background_all:
+                                          // its file (MAX_PATH)
     const wchar_t* const* iconKey;        // [images] <name>, <name>_down: an icon's name (NULL: not one)
     wchar_t*         (*iconPath)[2];     // its files, malloc'ed (pressed: [1])
     int                 nIcons;
