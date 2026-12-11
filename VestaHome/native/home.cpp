@@ -120,6 +120,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "musdir.h"
 #include "tagtext.h"   // tags: one-byte text 1251 / 866
 #include "cardpic.h"   // the skin's card picture: the mask, the pixel, the blend
+#include "bg565.h"     // the skin's background of all screens in 16 bits
 #include "camlimit.h"  // a speed camera's limit: fillers (5, 160) are none
 #include "camnav.h"    // the camera base downloaded: openSpeedcam's files, parsed as they come (vh_camdl.inc)
 #include "slide.h"     // a page sliding over the still background
@@ -274,6 +275,8 @@ static bool LoadImg(const wchar_t* path, Img* im);
 static wchar_t s_skinBg[MAX_PATH];     // main menu background picture, optional
 static wchar_t s_skinSaver[MAX_PATH];  // the screen saver's picture, optional
 static wchar_t s_skinTile[MAX_PATH];   // the background's tile (all screens), optional: the mosaic otherwise
+static wchar_t s_skinBgAll[MAX_PATH];  // the other screens' 800 x 480 picture, optional: the tile otherwise
+static WORD*   s_bgAll;                // its pixels, RGB565 top-down (bg565.h, 750 KB): only if the skin gives one
 static wchar_t s_skinCard[2][MAX_PATH];   // the cards' picture (card), the small tiles' (card_small): optional
 static Img     s_card[2];                 // (cardpic.h: CardPic draws them instead of the panel colour)
 
