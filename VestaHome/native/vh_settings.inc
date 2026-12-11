@@ -110,6 +110,11 @@ struct Cfg {
     int     saverBg;                   // the saver's background: 0 the mosaic with the accent's spot, 1 its own picture,
                                        // 2 black with the backlight off (saverdark.h, the user 2026-12-01)
     wchar_t saverFile[MAX_PATH];       // that picture (inside our folder relative; the example: the headlights)
+    int     saverDimDay, saverDimNight;   // the saver's picture dimmed, % (saverlook.h; 0 as before)
+    int     saverPlace;                // the clock's place, column + 3 * row (saverlook.h; 4 the middle, as before)
+    int     saverShow;                 // SAVER_SHOW_*: the date, the weather, the track (all, as before)
+    long    accentRgb;                 // the accent of one's own, 0xRRGGBB (-1 never picked; accent == VTHEME_ACCENTS + 1)
+    bool    barLeft;                   // "Панель: Слева" - the main screen's bar on the left (screen.bar=1)
     int     homeOrder[kWgMax];         // the main screen's widgets (WG_*, then the user's) in their order
     wchar_t homeRaw[400];              // home.widgets as read: keeps the user widgets not found now (no card)
     int     homeHidden;                // bit 1 << WG_*: hidden
@@ -174,6 +179,9 @@ static void CfgDefaults()
     s_cfg.phoneUsb = true;  // (the user 2026-11-15, sheet 38: Android Auto and the modem by cable work - built in)
     s_cfg.nmeaCom = 6;
     s_cfg.saverMin = 5;
+    s_cfg.saverPlace = kSaverPlaceMid;
+    s_cfg.saverShow = SAVER_SHOW_ALL;
+    s_cfg.accentRgb = -1;
     s_cfg.tank = 55;
     wcscpy(s_cfg.obdWifiAddr, OBD_TCP_DEFAULT);
     s_cfg.odoKm = -1;
@@ -248,7 +256,8 @@ static void ApplyAccent()
     if (s_userFacet && !facet)
         facet = kFacet | 0x01000000;
     // user_skin.ini's accent wins over the one chosen in "Тема" (the user 2026-11-19)
-    COLORREF a = s_userAccent ? s_skinAccent : AccentColorOf(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent);
+    COLORREF a = s_userAccent ? s_skinAccent
+                              : AccentColorOf(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent, s_cfg.accentRgb);
     kOrange = a;
     kFacet = s_userFacet ? facet & 0xFFFFFF : Scale(a, 76);
     kTriOr[0] = Scale(a, 56);
@@ -259,9 +268,18 @@ static void ApplyAccent()
     SaverFilePath(s_saverFile);
     s_saverFailed[0] = s_saverFailed[1] = false;   // (a new choice: tried again)
 }
+static void SaverLookGet(int* dimPct, int* place, int* show)
+{
+    *dimPct = SaverDimNow(s_cfg.saverDimDay, s_cfg.saverDimNight, s_night);
+    *place = s_cfg.saverPlace;
+    *show = s_cfg.saverShow;
+}
+
 // The accent's name; the theme's own: "как в теме".
 static const wchar_t* AccentName()
 {
+    if (s_cfg.accent == VTHEME_ACCENTS + 1)
+        return L"свой";
     return s_cfg.accent >= 0 && s_cfg.accent < VTHEME_ACCENTS ? kVAccents[s_cfg.accent].name : L"как в теме";
 }
 
@@ -283,7 +301,7 @@ static void ThemeRow(HDC dc)
         s_seen = s_screenTick;
         ThemesFind(&s_themes);
     }
-    T(dc, 266, 95, L"Тема", 19, kText, 700);
+    T(dc, 42, 95, L"Тема", 19, kText, 700);
     Button(dc, 376, 68, 56, 40, NULL, B_N, IC_BACK, 15, 24, A_SKIN, -1);
     Button(dc, 440, 68, 264, 40, ThemeTitle(s_cfg.theme), B_N, IC_NONE, 15, 0, A_SKIN, 1);
     Button(dc, 712, 68, 56, 40, NULL, B_N, IC_NEXT, 15, 24, A_SKIN, 1);
@@ -298,51 +316,223 @@ static void ThemeStepTo(int dir)   // A_SKIN: the next theme (1) or the one befo
     SaveCfg();
 }
 
-// General -> Theme: the accent colour among Lada Vesta's paints, 2 x 4 tiles (a circle of the colour, the name, the
-// paint's code); the chosen one soft in its own colour. Applied at once (ApplyAccent) and saved.
 static void PhotoOpenDir(const wchar_t* dir);   // (vh_photo.inc)
 static wchar_t s_phPrevDir[MAX_PATH];   // the photos' folder before the saver's pick (put back after it)
 static bool    s_phPrevSet;
 static bool    s_phPickMode;            // the photo browser lists for the saver's pick (no icons)
 
+static void AccentOwnTile(HDC dc, int cx, int cy)   // «Свой»: the wheel's hues round, the colour picked in the middle
+{
+    for (int i = 0; i < 12; i++) {
+        Hsv c = { i * 30, 100, 100 };
+        int dx, dy;
+        WheelPoint(&c, 18, &dx, &dy);
+        unsigned long rgb = HsvRgb(&c);
+        Disc(dc, cx + dx, cy + dy, 6, RGB(rgb >> 16, rgb >> 8 & 255, rgb & 255));
+    }
+    long own = s_cfg.accentRgb;
+    Disc(dc, cx, cy, 11, own >= 0 ? RGB(own >> 16, own >> 8 & 255, own & 255) : kPanel2);
+}
+
+// Settings -> Screen -> Theme (the Dusk mockup 06c, the user 2026-12-11): the theme, the accent - Lada's 7 paints, the
+// theme's own (when not Марс) and «Свой» (its colour wheel: S_SET_ACCENT), 5 a row: a circle of the colour, its name;
+// the chosen one soft and ringed. Applied at once (ApplyAccent) and saved.
 static void ScrSetTheme(HDC dc)
 {
+    Settings(dc, S_SET_THEME);
+    ThemeRow(dc);
+    T(dc, 42, 150, L"Цвет акцента", 18, kText, 700);
+    if (s_userAccent)   // (its own colour wins: the choice below does not apply)
+        T(dc, kSetR, 150, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
+    int tiles = AccentTiles(kVAccents, VTHEME_ACCENTS, s_skinAccent);
+    int shown = AccentShown(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent);
+    for (int i = 0; i <= tiles; i++) {   // (the last: «Свой»)
+        int x = 40 + (i % 5) * 146, y = 164 + (i / 5) * 112;
+        bool own = i == tiles, on = i == shown;
+        bool d = own ? Zone(x, y, 138, 104, A_SCREEN, S_SET_ACCENT) : Zone(x, y, 138, 104, A_ACCENT, i);
+        RSel(dc, x, y, 138, 104, 16, on, d);
+        if (own)
+            AccentOwnTile(dc, x + 69, y + 38);
+        else
+            Disc(dc, x + 69, y + 38, 22, AccentColorOf(i, kVAccents, VTHEME_ACCENTS, s_skinAccent, s_cfg.accentRgb));
+        if (on)
+            Disc(dc, x + 69, y + 38, 28, CLR_INVALID, kText);
+        const wchar_t* name = own ? L"Свой" : i == VTHEME_ACCENTS ? L"Как в теме" : kVAccents[i].name;
+        T(dc, x + 69, y + 90, name, 15, d ? kInk : on ? kOrange : kText, 700, AL_MID, 130);
+    }
+}
+
+// ---- Settings -> Screen -> Заставка (the Dusk mockup 07, the user 2026-12-11): after how many minutes, the picture,
+// its dimming by day and at night (sliders), what shows; the clock's place picked on the picture made small (3 x 3).
+enum { PICK_WHEEL, PICK_BAR, PICK_DIMDAY, PICK_DIMNIGHT };   // A_PICK: what the finger moves
+enum { kDimX = 260, kDimW = 160, kThumbX = 524, kThumbY = 112 };
+
+static void DimSlider(HDC dc, int y, const wchar_t* label, int pct, int what)
+{
+    T(dc, 40, y + 22, label, 17, kText, 400, AL_START, 210);
+    int p = SaverDimPoint(pct, kDimW);
+    Zone(kDimX - 14, y - 6, kDimW + 28, 44, A_PICK, what);
+    R(dc, kDimX, y + 12, kDimW, 6, 3, kLine);
+    R(dc, kDimX, y + 12, p, 6, 3, kOrange);
+    Disc(dc, kDimX + p, y + 15, 11, kText);
+    wchar_t s[8];
+    _snwprintf(s, 8, L"%d %%", pct);
+    T(dc, 484, y + 22, s, 14, kMuted, 700, AL_END);
+}
+
+static void SaverShowChip(HDC dc, int* x, const wchar_t* label, int bit)
+{
+    bool on = (s_cfg.saverShow & bit) != 0;
+    int w = TextWidth(dc, label, 14, 700) + 44;
+    bool d = Zone(*x, 340, w, 40, A_SAVERSHOW, bit);
+    if (d)
+        R(dc, *x, 340, w, 40, 20, kOrange);
+    else if (on)
+        RSoft(*x, 340, w, 40, 20);
+    else
+        R(dc, *x, 340, w, 40, 20, kPanel2);
+    COLORREF fg = d ? kInk : on ? kOrange : kMuted;
+    Ico(dc, on ? IC_STAR_F : IC_STAR, *x + 10, 351, 18, fg);
+    T(dc, *x + 34, 366, label, 14, d ? kInk : on ? kText : kMuted, 700);
+    *x += w + 10;
+}
+
+static void SaverPlaces(HDC dc)   // the right card: the picture small, the clock on it, its 3 x 3 places
+{
+    Panel(dc, 508, 64, 276, 336, 20);
+    T(dc, 528, 96, L"Положение часов", 16, kText, 700);
+    SaverLook l;
+    SaverLayout(s_cfg.saverPlace, s_cfg.saverShow, &l);
+    if (SaverThumbMake()) {
+        int dim, place, show;
+        SaverLookGet(&dim, &place, &show);
+        SaverThumbPut(kThumbX, kThumbY, dim);
+        wchar_t clock[8];
+        Now(clock, 8);
+        int cx = kThumbX + l.x * kThumbW / 800, cy = kThumbY + l.clockY * kThumbH / 480;
+        T(dc, cx, cy, clock, 40, kText, 700, l.align);
+        if (s_cfg.saverShow & SAVER_SHOW_DATE) {
+            wchar_t date[48];
+            SaverDate(date);
+            T(dc, cx, kThumbY + l.dateY * kThumbH / 480, date, 9, kMuted, 400, l.align);
+        }
+    }
+    for (int p = 0; p < kSaverPlaces; p++) {
+        int c = p % 3, r = p / 3, w = kThumbW / 3, h = kThumbH / 3;
+        bool on = p == s_cfg.saverPlace, d = Zone(kThumbX + c * w, kThumbY + r * h, w, h, A_SAVERPOS, p);
+        int cx = kThumbX + kThumbW * (12 + 38 * c) / 100, cy = kThumbY + kThumbH * (14 + 36 * r) / 100;
+        Disc(dc, cx, cy, on || d ? 9 : 6, on || d ? kOrange : kMuted);
+    }
+    T(dc, 646, 292, SaverPlaceName(s_cfg.saverPlace), 15, kOrange, 700, AL_MID, 240);
+    T(dc, 646, 318, L"точка на картинке — место часов;", 12, kMuted, 400, AL_MID, 250);
+    T(dc, 646, 336, L"погода и трек не закрываются", 12, kMuted, 400, AL_MID, 250);
+}
+
+static void ScrSetSaver(HDC dc)
+{
+    static const wchar_t* mins[5] = { L"Выкл", L"1", L"3", L"5", L"10" };
     if (s_phPrevSet) {   // back from the saver's pick: the photos' own folder again
         s_phPrevSet = false;
         s_phPickMode = false;
         PhotoOpenDir(s_phPrevDir);
     }
-    Settings(dc, S_SET_THEME);
-    ThemeRow(dc);
-    T(dc, 264, 160, L"Цвет акцента", 19, kText, 700);
-    if (s_userAccent)   // (its own colour wins: the choice below does not apply)
-        T(dc, 768, 160, L"задан в user_skin.ini", 14, kMuted, 400, AL_END);
-    // 4 + 3 tiles (a circle of the colour, its name), the theme's own colour the 8th when it is not Марс
-    int tiles = AccentTiles(kVAccents, VTHEME_ACCENTS, s_skinAccent);
-    int shown = AccentShown(s_cfg.accent, kVAccents, VTHEME_ACCENTS, s_skinAccent);
-    for (int i = 0; i < tiles; i++) {
-        int x = 256 + (i % 4) * 130, y = 172 + (i / 4) * 90;
-        bool on = i == shown, d = Zone(x, y, 122, 84, A_ACCENT, i);
-        bool own = i == VTHEME_ACCENTS;
-        RSel(dc, x, y, 122, 84, 16, on, d);
-        Disc(dc, x + 61, y + 32, 20, AccentColorOf(i, kVAccents, VTHEME_ACCENTS, s_skinAccent));
-        if (on)
-            Disc(dc, x + 61, y + 32, 25, CLR_INVALID, kText);
-        T(dc, x + 61, y + 74, own ? L"Как в теме" : kVAccents[i].name, 15, d ? kInk : on ? kOrange : kText, 700,
-          AL_MID, 116);
-    }
+    Settings(dc, S_SET_SAVER, false);
+    Panel(dc, 16, 64, 484, 336, 20);
+    T(dc, 40, 103, L"Через, мин", 17, kText, 400);
+    for (int i = 0; i < 5; i++)
+        if (kSaverMins[i] == s_cfg.saverMin)
+            s_seg[G_SAVER] = i;
+    Seg(dc, 214, 74, 270, 44, mins, 5, G_SAVER, 14);
+    // the picture: the theme's, one's own (a tap: the files, the example - the headlights - in Skin), or black with
+    // the backlight off (the user 2026-12-01); its name (or the black's note) under the label
     const wchar_t* fn = wcsrchr(s_cfg.saverFile, L'\\');
-    // the label up, the picture's name (or the black's note) under it, both cut before the buttons (a tester
-    // 2026-12-01: the name was drawn over the label - the row's label sits in its middle when it has no second line)
     const wchar_t* sub = s_cfg.saverBg == 1 ? (fn ? fn + 1 : s_cfg.saverFile) : s_cfg.saverBg == 2 ? L"подсветка гаснет" : NULL;
-    T(dc, 266, sub ? 370 : 379, L"Фон заставки", 16, kText, 400, AL_START, 104);
+    T(dc, 40, sub ? 152 : 161, L"Фон", 17, kText, 400);
     if (sub)
-        T(dc, 266, 389, sub, 13, kMuted, 400, AL_START, 104);
-    // the mosaic, a picture of one's own (a tap: the files, the example - the headlights - in Skin), or black with
-    // the backlight off (the user 2026-12-01)
-    Button(dc, 376, 352, 110, 40, L"Мозаика", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 0);
-    Button(dc, 494, 352, 162, 40, L"Своя картинка", s_cfg.saverBg == 1 ? B_SEL : B_N, IC_PHOTO, 15, 20, A_SAVERBG, 1);
-    Button(dc, 664, 352, 104, 40, L"Чёрный", s_cfg.saverBg == 2 ? B_SEL : B_N, IC_NONE, 15, 0, A_SAVERBG, 2);
+        T(dc, 40, 172, sub, 13, kMuted, 400, AL_START, 166);
+    Button(dc, 214, 132, 84, 44, L"Тема", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 14, 0, A_SAVERBG, 0);
+    Button(dc, 302, 132, 96, 44, L"Своя", s_cfg.saverBg == 1 ? B_SEL : B_N, IC_PHOTO, 14, 18, A_SAVERBG, 1);
+    Button(dc, 402, 132, 82, 44, L"Чёрный", s_cfg.saverBg == 2 ? B_SEL : B_N, IC_NONE, 14, 0, A_SAVERBG, 2);
+    DimSlider(dc, 196, L"Затемнение днём", s_cfg.saverDimDay, PICK_DIMDAY);
+    DimSlider(dc, 254, L"Затемнение ночью", s_cfg.saverDimNight, PICK_DIMNIGHT);
+    T(dc, 40, 324, L"Показывать", 17, kText, 400);
+    int x = 40;
+    SaverShowChip(dc, &x, L"Дата", SAVER_SHOW_DATE);
+    SaverShowChip(dc, &x, L"Погода", SAVER_SHOW_WEATHER);
+    SaverShowChip(dc, &x, L"Трек", SAVER_SHOW_TRACK);
+    SaverPlaces(dc);
+}
+
+// ---- Settings -> Theme -> «Свой» (the Dusk mockup 06d, the user 2026-12-11): the colour wheel (the hue round it, the
+// saturation out), the brightness, what it will look like, the colour's #RRGGBB; «Готово» makes it the accent
+// (screen.accent=-1, screen.accentrgb), «Отмена» goes back without it.
+enum { kWheelCx = 185, kWheelCy = 230, kPickBarX = 372, kPickBarY = 114, kPickBarW = 380 };
+static Hsv s_pickC;   // the colour on the wheel
+
+static COLORREF HsvColor(const Hsv& c)
+{
+    unsigned long rgb = HsvRgb(&c);
+    return RGB(rgb >> 16, rgb >> 8 & 255, rgb & 255);
+}
+
+// The finger on a control of these pages (A_PICK; a tap the same): its value follows it; done - the finger up
+static void PickAt(int what, int x, int y, bool done)
+{
+    if (what == PICK_WHEEL)
+        WheelAt(x - kWheelCx, y - kWheelCy, kWheelR, &s_pickC);
+    else if (what == PICK_BAR)
+        s_pickC.v = BarAt(x - kPickBarX, kPickBarW);
+    else if (what == PICK_DIMDAY)
+        s_cfg.saverDimDay = SaverDimAt(x - kDimX, kDimW);
+    else
+        s_cfg.saverDimNight = SaverDimAt(x - kDimX, kDimW);
+    if (done && what >= PICK_DIMDAY)
+        SaveCfg();
+    Redraw();
+}
+
+static void PickBar(HDC dc)   // the brightness: the colour from black to its brightest, the knob
+{
+    T(dc, kPickBarX, 102, L"Яркость", 15, kMuted, 700);
+    Zone(kPickBarX - 20, 92, kPickBarW + 40, 50, A_PICK, PICK_BAR);
+    for (int x = 0; x < kPickBarW; x += 4) {
+        Hsv c = { s_pickC.h, s_pickC.s, BarAt(x + 2, kPickBarW) };
+        Fill(dc, kPickBarX + x, kPickBarY, kPickBarX + (x + 4 < kPickBarW ? x + 4 : kPickBarW), kPickBarY + 16,
+             HsvColor(c));
+    }
+    Disc(dc, kPickBarX + BarPoint(s_pickC.v, kPickBarW), kPickBarY + 8, 12, kText);
+}
+
+static void ScrSetAccent(HDC dc)
+{
+    static DWORD s_seen;
+    if (s_seen != s_screenTick) {   // opened: from the accent now
+        s_seen = s_screenTick;
+        RgbHsv((unsigned long)GetRValue(kOrange) << 16 | GetGValue(kOrange) << 8 | GetBValue(kOrange), &s_pickC);
+    }
+    Settings(dc, S_SET_ACCENT);
+    Zone(kWheelCx - kWheelR - 12, kWheelCy - kWheelR - 12, kWheelD + 24, kWheelD + 24, A_PICK, PICK_WHEEL);
+    WheelPut(kWheelCx, kWheelCy);
+    int dx, dy;
+    WheelPoint(&s_pickC, kWheelR, &dx, &dy);
+    Hsv top = { s_pickC.h, s_pickC.s, kValMax };   // (on the wheel: its colour at full brightness, as the wheel's)
+    Disc(dc, kWheelCx + dx, kWheelCy + dy, 13, HsvColor(top), kText);
+    PickBar(dc);
+    COLORREF c = HsvColor(s_pickC);
+    T(dc, kPickBarX, 172, L"Как будет выглядеть", 15, kMuted, 700);
+    R(dc, kPickBarX, 184, 150, 44, 18, c);
+    Ico(dc, IC_RADIO, kPickBarX + 16, 194, 24, kInk);
+    T(dc, kPickBarX + 48, 212, L"Радио", 14, kInk, 700);
+    T(dc, kPickBarX + 170, 216, L"101.2", 26, c, 700);
+    R(dc, kPickBarX + 290, 192, 52, 28, 14, c);
+    Disc(dc, kPickBarX + 328, 206, 10, kInk);
+    Disc(dc, kPickBarX + 370, 206, 10, c);
+    wchar_t hex[8];
+    ColorHex(HsvRgb(&s_pickC), hex, 8);
+    T(dc, kPickBarX, 270, hex, 20, kText, 700);
+    T(dc, kPickBarX, 296, L"тяните точку по кругу; яркость — ползунком", 13, kMuted, 400, AL_START, 380);
+    Button(dc, kPickBarX, 330, 180, 46, L"Отмена", B_N, IC_NONE, 16, 0, A_BACK);
+    Button(dc, kPickBarX + 200, 330, 180, 46, L"Готово", B_PRI, IC_NONE, 16, 0, A_PICKDONE);
 }
 
 static void RadioCacheLoad(const wchar_t* k, const wchar_t* v);   // the tuner's last state, the stations' names
@@ -697,6 +887,18 @@ static void LoadCfg()
             s_cfg.saverBg = _wtoi(v) == 1 || _wtoi(v) == 2 ? _wtoi(v) : 0;
         } else if (!wcscmp(k, L"screen.accent")) {
             s_cfg.accent = AccentPick(_wtoi(v), kVAccents, VTHEME_ACCENTS);
+        } else if (!wcscmp(k, L"screen.accentrgb")) {
+            s_cfg.accentRgb = ColorParse(v);
+        } else if (!wcscmp(k, L"screen.bar")) {
+            s_cfg.barLeft = _wtoi(v) == 1;
+        } else if (!wcscmp(k, L"screen.saver.dimday")) {
+            s_cfg.saverDimDay = SaverDimClamp(_wtoi(v));
+        } else if (!wcscmp(k, L"screen.saver.dimnight")) {
+            s_cfg.saverDimNight = SaverDimClamp(_wtoi(v));
+        } else if (!wcscmp(k, L"screen.saver.clock")) {
+            s_cfg.saverPlace = SaverPlaceClamp(_wtoi(v));
+        } else if (!wcscmp(k, L"screen.saver.show")) {
+            s_cfg.saverShow = SaverShowClamp(_wtoi(v));
         } else if (!wcscmp(k, L"screen.skin")) {
             wcsncpy(s_cfg.theme, v, kThemeName - 1);
         } else if (!wcscmp(k, L"screen.saver")) {
@@ -890,6 +1092,20 @@ static void SaveCfg()
                            L"# radio.list / radio.url: the internet radio's list (0 radio.txt, 1 radio_fav.txt, 2 the "
                            L"catalogue, 3 radio_recent.txt) and its station's address\r\nradio.list=%d\r\nradio.url=%s\r\n",
                            AccentCodeOf(s_cfg.accent, kVAccents, VTHEME_ACCENTS), s_cfg.theme, s_cfg.saverBg, s_cfg.saverFile, s_cfg.radioList, s_cfg.radioUrl);
+        n += k > 0 ? k : 0;
+    }
+    {   // (the Dusk mockup's settings, 2026-12-11)
+        wchar_t rgb[8] = L"";
+        if (s_cfg.accentRgb >= 0)
+            _snwprintf(rgb, 8, L"%06lX", s_cfg.accentRgb);
+        int k = _snwprintf(text + n, 12000 - n, L"# screen.accentrgb: the accent of one's own, RRGGBB (screen.accent=-1; "
+                           L"picked on the colour wheel)\r\nscreen.accentrgb=%s\r\n"
+                           L"# screen.bar: the main screen's bar, 0 at the bottom, 1 on the left\r\nscreen.bar=%d\r\n"
+                           L"# screen.saver.*: the picture dimmed by day / at night, %% (0..90); the clock's place, column "
+                           L"+ 3 * row (4 the middle); shown: 1 the date, 2 the weather, 4 the track (added up)\r\n"
+                           L"screen.saver.dimday=%d\r\nscreen.saver.dimnight=%d\r\nscreen.saver.clock=%d\r\n"
+                           L"screen.saver.show=%d\r\n", rgb, s_cfg.barLeft ? 1 : 0, s_cfg.saverDimDay,
+                           s_cfg.saverDimNight, s_cfg.saverPlace, s_cfg.saverShow);
         n += k > 0 ? k : 0;
     }
     {

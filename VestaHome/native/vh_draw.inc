@@ -1327,7 +1327,8 @@ static void SaverSpot()
     }
 }
 
-static void SaverBackground(HDC dc)
+// The picture loaded (s_saverBg, 750 KB) as chosen; false: none (the plain dark).
+static bool SaverLoad()
 {
     int sel = s_saverSel == 1 ? 1 : 0;
     if (s_saverLoaded != sel)
@@ -1356,12 +1357,148 @@ static void SaverBackground(HDC dc)
         s_saverFailed[sel] = !s_saverBg;   // not again
         s_saverLoaded = sel;
     }
-    if (s_saverBg)
+    return s_saverBg != NULL;
+}
+
+static Pix DimBy(Pix p, int k)   // a pixel's channels at k of 256 (saverlook.h SaverDimScale)
+{
+    return PIX(PR(p) * k >> 8, PG(p) * k >> 8, PB(p) * k >> 8);
+}
+
+// The saver's picture dimmed (by day / at night: its sliders, the user 2026-12-11) where it is drawn: no copy of it.
+static void SaverDim(int pct)
+{
+    if (!pct)
+        return;
+#ifndef UNDER_CE
+    GdiFlush();
+#endif
+    int k = SaverDimScale(pct);
+    for (int y = s_clip.top; y < s_clip.bottom; y++) {
+        Pix* row = s_backBits + (479 - y) * 800;
+        for (int x = s_clip.left; x < s_clip.right; x++)
+            row[x] = DimBy(row[x], k);
+    }
+}
+
+// The saver's settings (vh_settings.inc): the dimming now (by day or at night), the clock's place, what shows
+static void SaverLookGet(int* dimPct, int* place, int* show);
+
+static void SaverBackground(HDC dc)
+{
+    int dim, place, show;
+    SaverLookGet(&dim, &place, &show);
+    if (SaverLoad())
         BlitNight(dc, s_saverBg);
     else
         Fill(dc, 0, 0, 800, 480, kInk);
-    if (sel == 0)
+    if (s_saverSel != 1)
         SaverSpot();
+    SaverDim(dim);
+}
+
+// The saver's picture small (its settings page: the clock's place picked on it), made from the picture as the page
+// opens (that loaded for a moment and given back), 140 KB; freed as the page closes (SetPagesFree).
+enum { kThumbW = 244, kThumbH = 146 };
+static Pix* s_saverThumb;
+
+static void SaverThumbFree()
+{
+    free(s_saverThumb);
+    s_saverThumb = NULL;
+}
+
+static bool SaverThumbMake()
+{
+    if (s_saverThumb)
+        return true;
+    s_saverThumb = (Pix*)malloc(kThumbW * kThumbH * sizeof(Pix));
+    if (!s_saverThumb)
+        return false;
+    bool pic = s_saverSel != 2 && SaverLoad();
+#ifndef UNDER_CE
+    GdiFlush();
+#endif
+    Pix plain = s_saverSel == 2 ? 0 : PIX(GetRValue(kInk), GetGValue(kInk), GetBValue(kInk));
+    for (int y = 0; y < kThumbH; y++)
+        for (int x = 0; x < kThumbW; x++)
+            s_saverThumb[y * kThumbW + x] = pic ? s_saverBits[(479 - y * 480 / kThumbH) * 800 + x * 800 / kThumbW]
+                                                : plain;
+    SaverFree();
+    return true;
+}
+
+static void SaverThumbPut(int x0, int y0, int pct)   // dimmed as the saver would be now
+{
+#ifndef UNDER_CE
+    GdiFlush();
+#endif
+    int k = SaverDimScale(pct);
+    for (int y = 0; y < kThumbH; y++) {
+        int py = y0 + y;
+        if (py < s_clip.top || py >= s_clip.bottom)
+            continue;
+        Pix* row = s_backBits + (479 - py) * 800;
+        for (int x = 0; x < kThumbW; x++)
+            if (x0 + x >= s_clip.left && x0 + x < s_clip.right)
+                row[x0 + x] = DimBy(s_saverThumb[y * kThumbW + x], k);
+    }
+}
+
+// The accent's colour wheel (Settings -> Тема -> Свой): drawn once as its page opens into 16 bits (~170 KB), the hues
+// round it, the saturation out, at full brightness; freed as the page closes (SetPagesFree).
+enum { kWheelR = 145, kWheelD = 2 * kWheelR + 1 };
+static unsigned short* s_wheel;
+
+static void WheelFree()
+{
+    free(s_wheel);
+    s_wheel = NULL;
+}
+
+static bool WheelMake()
+{
+    if (s_wheel)
+        return true;
+    s_wheel = (unsigned short*)malloc(kWheelD * kWheelD * 2);
+    for (int y = 0; s_wheel && y < kWheelD; y++)
+        for (int x = 0; x < kWheelD; x++) {
+            Hsv c = { 0, 0, kValMax };
+            WheelAt(x - kWheelR, y - kWheelR, kWheelR, &c);
+            unsigned long rgb = HsvRgb(&c);   // (inside never 0: no black at full brightness)
+            unsigned short p = (unsigned short)((rgb >> 8 & 0xF800) | (rgb >> 5 & 0x07E0) | (rgb >> 3 & 0x001F));
+            s_wheel[y * kWheelD + x] = WheelIn(x - kWheelR, y - kWheelR, kWheelR, 0) ? (p ? p : 1) : 0;
+        }
+    return s_wheel != NULL;
+}
+
+static void WheelPut(int cx, int cy)
+{
+    if (!WheelMake())
+        return;
+#ifndef UNDER_CE
+    GdiFlush();
+#endif
+    for (int y = 0; y < kWheelD; y++) {
+        int py = cy - kWheelR + y;
+        if (py < s_clip.top || py >= s_clip.bottom)
+            continue;
+        Pix* row = s_backBits + (479 - py) * 800 + cx - kWheelR;
+        const unsigned short* src = s_wheel + y * kWheelD;
+        for (int x = 0; x < kWheelD; x++)
+            if (src[x])
+                row[x] = PIX((src[x] >> 8 & 0xF8) | src[x] >> 13, (src[x] >> 3 & 0xFC) | (src[x] >> 9 & 3),
+                             (src[x] << 3 & 0xF8) | (src[x] >> 2 & 7));
+    }
+}
+
+// The settings pages' pictures given back when their page is not in front (DrawFrame)
+static void SetPagesFree()
+{
+    if (s_wheel && s_screen != S_SET_ACCENT)
+        WheelFree();
+    if (s_saverThumb && s_screen != S_SET_SAVER)
+        SaverThumbFree();
 }
 
 // a over b with alpha 0..255
@@ -2374,20 +2511,20 @@ static int Section(Screen s)
     case S_SETTINGS: case S_SET_SOUND: case S_SET_BALANCE: case S_SET_SCREEN: case S_SET_RADIO: case S_SET_BT:
     case S_SET_WIFI: case S_SET_VIDEO: case S_SET_PHOTO: case S_INFO: case S_SET_CAR: case S_SET_VOLUME:
     case S_SET_OBD: case S_BT_PAIRED: case S_BT_PAIRNEW: case S_SET_THEME: case S_WIFI_SAVED: case S_SET_PLUGINS:
-    case S_SET_NET: case S_SET_NET3G: case S_UPDATE:
+    case S_SET_NET: case S_SET_NET3G: case S_UPDATE: case S_SET_GENERAL: case S_SET_SAVER: case S_SET_ACCENT:
         return 5;
     default:
         return -1;
     }
 }
 
-// The section whose bottom bar a screen shows: the main screens only - their sub-pages (the balance, the paired
-// phones, the theme, the music list...) have none, their "back" sits there instead (the user 2026-10-24).
+// The section whose bottom bar a screen shows: the main screens only - their sub-pages (the music list) have none,
+// their "back" sits there instead (the user 2026-10-24). The settings' pages, nested ones too, keep the bar with
+// their "back" in its first place (the Dusk mockup, the user 2026-12-11: NavBar).
 static int NavSection(Screen s)
 {
     switch (s) {
-    case S_SET_BALANCE: case S_SET_VOLUME: case S_SET_OBD: case S_BT_PAIRED: case S_BT_PAIRNEW: case S_SET_THEME:
-    case S_AUDIO_LIST: case S_WIFI_SAVED: case S_SET_PLUGINS: case S_SET_NET3G:
+    case S_AUDIO_LIST:
         return -1;
     default:
         return Section(s);
@@ -2503,6 +2640,8 @@ static void NavBar(HDC dc, int active)
     bool anim = s_navFrom >= 0;
     int items = NavItems(), sp = 688 / items;
     for (int i = 0; i <= items; i++) {   // the sections, then day / night (i == items)
+        if (i == 0 && active == 5 && s_frameBack != A_NONE)
+            continue;   // a settings page: its "back" in the home's place (BackButton)
         bool night = i == items;
         int cx = night ? NavCxPos(items) : NavCx(i);
         Icon ic = !night ? NavIc(i) : s_night ? IC_SUN : IC_MOON;
@@ -2585,33 +2724,47 @@ static void PhoneTabs(HDC dc, Screen active)
     TabPills(dc, tabs, 4, active, 600);
 }
 
-// Settings, a main screen: ten sections as a 2 x 5 grid of 102 x 62 tiles on the left (an icon, its name under it;
-// the current one soft orange), the card 64..400.
-static void Settings(HDC dc, Screen active)
+// Settings (the Dusk mockup, the user 2026-12-11): the first screen only the sections' tiles (ScrSettings), each section
+// a page of its own the whole width - "Настройки · <its name>" on top, "back" (to the tiles) in the bottom bar's first
+// place (NavBar, BackButton); the pages nested in a section (the balance, the theme...) the same, their own name on top.
+static const Tab kSetSections[10] = { { IC_GEAR, L"Общие", S_SET_GENERAL }, { IC_VOL, L"Звук", S_SET_SOUND },
+                                      { IC_SUN, L"Экран", S_SET_SCREEN }, { IC_RADIO, L"Радио", S_SET_RADIO },
+                                      { IC_BT, L"Bluetooth", S_SET_BT }, { IC_WIFI, L"Wi-Fi", S_SET_WIFI },
+                                      { IC_VIDEO, L"Медиа", S_SET_VIDEO }, { IC_CLOUD, L"Сеть", S_SET_NET },
+                                      { IC_CAR, L"Автомобиль", S_SET_CAR }, { IC_INFO, L"О системе", S_INFO } };
+enum { kSetL = 32, kSetR = 768 };   // a settings page's content, left and right (its card 16..784)
+
+static const wchar_t* SetPageName(Screen s)   // a nested page's own name, NULL: its section's
 {
-    static const Tab items[10] = { { IC_GEAR, L"Общие", S_SETTINGS }, { IC_VOL, L"Звук", S_SET_SOUND },
-                                  { IC_SUN, L"Экран", S_SET_SCREEN }, { IC_RADIO, L"Радио", S_SET_RADIO },
-                                  { IC_BT, L"Bluetooth", S_SET_BT }, { IC_WIFI, L"Wi-Fi", S_SET_WIFI },
-                                  { IC_VIDEO, L"Медиа", S_SET_VIDEO }, { IC_CLOUD, L"Сеть", S_SET_NET },
-                                  { IC_CAR, L"Автомобиль", S_SET_CAR }, { IC_INFO, L"О системе", S_INFO } };
-    Frame(dc, L"Настройки");
-    for (int i = 0; i < 10; i++) {
-        int x = 16 + (i % 2) * 110, y = 64 + (i / 2) * 68;
-        bool on = items[i].to == active || (active == S_SET_BALANCE && items[i].to == S_SET_SOUND) ||
-                  (active == S_SET_PLUGINS && items[i].to == S_SETTINGS) ||
-                  (active == S_SET_THEME && items[i].to == S_SET_SCREEN) ||
-                  (active == S_SET_PHOTO && items[i].to == S_SET_VIDEO) ||
-                  (active == S_WIFI_SAVED && items[i].to == S_SET_WIFI) ||
-                  (active == S_SET_NET3G && items[i].to == S_SET_NET) ||
-                  ((active == S_SET_OBD || active == S_BT_PAIRED || active == S_BT_PAIRNEW) &&
-                   items[i].to == S_SET_BT);
-        bool d = Zone(x, y, 102, 62, items[i].to == active ? A_NONE : A_TAB, items[i].to);
-        RSel(dc, x, y, 102, 62, 16, on, d);
-        COLORREF fg = d ? kInk : on ? kOrange : kMuted;
-        Ico(dc, items[i].ic, x + 38, y + 8, 26, fg);
-        T(dc, x + 51, y + 53, items[i].label, 13, fg, on ? 700 : 400, AL_MID, 94);
+    switch (s) {
+    case S_SET_BALANCE: return L"Баланс";
+    case S_SET_VOLUME:  return L"Громкость";
+    case S_SET_PLUGINS: return L"Дополнения";
+    case S_SET_PHOTO:   return L"Медиа";
+    case S_SET_THEME:   return L"Тема";
+    case S_SET_SAVER:   return L"Заставка";
+    case S_SET_ACCENT:  return L"Свой цвет";
+    case S_WIFI_SAVED:  return L"Сохранённые сети";
+    case S_SET_NET3G:   return L"Модем";
+    case S_SET_OBD:     return L"OBD-адаптер";
+    case S_BT_PAIRED:   return L"Сопряжённые";
+    case S_BT_PAIRNEW:  return L"Новый телефон";
+    default:            return NULL;
     }
-    Panel(dc, 240, 64, 544, 336, 20);
+}
+
+static void Settings(HDC dc, Screen active, bool card = true)
+{
+    const wchar_t* name = SetPageName(active);
+    for (int i = 0; !name && i < 10; i++)
+        if (kSetSections[i].to == active)
+            name = kSetSections[i].label;
+    wchar_t t[64];
+    _snwprintf(t, 64, L"Настройки · %s", name ? name : L"");
+    t[63] = 0;
+    Frame(dc, t);
+    if (card)
+        Panel(dc, 16, 64, 768, 336, 20);
 }
 
 // Settings row (rows at 64 + i * kSetH - one height on every page, the user 2026-11-10): label (and a second line),
@@ -2647,7 +2800,7 @@ static bool RowCut(HDC dc, int textW, const wchar_t* label, const wchar_t* sub) 
 static void SetRow(HDC dc, int y, const wchar_t* label, const wchar_t* sub = NULL, bool last = false,
                    Action a = A_NONE, int arg = 0, int h = kSetH)
 {
-    RowCore(dc, 256, y, h, 420, 512, 400, label, sub, a, arg, last);
+    RowCore(dc, kSetL, y, h, 644, kSetR - kSetL, 400, label, sub, a, arg, last);   // (the label left of the controls)
 }
 
 static void SetRowS(HDC dc, int y, const wchar_t* label, const wchar_t* sub = NULL, bool last = false,
@@ -2674,7 +2827,7 @@ static int SetScrollBegin(HDC dc, int rows)
         s_setScroll.pos = 0;
     }
     s_setScroll.content = rows * kSetHS;
-    ScrollBegin(dc, s_setScroll, 256, 64, 712, 400);
+    ScrollBegin(dc, s_setScroll, kSetL, 64, 712, 400);
     return 64 - s_setScroll.pos;
 }
 

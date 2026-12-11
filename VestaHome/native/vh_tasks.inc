@@ -734,7 +734,7 @@ static void WWeather(HDC dc, int x, int y)
 
 // The screen saver's weather, centred on cx: the picture and the main number (the widget's "Главная цифра", a dash
 // while it has none), below them the sky's text.
-static void SaverWeather(HDC dc, int cx, int y)
+static void SaverWeather(HDC dc, int ax, int y, int align)   // ax: its left, middle or right (align: AL_*)
 {
     Weather w;
     WxGet(&w);
@@ -748,12 +748,13 @@ static void SaverWeather(HDC dc, int cx, int y)
         _snwprintf(ts, 16, L"%+d°", temp);
     else
         wcscpy(ts, L"—");
-    int tw = TextWidth(dc, ts, 40, 700), iw = w.have ? 72 : 0, x = cx - (iw + tw) / 2;
+    int tw = TextWidth(dc, ts, 40, 700), iw = w.have ? 72 : 0;
+    int x = align == AL_START ? ax : align == AL_END ? ax - (iw + tw) : ax - (iw + tw) / 2;
     if (w.have)
         WxIcon(dc, w.kind, x, y, kText);
     T(dc, x + iw, y + 48, ts, 40, kText, 700);
     if (w.have && w.desc[0])
-        T(dc, cx, y + 88, w.desc, 18, kMuted, 400, AL_MID, 400);
+        T(dc, ax, y + 88, w.desc, 18, kMuted, 400, align, 400);
 }
 
 static bool CarSensor(int id, wchar_t* v, int n);   // (below: the trip's)
@@ -922,7 +923,7 @@ static void WDate(HDC dc, int x, int y)
     GetLocalTime(&t);
     wchar_t day[4];
     _snwprintf(day, 4, L"%d", t.wDay);
-    bool d = Widget(dc, x, y, 248, 158, L"Календарь", IC_CLOCK, A_NAV, S_SETTINGS);
+    bool d = Widget(dc, x, y, 248, 158, L"Календарь", IC_CLOCK, A_NAV, S_SET_GENERAL);
     int end = T(dc, x + 16, y + 112, day, 64, d ? kInk : kText, 700);
     T(dc, end + 12, y + 84, kMonths[(t.wMonth + 11) % 12], 19, d ? kInk : kText, 700, AL_START, x + 232 - end - 12);
     T(dc, end + 12, y + 108, kDays[t.wDayOfWeek % 7], 15, d ? kInk : kMuted, 400, AL_START, x + 232 - end - 12);

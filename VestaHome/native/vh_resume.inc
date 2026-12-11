@@ -768,11 +768,12 @@ static void NightAuto(bool force)
         SetLight(s_cfg.lightMode == 0 ? n != 0 : s_cfg.lightMode == 2);
 }
 
-// Settings -> Screen: the theme's and the backlight's day / night, the screen saver, the touch calibration. (No
-// brightness: the display takes only the day and the night levels - HU 2026-10-20, the user.)
+// Settings -> Screen: the theme's and the backlight's day / night, the bar's side, the screen saver (its own page), the
+// touch calibration, the theme. (No brightness: the display takes only the day and the night levels - HU 2026-10-20,
+// the user.)
 static void ScrSetScreen(HDC dc)
 {
-    static const wchar_t* saver[5] = { L"Выкл", L"1", L"3", L"5", L"10" };
+    static const wchar_t* bar[2] = { L"Внизу", L"Слева" };
     Settings(dc, S_SET_SCREEN);
     wchar_t sub[48];
     int a, b;
@@ -791,17 +792,24 @@ static void ScrSetScreen(HDC dc)
         Button(dc, 560, y + 6, 96, 44, L"День", mode == 1 ? B_SEL : B_N, IC_SUN, 15, 22, act, 1);
         Button(dc, 664, y + 6, 104, 44, L"Ночь", mode == 2 ? B_SEL : B_N, IC_MOON, 15, 22, act, 2);
     }
-    SetRow(dc, 176, L"Заставка, мин", L"часы и дата без касаний");
-    for (int i = 0; i < 5; i++)
-        if (kSaverMins[i] == s_cfg.saverMin)
-            s_seg[G_SAVER] = i;
-    Seg(dc, 456, 182, 312, 44, saver, 5, G_SAVER, 14);
-    SetRow(dc, 232, L"Калибровка экрана", L"системные перекрестья", false, A_CALIBRATE);
+    // (the user 2026-12-11: in 2.0 "Слева" is the main screen's and the widgets' placing only; the settings keep theirs)
+    SetRow(dc, 176, L"Панель", L"главная и расстановка виджетов");
+    s_seg[G_BAR] = s_cfg.barLeft ? 1 : 0;
+    Seg(dc, 456, 182, 312, 44, bar, 2, G_BAR, 15);
+    wchar_t sv[64];
+    if (s_cfg.saverMin > 0)
+        _snwprintf(sv, 64, L"через %d мин · часы %s", s_cfg.saverMin, SaverPlaceName(s_cfg.saverPlace));
+    else
+        wcscpy(sv, L"выключена");
+    sv[63] = 0;
+    SetRow(dc, 232, L"Заставка", sv, false, A_SCREEN, S_SET_SAVER);
     Chevron(dc, 736, 244);
+    SetRow(dc, 288, L"Калибровка экрана", L"системные перекрестья", false, A_CALIBRATE);
+    Chevron(dc, 736, 300);
     wchar_t acc[128];   // the theme, the accent and the saver's background (moved here from "General" 2026-10-26)
     _snwprintf(acc, 128, L"%s · акцент: %s", ThemeTitle(s_cfg.theme), AccentName());
     acc[127] = 0;
-    SetRow(dc, 288, L"Тема", acc, true, A_SCREEN, S_SET_THEME);
-    Disc(dc, 700, 316, 9, kOrange);
-    Chevron(dc, 736, 300);
+    SetRow(dc, 344, L"Тема", acc, true, A_SCREEN, S_SET_THEME);
+    Disc(dc, 700, 372, 9, kOrange);
+    Chevron(dc, 736, 356);
 }

@@ -23,7 +23,10 @@ static void DrawScreen(HDC dc, Screen s)
     case S_FAVS:        ScrFavs(dc); break;
     case S_CALL:        ScrCall(dc); break;
     case S_INCOMING:    ScrIncoming(dc); break;
-    case S_SETTINGS:    ScrSetGeneral(dc); break;
+    case S_SETTINGS:    ScrSettings(dc); break;
+    case S_SET_GENERAL: ScrSetGeneral(dc); break;
+    case S_SET_SAVER:   ScrSetSaver(dc); break;
+    case S_SET_ACCENT:  ScrSetAccent(dc); break;
     case S_SET_SOUND:   ScrSetSound(dc); break;
     case S_SET_BALANCE: ScrSetBalance(dc); break;
     case S_SET_SCREEN:  ScrSetScreen(dc); break;
@@ -114,7 +117,7 @@ static void Under(HDC dc, int alpha)
     DrawLayer(dc, prev);   // (a window under it: its own screen under that, and so on)
     if (NavSection(prev) >= 0)
         NavBar(dc, NavSection(prev));
-    else
+    if (NavSection(prev) < 0 || NavSection(prev) == 5)
         BackButton(dc);   // (the screen's look under the window; its button goes with the others below)
     s_frameBack = A_NONE;   // the window has none of its own
     s_histLen++;
@@ -144,6 +147,7 @@ static DWORD s_partMs[4];
 static void DrawFrame(HDC dc)
 {
     DWORD t0 = GetTickCount();
+    SetPagesFree();   // (the wheel, the saver's small picture: only on their pages)
     CardMaskClear();   // (the glass of the cards drawn below: their own)
     if (s_screen == S_HOME)
         MainBackground(dc);
@@ -162,8 +166,8 @@ static void DrawFrame(HDC dc)
     int sec = NavSection(s_screen);
     if (sec >= 0)
         NavBar(dc, sec);
-    else
-        BackButton(dc);
+    if (sec < 0 || sec == 5)
+        BackButton(dc);   // (the settings' pages: in the bar's first place)
     if (!s_partial) {
         s_partMs[0] += t1 - t0;
         s_partMs[1] += t2 - t1;

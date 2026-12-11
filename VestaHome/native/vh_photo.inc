@@ -505,7 +505,23 @@ static void DoActionOn(const Btn& b)
         s_cfg.saverBg = b.arg == 2 ? 2 : 0;   // (2: black, the backlight off)
         ApplyAccent();
         SaverFree();
+        SaverThumbFree();   // (its page's small picture made anew)
         SaveCfg();
+        break;
+    case A_SAVERPOS:   // Settings -> Screen -> Заставка: the clock's place
+        s_cfg.saverPlace = SaverPlaceClamp(b.arg);
+        SaveCfg();
+        break;
+    case A_SAVERSHOW:   // ... what shows: the date, the weather, the track
+        s_cfg.saverShow ^= b.arg;
+        SaveCfg();
+        break;
+    case A_PICKDONE:   // Settings -> Theme -> «Свой»: «Готово» - the accent
+        s_cfg.accentRgb = (long)HsvRgb(&s_pickC);
+        s_cfg.accent = VTHEME_ACCENTS + 1;
+        ApplyAccent();
+        SaveCfg();
+        Back();
         break;
     case A_SKIN:     // Settings -> Screen -> Theme: the theme, from the next start
         ThemeStepTo(b.arg);
@@ -542,6 +558,7 @@ static void DoActionOn(const Btn& b)
             s_cfg.saverBg = 1;
             ApplyAccent();
             SaverFree();
+            SaverThumbFree();
             SaveCfg();
             Back();
         } else {
@@ -688,6 +705,10 @@ static void DoActionOn(const Btn& b)
         }
         if (b.arg / 16 == G_SAVER) {
             s_cfg.saverMin = kSaverMins[b.arg % 16 % 5];
+            SaveCfg();
+        }
+        if (b.arg / 16 == G_BAR) {   // Settings -> Screen -> "Панель"
+            s_cfg.barLeft = b.arg % 16 == 1;
             SaveCfg();
         }
         if (b.arg / 16 == G_WPROV || b.arg / 16 == G_WMAIN || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_CAMSND)

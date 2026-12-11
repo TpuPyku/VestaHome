@@ -1236,7 +1236,7 @@ static void ScrSetPlugins(HDC dc)
 {
     Settings(dc, S_SET_PLUGINS);
     if (!s_plugN) {
-        EmptyList(dc, 264, 100, 500, L"Дополнений нет", L"программы дополнений — в VHContent\\VHPlugins на \\ResidentFlash или \\SDMMC");
+        EmptyList(dc, 40, 100, 700, L"Дополнений нет", L"программы дополнений — в VHContent\\VHPlugins на \\ResidentFlash или \\SDMMC");
         return;
     }
     bool scroll = s_plugN > 6;

@@ -153,7 +153,7 @@ static void BalanceStep(bool fader, int dir)   // dir 0 = both to the centre
 
 // The car from above on the balance screen: a tap or a drag puts the point there (as in the stock shell's
 // CAudioFieldDlg). The point's place: x = kBalX + balance * kBalDX, y = kBalY + fader * kBalDY.
-enum { kBalX = 376, kBalY = 230, kBalDX = 10, kBalDY = 18 };
+enum { kBalX = 260, kBalY = 230, kBalDX = 10, kBalDY = 18 };
 
 static int BalRound(int d, int step)
 {
@@ -196,13 +196,13 @@ static void ScrSetSound(HDC dc)
         McuKey(0xE6, false);
     }
     Settings(dc, S_SET_SOUND);
-    T(dc, 264, 92, L"Эквалайзер", 19, kText, 700);   // the two kinds (vh_eq.inc, 2026-11-25)
+    T(dc, 42, 92, L"Эквалайзер", 19, kText, 700);   // the two kinds (vh_eq.inc, 2026-11-25)
     Button(dc, 448, 70, 150, 34, L"Грубый", s_cfg.eqMode ? B_N : B_SEL, IC_NONE, 13, 0, A_EQMODE, 0);
     Button(dc, 606, 70, 162, 34, L"Точный", s_cfg.eqMode ? B_SEL : B_N, IC_NONE, 13, 0, A_EQMODE, 1);
     // both kinds: the presets' row (112..148), the sliders (values above, bands below: 156..326), Balance and
     // Volume at the bottom (338..382) - the page in 2026-11-26 had them overlapping
-    Button(dc, 256, 338, 140, 44, L"Баланс", B_N, IC_EQ, 15, 24, A_SCREEN, S_SET_BALANCE);
-    Button(dc, 404, 338, 148, 44, L"Громкость", B_N, IC_VOL, 15, 24, A_SCREEN, S_SET_VOLUME);
+    Button(dc, 42, 338, 140, 44, L"Баланс", B_N, IC_EQ, 15, 24, A_SCREEN, S_SET_BALANCE);
+    Button(dc, 190, 338, 148, 44, L"Громкость", B_N, IC_VOL, 15, 24, A_SCREEN, S_SET_VOLUME);
     if (s_cfg.eqMode) {
         EqFineDraw(dc);
         return;
@@ -210,11 +210,11 @@ static void ScrSetSound(HDC dc)
     for (int p = 0; p < 5; p++) {
         bool cur = s_cfg.eq[0] == kEqPresets[p].v[0] && s_cfg.eq[1] == kEqPresets[p].v[1] &&
                    s_cfg.eq[2] == kEqPresets[p].v[2];
-        Button(dc, 256 + p * 104, 112, 98, 36, kEqPresets[p].name, cur ? B_SEL : B_N, IC_NONE, 13, 0, A_EQPRESET, p);
+        Button(dc, 42 + p * 146, 112, 140, 36, kEqPresets[p].name, cur ? B_SEL : B_N, IC_NONE, 13, 0, A_EQPRESET, p);
     }
     enum { Y = kEqSliderY, H = kEqSliderH };
     for (int i = 0; i < 3; i++) {
-        int x = 330 + i * 182;
+        int x = 170 + i * 230;
         wchar_t v[8];
         _snwprintf(v, 8, L"%+d", s_cfg.eq[i]);
         VSlider(dc, x, Y, H, (s_cfg.eq[i] + 6) * 100 / 12, bands[i], s_cfg.eq[i] ? v : L"0");
@@ -231,14 +231,14 @@ static void ScrSetBalance(HDC dc)
         McuKey(0xE4, false);
     }
     Settings(dc, S_SET_BALANCE);
-    R(dc, 276, 76, 200, 316, 40, kPanel2);   // the car from above, four seats
-    R(dc, 296, 126, 70, 76, 10, kInk);
-    R(dc, 386, 126, 70, 76, 10, kInk);
-    R(dc, 296, 256, 70, 76, 10, kInk);
-    R(dc, 386, 256, 70, 76, 10, kInk);
-    Dash(dc, 376, 84, 376, 384, 4, 6, kDim);
-    Dash(dc, 284, 230, 468, 230, 4, 6, kDim);
-    Zone(276, 76, 200, 316, A_BALXY);   // the whole car: tap or drag
+    R(dc, 160, 76, 200, 316, 40, kPanel2);   // the car from above, four seats (left of the card's middle, 2026-12-11)
+    R(dc, 180, 126, 70, 76, 10, kInk);
+    R(dc, 270, 126, 70, 76, 10, kInk);
+    R(dc, 180, 256, 70, 76, 10, kInk);
+    R(dc, 270, 256, 70, 76, 10, kInk);
+    Dash(dc, 260, 84, 260, 384, 4, 6, kDim);
+    Dash(dc, 168, 230, 352, 230, 4, 6, kDim);
+    Zone(160, 76, 200, 316, A_BALXY);   // the whole car: tap or drag
     int cx = kBalX + s_cfg.balance * kBalDX, cy = kBalY + s_cfg.fader * kBalDY;   // + fader = to the rear (to verify)
     Disc(dc, cx, cy, 18, kOrange);
     Disc(dc, cx, cy, 6, kInk);
@@ -273,7 +273,7 @@ static void ScrSetVolume(HDC dc)
 {
     static const wchar_t* rows[2][2] = { { L"Навигация и кнопки", L"подсказки, звук нажатий" },
                                          { L"Макс. при включении", L"была громче — убавит до неё" } };
-    Settings(dc, S_SET_SOUND);
+    Settings(dc, S_SET_VOLUME);
     for (int i = 0; i < 2; i++) {
         wchar_t v[8];
         if (i == 0)
