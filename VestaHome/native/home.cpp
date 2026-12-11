@@ -74,6 +74,9 @@
 #include "vh.h"     // what the modules beside home.cpp take from it
 #include "camwin.h"   // the rear view camera's window
 #include "weather.h"   // the weather
+#include "textfile.h"   // a whole file, its UTF-8 lines
+#include "skin.h"   // the skin read from its files (vh_skin.inc)
+#include "pngwrite.h"   // (the PC's skin export)
 #include "textdoc.h"   // the text editor's document (vh_textedit.inc)
 #include "validutf8.h"   // UTF-8 or not (the stations' titles)
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
@@ -119,7 +122,6 @@
 #include "btkick.h"    // the phone's music sink shaken once its stream is live
 #include "btcmdlog.h"  // the Bluetooth commands and their outcome in the log
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
-#include "skinline.h"  // a line of skin.ini / user_skin.ini
 #include "themelist.h" // the themes: folders in VHContent\Skin
 #include "accentsel.h" // the accent tiles: the theme's own colour after the paints
 #include "musicpos.h"  // the music's place in its track over a restart (music.pos)

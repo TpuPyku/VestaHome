@@ -7,7 +7,7 @@ if "%VS8%"=="" set VS8=C:\Program Files (x86)\Microsoft Visual Studio 8
 set VC=%VS8%\VC
 set SDK=%VS8%\SmartDevices\SDK\PocketPC2003
 set PATH=%VS8%\Common7\IDE;%VC%\bin;%PATH%
-set SRC=home.cpp camnav.cpp musdir.cpp netcat.cpp netcache.cpp country.cpp video.cpp wifi.cpp wifiie.cpp ramlog.cpp inikey.cpp obd.cpp obdmon.cpp obdtcp.cpp obdtake.cpp carcan.cpp btrf.cpp dialloc.cpp drawwhy.cpp btowner.cpp plugpage.cpp plugscr.cpp saverdark.cpp wxdue.cpp trackend.cpp vidseek.cpp areasig.cpp pbcache.cpp netmirror.cpp presetpos.cpp playorder.cpp zonepart.cpp cover.cpp radiodb.cpp ..\..\VHCheck\native\pecheck.cpp ..\..\VHCheck\native\pefile.cpp wglayout.cpp callwin.cpp webcover.cpp camwin.cpp weather.cpp vhlog.cpp textdoc.cpp
+set SRC=home.cpp camnav.cpp musdir.cpp netcat.cpp netcache.cpp country.cpp video.cpp wifi.cpp wifiie.cpp ramlog.cpp inikey.cpp obd.cpp obdmon.cpp obdtcp.cpp obdtake.cpp carcan.cpp btrf.cpp dialloc.cpp drawwhy.cpp btowner.cpp plugpage.cpp plugscr.cpp saverdark.cpp wxdue.cpp trackend.cpp vidseek.cpp areasig.cpp pbcache.cpp netmirror.cpp presetpos.cpp playorder.cpp zonepart.cpp cover.cpp radiodb.cpp ..\..\VHCheck\native\pecheck.cpp ..\..\VHCheck\native\pefile.cpp wglayout.cpp callwin.cpp webcover.cpp camwin.cpp weather.cpp vhlog.cpp textdoc.cpp textfile.cpp skin.cpp
 set OUT=..\VestaHome
 set BRINC=/I"..\..\third_party\bearssl-0.6\inc" /I"..\..\third_party\compat" /I"..\..\third_party\tjpgd"
 rem TJpgDec (photos): C, compiled on its own (/TC)
@@ -68,8 +68,8 @@ if errorlevel 1 goto fail
 if errorlevel 1 goto fail
 
 echo === x86 (desktop test build)
-rem (the PC only: GpsSim's lines for the demo head unit's drive, vh_demo.inc)
-"%VC%\bin\cl.exe" /nologo /O2 /W3 /MT /TP /c %SRC% ..\..\GpsSim\native\simnmea.cpp /Foobj\pc\ ^
+rem (the PC only: GpsSim's lines for the demo head unit's drive, vh_demo.inc; the skin export's PNG writer)
+"%VC%\bin\cl.exe" /nologo /O2 /W3 /MT /TP /c %SRC% ..\..\GpsSim\native\simnmea.cpp pngwrite.cpp /Foobj\pc\ ^
   /DUNICODE /D_UNICODE /DWIN32 /DNDEBUG /D_CRT_SECURE_NO_WARNINGS ^
   /I"%VC%\include" /I"%VC%\PlatformSDK\Include" %BRINC%
 if errorlevel 1 goto fail

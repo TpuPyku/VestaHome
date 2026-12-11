@@ -931,48 +931,6 @@ static HFONT MakeFont(int height, int weight)   // (not smoothed: VestaCore vfon
     return VFontMake(s_face, height, weight);
 }
 
-// Whole file into a malloc'ed buffer with a terminating zero; NULL if it can't be read.
-static char* ReadAll(const wchar_t* path, DWORD* size)
-{
-    HANDLE h = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (h == INVALID_HANDLE_VALUE)
-        return NULL;
-    DWORD n = GetFileSize(h, NULL), got = 0;
-    char* buf = n == 0xFFFFFFFF ? NULL : (char*)malloc(n + 1);
-    if (buf && !ReadFile(h, buf, n, &got, NULL)) {
-        free(buf);
-        buf = NULL;
-    }
-    CloseHandle(h);
-    if (buf) {
-        buf[got] = 0;
-        *size = got;
-    }
-    return buf;
-}
-
-// The text of ReadAll's buffer: past its UTF-8 BOM.
-static char* Utf8Text(char* buf)
-{
-    unsigned char* u = (unsigned char*)buf;
-    return u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF ? buf + 3 : buf;
-}
-
-// The next line of a UTF-8 text (Utf8Text) into `line` ("" when it does not fit); false at the end. The text is cut
-// at its '\n's.
-static bool NextUtf8Line(char** p, wchar_t* line, int cap)
-{
-    if (!**p)
-        return false;
-    char* end = strchr(*p, '\n');
-    if (end)
-        *end = 0;
-    if (MultiByteToWideChar(CP_UTF8, 0, *p, -1, line, cap) <= 0)
-        line[0] = 0;
-    *p = end ? end + 1 : *p + strlen(*p);
-    return true;
-}
-
 // A skin's 800 x 480 picture into bits (as is: night dims it when a frame is drawn).
 static bool LoadBackground(const wchar_t* path, Pix* bits)
 {
