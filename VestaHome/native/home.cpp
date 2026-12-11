@@ -74,6 +74,8 @@
 #include "vh.h"     // what the modules beside home.cpp take from it
 #include "camwin.h"   // the rear view camera's window
 #include "weather.h"   // the weather
+#include "textdoc.h"   // the text editor's document (vh_textedit.inc)
+#include "validutf8.h"   // UTF-8 or not (the stations' titles)
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
 #include "touchdrag.h"   // what its drag moves, whether the page turns
 #include "vlogdir.h"   // VestaCore: logs only on the SD card / USB disk (the records)

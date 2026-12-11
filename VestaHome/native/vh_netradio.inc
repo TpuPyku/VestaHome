@@ -173,20 +173,6 @@ static void NetFavToggle(const NcStation& s)
         s_netCur = NetFind(s_netWhich, s_netNow.url);
 }
 
-static bool ValidUtf8(const unsigned char* s)
-{
-    while (*s) {
-        int n = *s < 0x80 ? 0 : (*s & 0xE0) == 0xC0 ? 1 : (*s & 0xF0) == 0xE0 ? 2 : (*s & 0xF8) == 0xF0 ? 3 : -1;
-        if (n < 0)
-            return false;
-        s++;
-        for (; n > 0; n--, s++)
-            if ((*s & 0xC0) != 0x80)
-                return false;
-    }
-    return true;
-}
-
 // Russian stations send their titles in UTF-8 or in Windows-1251.
 static void DecodeTitle(const char* s, wchar_t* w, int cap)
 {
