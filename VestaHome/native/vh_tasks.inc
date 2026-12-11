@@ -718,7 +718,7 @@ static void WWeather(HDC dc, int x, int y)
         }
     }
     if (!w.have) {
-        TWrap(dc, x + 16, y + 126, s_wxBusy ? L"Загрузка погоды…" : w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg,
+        TWrap(dc, x + 16, y + 126, WxBusy() ? L"Загрузка погоды…" : w.ok < 0 ? w.err : L"нажмите, чтобы обновить", 14, mg,
               400, 216, 2, 18);
         return;
     }

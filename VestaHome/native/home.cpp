@@ -25,6 +25,7 @@
 #endif
 #include "dialloc.h"    // its number as a local call; the modem ready to dial
 #include "vhttp.h"     // VestaCore's HTTP(S) client (HttpInit at the start)
+#include "neterr.h"    // its errors' text
 #include "vhap.h"      // VestaCore: the add-ons' protocol
 #include "drawwhy.h"   // who asks for the full frames (the load line)
 #define RedrawArea(l, t, r, b) RedrawAreaFrom(l, t, r, b, __FILE__, __LINE__)   // (its whole frame: by the caller)
@@ -72,6 +73,7 @@
 #include "vrvc.h"   // VestaCore: the rear view camera
 #include "vh.h"     // what the modules beside home.cpp take from it
 #include "camwin.h"   // the rear view camera's window
+#include "weather.h"   // the weather
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
 #include "touchdrag.h"   // what its drag moves, whether the page turns
 #include "vlogdir.h"   // VestaCore: logs only on the SD card / USB disk
@@ -465,20 +467,6 @@ static int CrashNote(EXCEPTION_POINTERS* e, const wchar_t* where)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// A vhttp error for the screen and the log.
-static const wchar_t* NetErrorText(int err)
-{
-    switch (err) {
-    case NET_DNS:     return L"нет сети (DNS)";
-    case NET_CONNECT: return L"сервер не отвечает";
-    case NET_TIMEOUT: return L"обрыв связи";
-    case NET_HTTP:    return L"ошибка сервера";
-    case NET_TLS:     return L"ошибка HTTPS";
-    case NET_MEMORY:  return L"мало памяти";
-    }
-    return L"";
-}
-
 // ---- The support (2026-11-15, the user: Android Auto's splash gone with a key for this unit): the unit's ID shown in
 // "О системе" and told to the add-ons ("welcome": support, unit); the key - VestaLicense.key in VestaHome's folder,
 // made by the author for the ID (VestaCore vlicense.h). Nothing in VestaHome is locked without it. Its level
@@ -540,7 +528,6 @@ static bool VhSeen()
 #include "vh_radiologo.inc"   // (after vh_netcat.inc: its hosts)
 #include "vh_video.inc"
 #include "vh_sources.inc"
-#include "vh_weather.inc"
 #include "vh_speedcam.inc"
 #include "vh_apps.inc"
 #include "vh_tasks.inc"
@@ -671,7 +658,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         PluginsStart();      // the add-ons (VHContent\VHPlugins): they say hello when ready
         ResumeScreen();
         WaveDevsLog();
-        InitializeCriticalSection(&s_wxCs);
+        WxInit(hwnd, WM_APP_WX, s_dir, HerePlace);
         WxLoad();
         NetInit();
 #ifndef UNDER_CE
@@ -1173,7 +1160,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             s_netWas = net;
             if (came)
                 UserWgNetCame();   // («Пробки» and the others with url=: at once too)
-            if (!s_wxBusy && WeatherWanted() && WxDue(w.have, w.ok > 0, now - w.tick, now - s_wxTry, came)) {
+            if (!WxBusy() && WeatherWanted() && WxDue(w.have, w.ok > 0, now - w.tick, now - WxLastTry(), came)) {
                 if (came && !(w.have && w.ok > 0))
                     VLog(L"погода: интернет появился - обновляю");
                 WeatherRefresh();

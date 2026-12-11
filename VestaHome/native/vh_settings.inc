@@ -5,7 +5,6 @@
 
 // ---- settings: VestaHome.ini next to the exe (UTF-8, key=value). The unit resets its registry on every boot;
 // only the card keeps them.
-enum { W_OMETEO, W_OWM, W_YANDEX, W_COUNT };
 static const char* kProvKey[W_COUNT] = { "openmeteo", "owm", "yandex" };   // anything else (old wttr, gismeteo): Open-Meteo
 
 // The main screen's widgets (DrawHome's table follows them; the ini names them).
@@ -1084,4 +1083,48 @@ static void ScrFavs(HDC dc)
 static const wchar_t* BtUnitName()
 {
     return s_cfg.btName[0] ? s_cfg.btName : L"VESTA";
+}
+
+// ---- the weather's request (weather.cpp) with the settings; Yandex's daily budget kept in the ini.
+// Yandex "weather for smart home": 30 requests a day, 1000 a month (the user's tariff, 2026-10-15); 30 x 31 = 930,
+// so the daily limit keeps the monthly one. Used up: Open-Meteo until the next day.
+enum { kYaPerDay = 30 };
+
+// One of today's Yandex requests, counted in the ini (a restart doesn't reset it); false = today's are used up,
+// or the clock is not set yet (it resets on boot until GPS sets it: the count's day is unknown).
+static bool YaTake()
+{
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    if (t.wYear < 2025)
+        return false;
+    int day = t.wYear * 10000 + t.wMonth * 100 + t.wDay;
+    if (s_cfg.yaDay != day) {
+        s_cfg.yaDay = day;
+        s_cfg.yaCount = 0;
+    }
+    if (s_cfg.yaCount >= kYaPerDay)
+        return false;
+    s_cfg.yaCount++;
+    SaveCfg();
+    return true;
+}
+
+static void WeatherRefresh()
+{
+    if (WxBusy())
+        return;
+    WxConfig c;
+    c.prov = s_cfg.weatherProv;
+    if (c.prov == W_YANDEX && s_cfg.weatherKey[W_YANDEX][0] && !YaTake()) {
+        VLog(L"погода: запросы Яндекса на сегодня кончились (%d из %d) или часы не выставлены — Open-Meteo",
+             s_cfg.yaCount, kYaPerDay);
+        c.prov = W_OMETEO;
+    }
+    wcscpy(c.key, s_cfg.weatherKey[c.prov]);
+    c.useGps = s_cfg.weatherGps;
+    c.homeLat = s_cfg.homeLat;
+    c.homeLon = s_cfg.homeLon;
+    wcscpy(c.homeName, s_cfg.homeName);
+    WxRefresh(&c);
 }

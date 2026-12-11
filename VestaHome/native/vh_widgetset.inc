@@ -44,7 +44,7 @@ static void ScrWSetWeather(HDC dc)
     Button(dc, 576, 298, 192, 44, L"Из GPS", B_N, IC_NAV, 15, 22, A_HOMEGPS);
     Weather w;
     WxGet(&w);
-    if (s_wxBusy)
+    if (WxBusy())
         wcscpy(s, L"загрузка…");
     else if (w.ok < 0)
         _snwprintf(s, 120, L"ошибка: %s", w.err);
