@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include "vgps.h"   // VestaCore: the CAN module's steering angle
 #include "vrvc.h"   // VestaCore: the reverse, the video input, the guide lines
+#include "vhlog.h"
 #include "vh.h"
 #include "camwin.h"
 

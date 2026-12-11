@@ -8,7 +8,7 @@
 #include "vhttp.h"      // VestaCore: HTTP(S)
 #include "neterr.h"     // its errors' text
 #include "placepick.h"  // PLACE_*: where the place came from
-#include "vh.h"
+#include "vhlog.h"
 #include "weather.h"
 
 // ---- HTTP and HTTPS through VestaCore's vhttp.cpp (BearSSL; the client shared with OSMapsCE).

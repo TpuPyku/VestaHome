@@ -130,7 +130,7 @@ def resolve(name, here, by_name, seen=None):
     only the modules it includes, and the shell through vh.h)."""
     cands = by_name.get(name, [])
     if seen is not None:
-        cands = [d for d in cands if d['module'] in seen or (d['module'] == SHELL and name in seen_shell)]
+        cands = [d for d in cands if d['module'] in seen or (shell(d) and name in seen_shell)]
     if len(cands) == 1:
         return symbol(cands[0])
     mine = [d for d in cands if d['file'] == here]
@@ -195,6 +195,11 @@ def lower(body, line0, here, by_name, fields, params=None, seen=None):
 
 SHELL = '%s::home' % PKG   # (the parts are one module each, but vh.h's names are the shell's)
 seen_shell = set()
+
+
+def shell(d):
+    """A def of the shell: home.cpp or one of its parts (vh.h's names are defined in either - Font in vh_draw.inc)."""
+    return d['module'] == SHELL or d['file'].endswith('.inc')
 
 
 def includes(f, texts, acc=None):

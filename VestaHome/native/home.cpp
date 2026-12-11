@@ -76,9 +76,8 @@
 #include "weather.h"   // the weather
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
 #include "touchdrag.h"   // what its drag moves, whether the page turns
-#include "vlogdir.h"   // VestaCore: logs only on the SD card / USB disk
-#include "vlogfile.h"  // VestaCore: a log per boot (VestaHome_<boot>[_<date>].log)
-#include "ramlog.h"    // the log in RAM while no card is there
+#include "vlogdir.h"   // VestaCore: logs only on the SD card / USB disk (the records)
+#include "vhlog.h"     // VestaHome's events log, the logs' switch
 #include "vnight.h"    // VestaCore: the night mode shared with OSMapsCE
 #include "vkeys.h"     // VestaCore: the keyboard's text and cursor
 #include "vfavs.h"     // VestaCore: OSMapsCE's favourite places (its map widget before it runs)
@@ -289,63 +288,6 @@ static int     s_zoneIdx;   // the buttons counted during a partial frame (for t
 static bool    s_zoneMoved; // a partial frame's button not where the full frame had it: the whole frame
 static wchar_t s_dir[MAX_PATH];
 
-// Events log VestaHome_<boot>[_<date>].log, one per boot of the unit (VestaCore vlogfile: the user 2026-12-02 - one file
-// for all boots got lost in a failure; the last 30 kept) - on the unit only on the SD card / USB disk (VestaCore
-// LogDir: VestaLogs folder), never the built-in flash; without a card the lines wait in RAM for one (ramlog.h). What
-// happened just before a hang of the unit. Opened and closed for every line, so a reset keeps it; past kLogMax it
-// becomes <its name>.old.log. Uptime first - the clock may jump.
-#include "logflag.h"
-static CRITICAL_SECTION s_logLock;
-static const DWORD kLogMax = 1024 * 1024;
-
-// All our logs on / off (Diagnostics -> Logs; the user 2026-11-16: off by default, was on): the flag
-// \SDMMC\VestaLogs.on, written once when switched on (not a log) - the proxies, VestaStub and the add-ons read it
-// too. PC: in the exe's folder.
-static bool s_logsOn;
-
-static void LogsOnPath(wchar_t* p)
-{
-#ifdef UNDER_CE
-    wcscpy(p, L"\\SDMMC\\VestaLogs.on");
-#else
-    _snwprintf(p, MAX_PATH - 1, L"%sVestaLogs.on", s_dir);
-    p[MAX_PATH - 1] = 0;
-#endif
-}
-
-void VLog(const wchar_t* fmt, ...);
-
-// A flag file (its being there says it), flushed: the unit writes lazily - the knob's reset 18 s after switching on
-// lost the flag and the switch was off again after the restart (the tester 2026-11-27, vhcan5; VestaStub's counter
-// 2026-11-08 the same). false - not written.
-static bool FlagWrite(const wchar_t* p)
-{
-    HANDLE h = CreateFile(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    bool kept = false;
-    if (h != INVALID_HANDLE_VALUE) {
-        DWORD w = 0;
-        kept = WriteFile(h, "1", 1, &w, NULL) && w == 1 && FlushFileBuffers(h);
-        CloseHandle(h);
-    }
-    return kept;
-}
-
-static void LogsSet(bool on)
-{
-    wchar_t p[MAX_PATH];
-    LogsOnPath(p);
-    if (on) {
-        bool kept = FlagWrite(p);
-        s_logsOn = true;
-        VLog(kept ? L"журналы включены" : L"журналы включены, но флаг %s не записан (%u) - после перезапуска выключатся",
-             p, (unsigned)GetLastError());
-    } else {
-        VLog(L"журналы выключены");
-        s_logsOn = false;
-        DeleteFile(p);
-    }
-}
-
 // The start brings the last source back 10 s after it (ResumeSourceTick); a source the user starts before that
 // cancels it - the radio, the internet radio, music, Bluetooth or a video started by hand stays (the user
 // 2026-10-22: the disk's music came over the radio chosen meanwhile). s_resuming: the resume's own start.
@@ -358,72 +300,6 @@ static void ResumeByUser()
         return;
     s_resumed = true;
     VLog(L"запуск: источник выбран вручную — прошлый не возвращаю");
-}
-
-void VLog(const wchar_t* fmt, ...)
-{
-    static DWORD s_flagLast;
-    if (LogFlagAgain(s_logsOn, GetTickCount(), s_flagLast)) {   // (\SDMMC mounted late: the switch seen then)
-        wchar_t p[MAX_PATH];
-        s_flagLast = GetTickCount();
-        LogsOnPath(p);
-        s_logsOn = s_on[T_LOGS] = GetFileAttributes(p) != 0xFFFFFFFF;
-    }
-    if (!s_logsOn)
-        return;
-    wchar_t s[400];
-    va_list a;
-    va_start(a, fmt);
-    _vsnwprintf(s, 399, fmt, a);
-    va_end(a);
-    s[399] = 0;
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    wchar_t line[460];
-    _snwprintf(line, 460, L"%6u %02u:%02u:%02u %s\r\n", (unsigned)(GetTickCount() / 1000), t.wHour, t.wMinute,
-               t.wSecond, s);
-    line[459] = 0;
-    char buf[1400];
-    int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, buf, sizeof(buf), NULL, NULL) - 1;
-    if (n <= 0)
-        return;
-    wchar_t dir[MAX_PATH], path[MAX_PATH];
-    EnterCriticalSection(&s_logLock);
-    HANDLE h = INVALID_HANDLE_VALUE;
-    if (LogDir(dir, s_dir) && VLogPath(dir, L"VestaHome", path))
-        h = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL);
-#ifdef UNDER_CE
-    // no card (or it just went): the line waits in RAM (ramlog.h; the crash note of a card pulled included)
-    static bool s_ramWaits = true;   // (a VestaHome before this one may have left lines there)
-    if (h == INVALID_HANDLE_VALUE) {
-        RamLogPut(L"\\Temp\\VestaHome.log", L"\\Temp\\VestaHome.old.log", buf, n);
-        s_ramWaits = true;
-        LeaveCriticalSection(&s_logLock);
-        return;
-    }
-#endif
-    if (h != INVALID_HANDLE_VALUE && GetFileSize(h, NULL) > kLogMax) {
-        // into <its name>.old.log, a new one started (HU 2026-11-03: emptied at 256 KB, the OBD session lost with it)
-        CloseHandle(h);
-        wchar_t old[MAX_PATH];
-        wcscpy(old, path);
-        wcscpy(old + wcslen(old) - 4, L".old.log");
-        DeleteFile(old);
-        MoveFile(path, old);
-        h = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL);
-    }
-    if (h != INVALID_HANDLE_VALUE) {
-        SetFilePointer(h, 0, NULL, FILE_END);
-#ifdef UNDER_CE
-        if (s_ramWaits)   // the lines kept in RAM meanwhile, before this one
-            RamLogFlush(L"\\Temp\\VestaHome.log", L"\\Temp\\VestaHome.old.log", h);
-        s_ramWaits = false;
-#endif
-        DWORD w;
-        WriteFile(h, buf, n, &w, NULL);
-        CloseHandle(h);
-    }
-    LeaveCriticalSection(&s_logLock);
 }
 
 static wchar_t s_status[96];    // last action result, shown in the top bar
@@ -1799,13 +1675,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmd, int)
     wchar_t* slash = wcsrchr(s_dir, L'\\');
     if (slash)
         slash[1] = 0;
-    InitializeCriticalSection(&s_logLock);
-    {
-        wchar_t p[MAX_PATH];
-        LogsOnPath(p);
-        s_logsOn = GetFileAttributes(p) != 0xFFFFFFFF;
-        s_on[T_LOGS] = s_logsOn;
-    }
+    VLogInit(s_dir);
+    s_on[T_LOGS] = VLogsOn();
 #ifndef UNDER_CE
     if (wcsstr(cmd, L"/export")) {
         ExportSkin();

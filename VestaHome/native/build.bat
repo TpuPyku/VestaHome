@@ -7,7 +7,7 @@ if "%VS8%"=="" set VS8=C:\Program Files (x86)\Microsoft Visual Studio 8
 set VC=%VS8%\VC
 set SDK=%VS8%\SmartDevices\SDK\PocketPC2003
 set PATH=%VS8%\Common7\IDE;%VC%\bin;%PATH%
-set SRC=home.cpp camnav.cpp musdir.cpp netcat.cpp netcache.cpp country.cpp video.cpp wifi.cpp wifiie.cpp ramlog.cpp inikey.cpp obd.cpp obdmon.cpp obdtcp.cpp obdtake.cpp carcan.cpp btrf.cpp dialloc.cpp drawwhy.cpp btowner.cpp plugpage.cpp plugscr.cpp saverdark.cpp wxdue.cpp trackend.cpp vidseek.cpp areasig.cpp pbcache.cpp netmirror.cpp presetpos.cpp playorder.cpp zonepart.cpp cover.cpp radiodb.cpp ..\..\VHCheck\native\pecheck.cpp ..\..\VHCheck\native\pefile.cpp wglayout.cpp callwin.cpp webcover.cpp camwin.cpp weather.cpp
+set SRC=home.cpp camnav.cpp musdir.cpp netcat.cpp netcache.cpp country.cpp video.cpp wifi.cpp wifiie.cpp ramlog.cpp inikey.cpp obd.cpp obdmon.cpp obdtcp.cpp obdtake.cpp carcan.cpp btrf.cpp dialloc.cpp drawwhy.cpp btowner.cpp plugpage.cpp plugscr.cpp saverdark.cpp wxdue.cpp trackend.cpp vidseek.cpp areasig.cpp pbcache.cpp netmirror.cpp presetpos.cpp playorder.cpp zonepart.cpp cover.cpp radiodb.cpp ..\..\VHCheck\native\pecheck.cpp ..\..\VHCheck\native\pefile.cpp wglayout.cpp callwin.cpp webcover.cpp camwin.cpp weather.cpp vhlog.cpp
 set OUT=..\VestaHome
 set BRINC=/I"..\..\third_party\bearssl-0.6\inc" /I"..\..\third_party\compat" /I"..\..\third_party\tjpgd"
 rem TJpgDec (photos): C, compiled on its own (/TC)

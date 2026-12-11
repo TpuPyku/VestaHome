@@ -92,8 +92,9 @@ static void ScrDiag(HDC dc)
     CanRecLabel(cr, 64, &busy);
     Button(dc, 40, 300, 352, 38, cr, busy ? B_SEL : B_N, IC_NONE, 15, 0, A_CANREC);
     Sep(dc, 40, 340, 720);
-    T(dc, 40, 368, L"Журналы", 19, kText, 700);   // VestaHome, the proxies, VestaStub (s_logsOn)
+    T(dc, 40, 368, L"Журналы", 19, kText, 700);   // VestaHome, the proxies, VestaStub (vhlog.h)
     T(dc, 40, 390, L"в VestaLogs на SD или USB", 14, kMuted, 400, AL_START, 230);
+    s_on[T_LOGS] = VLogsOn();   // (the log sees the switch late too: \SDMMC mounted after the start)
     Toggle(dc, 304, 354, T_LOGS);
     // the Wi-Fi driver's coexistence with Bluetooth (the probe of 2026-11-28; wifi.cpp WifiCoex)
     T(dc, 408, 368, L"Wi-Fi и BT вместе", 19, kText, 700, AL_START, 270);
@@ -561,7 +562,7 @@ static DWORD WINAPI Com2Thread(LPVOID)
     TapBudget bud;
     TapBudgetInit(&bud, GetTickCount());
     while (!s_quitting) {
-        if (!s_logsOn) {   // the logs off: the port closed
+        if (!VLogsOn()) {   // the logs off: the port closed
             if (h != INVALID_HANDLE_VALUE) {
                 CloseHandle(h);
                 h = INVALID_HANDLE_VALUE;

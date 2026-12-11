@@ -637,7 +637,7 @@ static void DoActionOn(const Btn& b)
         if (IsCfgToggle(b.arg))
             ControlsToCfg();
         if (b.arg == T_LOGS)
-            LogsSet(s_on[T_LOGS]);
+            VLogsSet(s_on[T_LOGS]);
         if (b.arg == T_CANPANEL && !CanPanelAutoSet(s_on[T_CANPANEL])) {
             s_on[T_CANPANEL] = CanPanelAutoOn();
             wcscpy(s_status, L"CAN-панель: настройка не записана");
