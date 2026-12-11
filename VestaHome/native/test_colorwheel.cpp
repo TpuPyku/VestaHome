@@ -40,6 +40,8 @@ static void ToRgb()
     Check(Rgb(199, 75, 100) == 0x40C2FF, "rgb: the mockup's blue (python colorsys: 64, 194, 255)");
     Check(Rgb(330, 50, 80) == 0xCC6699, "rgb: a pink at 80 % (colorsys: 204, 102, 153)");
     Check(Rgb(359, 100, 100) == 0xFF0004, "rgb: the hue's last degree - back to red");
+    Check(Rgb(0, 1, 81) == 0xCFCCCC && Rgb(61, 1, 10) == 0x191A19,
+          "rgb: a hair under the half - down (colorsys: 204.49, 25.496)");
 }
 
 static void ToHsv()

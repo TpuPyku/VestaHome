@@ -21,6 +21,7 @@ int main()
     Check(AccentPick(130, kT, 3) == 0 && AccentPick(691, kT, 3) == 2, "pick: a paint's place");
     Check(AccentPick(0, kT, 3) == 3, "pick: 0 - the theme's own (after the paints)");
     Check(AccentPick(999, kT, 3) == 3 && AccentPick(-5, kT, 3) == 3, "pick: unknown - the theme's own");
+    Check(AccentPick(kT[2].code, kT, 2) == 2, "pick: only the first n paints");
     Check(AccentPick(kAccentOwnCode, kT, 3) == 4, "pick: -1 - one's own colour (after the theme's)");
     Check(AccentCodeOf(0, kT, 3) == 130 && AccentCodeOf(2, kT, 3) == 691, "code: a paint's");
     Check(AccentCodeOf(3, kT, 3) == 0, "code: the theme's own - 0");

@@ -42,13 +42,16 @@ static void Places()
         bool trackBelow = l.trackY > l.clockY;
         Check(trackBelow ? l.trackY >= l.wxY + 96 : l.trackY + 30 < l.clockY - 96, "every place: the track not under the group");
     }
+    Check(Look(6, SAVER_SHOW_ALL).clockY == b.clockY && Look(7, SAVER_SHOW_ALL).clockY == b.clockY &&
+          Look(3, SAVER_SHOW_ALL).clockY == m.clockY, "rows: by threes");
+    Check(b.trackY == 16, "bottom: the track at the very top");
     Check(Look(-1, SAVER_SHOW_ALL).clockY == m.clockY && Look(9, SAVER_SHOW_ALL).x == m.x, "out of range: the middle");
 }
 
 static void Shown()
 {
     SaverLook all = Look(kSaverPlaceMid, SAVER_SHOW_ALL), nodate = Look(kSaverPlaceMid, SAVER_SHOW_WEATHER);
-    Check(nodate.wxY < all.wxY && nodate.wxY > all.clockY, "no date: the weather up in its place");
+    Check(nodate.wxY == all.clockY + 40 && nodate.wxY < all.wxY, "no date: the weather up in its place");
     Check(Look(kSaverPlaceMid, SAVER_SHOW_DATE).wxY == all.wxY, "the date shown: the weather under it");
 }
 
@@ -81,7 +84,8 @@ static void Names()
     Check(SaverPlaceClamp(-1) == kSaverPlaceMid && SaverPlaceClamp(9) == kSaverPlaceMid && SaverPlaceClamp(0) == 0 &&
           SaverPlaceClamp(8) == 8, "clamp: the ini's place");
     Check(SaverShowClamp(-1) == SAVER_SHOW_ALL && SaverShowClamp(8) == SAVER_SHOW_ALL && SaverShowClamp(0) == 0 &&
-          SaverShowClamp(5) == 5, "clamp: the ini's shown things");
+          SaverShowClamp(5) == 5 &&
+          SaverShowClamp(SAVER_SHOW_ALL) == SAVER_SHOW_ALL, "clamp: the ini's shown things");
 }
 
 int main()

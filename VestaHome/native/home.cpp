@@ -58,6 +58,8 @@
 #include "plugpage.h"  // the add-ons page: what a tile opens
 #include "plugscr.h"   // an add-on screen: its pages, the window of an item's full text
 #include "saverdark.h" // the saver "black": the backlight off
+#include "saverlook.h" // the saver's clock place, what shows, its dimming
+#include "colorwheel.h" // the accent of one's own: the colour wheel
 #include "wxdue.h"     // when the weather is asked again
 #include "coex.h"      // Wi-Fi and Bluetooth side by side (the channel Bluetooth keeps off, Wi-Fi after BT's off)
 #include "stubcan.h"    // the loader on the unit knows the update from «О системе»
@@ -213,9 +215,9 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
               A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN,
-              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL, A_WIFIAPAA, A_NAVIASK };
+              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL, A_WIFIAPAA, A_NAVIASK, A_SAVERPOS, A_SAVERSHOW, A_PICK, A_PICKDONE };
 
-// S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
+// S_SETTINGS: the settings' tiles, S_SET_GENERAL its section "Общие"; S_VIDEO and S_PHOTO are the file lists.
 // S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome), S_REBOOT (the knob held) and S_NAVIASK (Android Auto and OSMapsCE
 // together, navipair.h) are windows over the previous screen.
 // S_APPS: the programs; S_EDIT, S_KEYS, S_FILES: their shortcut editor, keyboard and file browser; S_TASKS: the
@@ -229,7 +231,7 @@ enum Screen { S_HOME, S_RADIO, S_RADIO_LIST, S_RADIO_PTY, S_AUDIO, S_AUDIO_LIST,
               S_SET_VIDEO, S_SET_PHOTO, S_INFO, S_WARNING, S_VOLUME, S_SAVER, S_EXIT, S_REBOOT,
               S_CAR, S_APPS, S_EDIT, S_KEYS, S_FILES, S_DIAG, S_TEST_SCREEN, S_TEST_TOUCH, S_TEST_MEM,
               S_WSET_WEATHER, S_WSET_SPEED, S_WSET_CAR, S_SET_HOME, S_CAMDL, S_SET_CAR, S_TEST_CAN, S_TEST_MCU,
-              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_PLUGINS, S_PLUGTEXT, S_NAVIASK, S_NONE };
+              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_PLUGINS, S_PLUGTEXT, S_NAVIASK, S_SET_GENERAL, S_SET_SAVER, S_SET_ACCENT, S_NONE };
 
 struct Btn {
     RECT        rc;
@@ -248,7 +250,7 @@ enum { T_GPS_TIME, T_NOISE, T_MW, T_RDS, T_AF, T_CT, T_TA, T_BT, T_AUTOCONNECT, 
 static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, true, true, false,
                               true, false, false, true };
 enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
-       G_WMAIN, G_COUNT };
+       G_WMAIN, G_BAR, G_COUNT };
 static int s_seg[G_COUNT] = { 1, 2, 1, 0 };
 enum { K_DIAL, K_PASS, K_TONE };   // the number being dialled, the Wi-Fi password, the call's tones
 enum { K_WKEY, K_HOMENAME, K_HOMELAT, K_HOMELON, K_BTNAME, K_NETAPN, K_NETUSER, K_NETPASS, K_ODO, K_SVCKM, K_SVCDATE, K_SVCEVERY, K_OBDWIFI };   // typed settings (A_KEYS)
@@ -475,6 +477,10 @@ static void FingerMove(int x, int y)
     }
     if (s_pressed >= 0 && s_btns[s_pressed].action == A_BALXY) {
         BalanceAt(s_vt.x, s_vt.y, false);
+        return;
+    }
+    if (s_pressed >= 0 && s_btns[s_pressed].action == A_PICK) {   // the colour wheel, a slider: follows the finger
+        PickAt(s_btns[s_pressed].arg, s_vt.x, s_vt.y, false);
         return;
     }
     if (s_pressed >= 0 && s_btns[s_pressed].action == A_EQFINE) {   // a fine slider: follows the finger
@@ -1541,6 +1547,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (was >= 0 && s_btns[was].action == A_BALXY) {   // the finger may have left the car: still the point
             BalanceAt(s_vt.x, s_vt.y, true);
             Redraw();
+            return 0;
+        }
+        if (was >= 0 && s_btns[was].action == A_PICK) {   // the wheel, a slider: where the finger left it
+            PickAt(s_btns[was].arg, dragged ? s_vt.x : s_vt.px, dragged ? s_vt.y : s_vt.py, true);
             return 0;
         }
         if (was >= 0 && s_btns[was].action == A_EQFINE) {   // the fine slider: where the finger left it
