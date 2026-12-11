@@ -91,6 +91,8 @@ static void TestMoveResize()
     Check(WgResize(all, 2, 0, 9, 9, 1, 1) && Is(all[0], 0, 0, 0, 6, 4), "cut at the grid's end");
     WgBox two[2] = { B(0, 0, 0, 2, 2), B(0, 2, 0, 2, 2) };
     Check(!WgResize(two, 2, 0, 3, 2, 1, 1) && Is(two[0], 0, 0, 0, 2, 2), "over a neighbour: unchanged");
+    WgBox right[1] = { B(0, 4, 2, 1, 1) };
+    Check(WgResize(right, 1, 0, 5, 5, 1, 1) && Is(right[0], 0, 4, 2, 2, 2), "cut at the end from its own place");
     WgBox off[1] = { B(WG_OFF, 0, 0, 2, 2) };
     Check(!WgResize(off, 1, 0, 3, 3, 1, 1) && Is(off[0], WG_OFF, 0, 0, 2, 2), "off the grid: nothing to resize");
 }
@@ -100,6 +102,8 @@ static void TestPages()
     WgBox all[3] = { B(0, 0, 0, 2, 2), B(2, 0, 0, 1, 1), B(WG_OFF, 0, 0, 1, 1) };
     Check(WgPagesUsed(all, 3) == 3, "the last page used + 1");
     Check(WgPagesUsed(all, 0) == 1, "none: one page");
+    WgBox first[2] = { B(4, 0, 0, 1, 1), B(1, 0, 0, 1, 1) };
+    Check(WgPagesUsed(first, 2) == 5, "the first one's page counts too");
     WgBox off[1] = { B(WG_OFF, 0, 0, 1, 1) };
     Check(WgPagesUsed(off, 1) == 1, "only off ones: one page");
 }
@@ -122,6 +126,13 @@ static void TestSettle()
     WgBox kept[2] = { B(0, 2, 0, 1, 1), B(0, 0, 0, 3, 1) };
     WgSettle(kept, 2, one, one, 3);
     Check(Is(kept[0], 0, 2, 0, 1, 1) && Is(kept[1], 0, 3, 0, 3, 1), "the earlier keeps its place, the later moves");
+    WgBox edge[1] = { B(3, 0, 0, 1, 1) };
+    WgSettle(edge, 1, one, one, 3);
+    Check(Is(edge[0], 0, 0, 0, 1, 1), "the page just past the last: moved");
+    WgBox three[3] = { B(0, 0, 0, 1, 1), B(0, 2, 0, 1, 1), B(0, 2, 0, 1, 1) };
+    int ones[3] = { 1, 1, 1 };
+    WgSettle(three, 3, ones, ones, 1);
+    Check(Is(three[1], 0, 2, 0, 1, 1) && Is(three[2], 0, 1, 0, 1, 1), "over the second one: moved too");
     WgBox full[2] = { B(0, 0, 0, 6, 4), B(WG_NEED, 0, 0, 1, 1) };
     WgSettle(full, 2, one, one, 1);
     Check(full[1].page == WG_OFF, "no room: off");
@@ -175,6 +186,14 @@ static void TestItems()
     Check(v && !ok, "a tail after it: not good");
     v = WgItemNext(L"abcdefgh@0.0.0.1x1", key, 4, &b, &ok);
     Check(v && ok && !wcscmp(key, L"abc"), "the key cut to its room");
+    v = WgItemNext(L"abcd@0.0.0.1x1", key, 4, &b, &ok);
+    Check(v && ok && !wcscmp(key, L"abc"), "a key one past its room: cut too");
+    v = WgItemNext(L"a@", key, 40, &b, &ok);
+    Check(v && !ok, "an empty place: not good");
+    v = WgItemNext(L"a@0000000000000000000000000000000000000000.0.0.1x1", key, 40, &b, &ok);
+    Check(v && !ok, "a place of 48 characters: too long");
+    v = WgItemNext(L"a@000000000000000000000000000000000000000.0.0.1x1", key, 40, &b, &ok);
+    Check(v && ok && b.w == 1, "47: read");
     v = WgItemNext(L"a@-1.0.0.1x1", key, 4, &b, &ok);
     Check(v && ok && b.page == -1, "a sign read");
     wchar_t t[64];

@@ -33,6 +33,8 @@ int main()
     Check(row[1] == ((0x84 * 2 / 3) << 16 | (0x82 * 2 / 3) << 8 | (0x84 * 2 / 3)) && row[2] == 0x00AAAAAA,
           "night: a third darker");
     Check(row[3] == 0x00080408, "night: past x1 untouched");
+    Check(Bg565Pix(src[1], false) == 0x00848284 && Bg565Pix(src[2], true) == 0x00AAAAAA,
+          "one pixel: as the row's, day and night");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

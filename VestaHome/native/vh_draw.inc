@@ -809,11 +809,20 @@ static void CardMaskClear()
             memset(s_cardA + y * 800 + s_clip.left, 0, s_clip.right - s_clip.left);
 }
 
+// The main screen's cards are frosted glass when the skin gives background_all (the Dusk mockup, the user 2026-12-12):
+// under each its piece of that blurred picture, then the card picture, a hairline edge; while a page slides such a card
+// moves whole (its mask full: the blur under it its own).
+static bool CardFrost()
+{
+    return s_bgAll && (s_screen == S_HOME || s_screen == S_WGEDIT);
+}
+
 static bool CardPic(int x, int y, int w, int h, int rx)
 {
     const Img& im = s_card[CardPick(h, s_card[1].px != NULL)];
     if (!im.px || w <= 0 || h <= 0)
         return false;
+    bool frost = CardFrost();
     if (!s_cardA && (s_cardA = (unsigned char*)malloc(800 * 480)) != NULL)
         memset(s_cardA, 0, 800 * 480);
 #ifndef UNDER_CE
@@ -831,10 +840,15 @@ static bool CardPic(int x, int y, int w, int h, int rx)
                 continue;
             const unsigned char* q = row + CardPicAt(dx, w, im.w) * 4;
             int s[4] = { q[0], q[1], q[2], q[3] };
+            if (frost)
+                dst[px] = Bg565Pix(s_bgAll[py * 800 + px], s_night);
             if (s[3])
                 dst[px] = CardBlend(dst[px], s, s_night);
+            bool band = dx <= rx || dy <= rx || dx >= w - 1 - rx || dy >= h - 1 - rx;   // (the edge's only place)
+            if (frost && band && CardRim(dx, dy, w, h, rx))
+                dst[px] = CardRimPix(dst[px]);
             if (s_cardA)
-                s_cardA[py * 800 + px] = (unsigned char)s[3];
+                s_cardA[py * 800 + px] = frost ? 255 : (unsigned char)s[3];
         }
     }
     return true;
