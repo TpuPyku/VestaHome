@@ -219,12 +219,9 @@ static void NaviPairRun()   // OSMapsCE started as asked for
     wcscpy(s_apps[app].params, keep);
 }
 
-static void NaviPairDo(int choice)   // the sheet's answer (NPC_*)
+static void NaviPairAct(int ask, int choice)   // the answer's actions (the question already off the screen)
 {
-    int act = NaviPairAnswer(s_npAsk, choice);
-    s_npAsk = NP_NONE;
-    if (s_screen == S_NAVIASK)
-        Back();
+    int act = NaviPairAnswer(ask, choice);
     Plugin* aa = NaviPlug();
     Plugin* osm = OsmPlug();
     VLog(L"навигация: ответ %d -%s%s%s", choice, act & NPA_HOLD_AA ? L" Android Auto закрыт" : L"",
@@ -246,12 +243,21 @@ static void NaviPairDo(int choice)   // the sheet's answer (NPC_*)
     Redraw();
 }
 
-static bool NaviPairBack()   // "back" on the question: its cancel
+static void NaviPairDo(int choice)   // the sheet's answer (NPC_*)
 {
-    if (s_npAsk == NP_NONE)
-        return false;
-    NaviPairDo(NPC_CANCEL);
-    return true;
+    int ask = s_npAsk;
+    s_npAsk = NP_NONE;   // (so Back below does not cancel it)
+    if (s_screen == S_NAVIASK)
+        Back();
+    NaviPairAct(ask, choice);
+}
+
+static void NaviPairBack()   // "back" on the question: its cancel (Back takes the screen off then)
+{
+    int ask = s_npAsk;
+    s_npAsk = NP_NONE;
+    if (ask != NP_NONE)
+        NaviPairAct(ask, NPC_CANCEL);
 }
 
 static void NaviPairTick()   // every second: the held add-on let go when OSMapsCE is gone

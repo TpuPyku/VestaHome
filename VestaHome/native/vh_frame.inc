@@ -767,8 +767,8 @@ static void Go(Screen s, bool push)
 static void Back()
 {
     s_padFromCall = false;
-    if (s_screen == S_NAVIASK && NaviPairBack())
-        return;   // (its answer "back" - the question's own step, then here again)
+    if (s_screen == S_NAVIASK)
+        NaviPairBack();   // (its answer "back": cancel)
     if (PlugBack())
         return;   // the add-on screen under this one
     s_screen = s_histLen ? s_hist[--s_histLen] : S_HOME;
