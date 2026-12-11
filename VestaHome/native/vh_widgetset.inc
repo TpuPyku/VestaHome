@@ -670,7 +670,6 @@ static Scroll s_licList = { 0, 0, 160 }, s_thanksList = { 0, 0, 160 };   // the 
 // A window of headings, titles and texts over the screen (a title with an empty text: the title alone); it scrolls
 static void TextWindow(HDC dc, const wchar_t* title, const LicItem* items, int n, Scroll& list)
 {
-    Under(dc, 153);
     Zone(0, 0, 800, 480, A_BACK);   // a tap beside the window closes it
     Zone(40, 40, 720, 400, A_NONE);
     Panel(dc, 40, 40, 720, 400, 16);

@@ -348,37 +348,6 @@ static void ScrWarning(HDC dc)
     T(dc, 132, 360, L"Окно закроется само через 10 с", 15, kDim, 400, AL_START, 310);
 }
 
-static void DrawScreen(HDC dc, Screen s);
-
-// Windows over the previous screen: it is drawn (with its bottom bar), dimmed below the top bar and loses its
-// buttons.
-static void Under(HDC dc, int alpha)
-{
-    Screen prev = s_histLen ? s_hist[s_histLen - 1] : S_HOME;
-    int pressed = s_pressed;
-    s_pressed = -1;   // the pressed button is the window's, not one of the screen under it
-    s_histLen--;      // as it was drawn: the window is not in its history
-    if (prev == S_HOME)
-        MainBackground(dc);
-    s_frameBack = A_NONE;
-    DrawScreen(dc, prev);
-    if (NavSection(prev) >= 0)
-        NavBar(dc, NavSection(prev));
-    else
-        BackButton(dc);   // (the screen's look under the window; its button goes with the others below)
-    s_frameBack = A_NONE;   // the window has none of its own
-    s_histLen++;
-    s_pressed = pressed;
-    if (s_partial) {   // the screen under the window has no buttons (nor list)
-        s_zoneIdx = 0;
-        s_zoneMoved = false;
-    } else {
-        kBtnCount = 0;
-        s_scroll = NULL;
-    }
-    Shade(0, 56, 800, 424, alpha, alpha);
-}
-
 // A window as a sheet (design 0.7): a card over the bottom bar, the whole width, a soft shadow above and below - the
 // driver's finger is near the bottom of the screen. The main action is on the right. Returns the sheet's top.
 enum { kSheetX = 16, kSheetW = 768, kSheetBottom = 408, kSheetShadow = 14, kSheetDark = 120,
@@ -403,7 +372,6 @@ static const wchar_t kOffOn[] = L"Перезагрузите ГУ: зажмит�
 
 static void ScrExit(HDC dc)
 {
-    Under(dc, 184);
     int top = Sheet(dc, 208);
     if (s_shellGoing) {   // (the user 2026-11-27: ~10 s with the window as it was, only a small line on top)
         Ico(dc, IC_POWER, kSheetInX, top + 14, 48, kOrange);
@@ -433,7 +401,6 @@ static DWORD s_rebootTick;
 
 static void ScrReboot(HDC dc)
 {
-    Under(dc, 184);
     int top = Sheet(dc, 208);
     Ico(dc, IC_POWER, kSheetInX, top + 14, 48, kOrange);
     int left = 5 - (int)((GetTickCount() - s_rebootTick) / 1000);
@@ -451,7 +418,6 @@ static void ScrIncoming(HDC dc)
     wchar_t num[40], name[64];
     BtText(bt.callNumber, num, 40);
     CallerName(bt, name, 64);
-    Under(dc, 184);
     int top = Sheet(dc, 236);
     Disc(dc, kSheetInX + 36, top + 62, 36, kPanel2);
     Ico(dc, IC_CALL, kSheetInX + 12, top + 38, 48, kOk);
@@ -473,7 +439,6 @@ enum { kVolTop = 30 };   // the shell's volume scale (user 2026-10-19)
 
 static void ScrVolume(HDC dc)
 {
-    Under(dc, 153);
     Zone(0, 0, 800, 480, A_BACK);
     Panel(dc, 150, 150, 500, 180, 16);
     // the MCU's volume of the current source, 0..30 as the shell's (30 bars, one a step), as it comes (the knob,

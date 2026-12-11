@@ -143,12 +143,13 @@ static bool BtPhoneOn(const BtState& bt)   // handsfree, music or internet conne
     return BtPhoneLinked(bt.hf, bt.av, bt.pan == BT_PAN_ONLINE || bt.pan == BT_PAN_CONNECTING);
 }
 
-static void ObdWifiSet(bool on);
+static void ObdWifiApply(bool on);
 
 static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter connected by hand
 {
-    if (owner == BTO_OBD && s_cfg.obdWifi)   // (one adapter: the Bluetooth one chosen - the Wi-Fi one off)
-        ObdWifiSet(false);
+    int act = BtUseSettle(BU_OWNER, s_cfg.netMode, owner, s_cfg.obdWifi);   // (netmode.h: the other two made whole)
+    if (act & BUA_OBDWIFI_OFF)   // (one adapter: the Bluetooth one chosen - the Wi-Fi one off)
+        ObdWifiApply(false);
     s_btoTries = 0;
     s_btoRestarted = s_btoRepaired = s_obdKeyLost = false;
     if (owner == s_cfg.btOwner)
@@ -162,7 +163,8 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
             ObdStop();
         BtCmdText(BT_CMD_PHONE, L"1");   // the stack's connects as they were
     }
-    NetModeSet(NetModeForOwner(owner, s_cfg.netMode), L"Bluetooth у OBD-адаптера - BT-модема нет");
+    if (act & BUA_NET_WIFI)
+        NetModeApply(NM_WIFI, L"Bluetooth у OBD-адаптера - BT-модема нет");
 }
 
 static void BtOwnerTick();
@@ -446,14 +448,19 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
 
 // Settings -> Car -> "OBD-адаптер Wi-Fi" (obdtcp.h): on - Bluetooth back to the phone (one adapter at a time), the
 // adapter connected while the unit is in its network (ObdWifiTick); off - its link closed
-static void ObdWifiSet(bool on)
+static void ObdWifiApply(bool on)   // (its switch alone: BtOwnerSet's part)
 {
     s_cfg.obdWifi = on;
     s_on[T_OBD_WIFI] = on;
     s_obdWifiTry = 0;
     SaveCfg();
     VLog(L"obd: адаптер Wi-Fi %s (%s)", on ? L"включён" : L"выключен", s_cfg.obdWifiAddr);
-    if (on && s_cfg.btOwner == BTO_OBD)
+}
+
+static void ObdWifiSet(bool on)
+{
+    ObdWifiApply(on);
+    if (BtUseSettle(BU_OBDWIFI, s_cfg.netMode, s_cfg.btOwner, on) & BUA_PHONE)
         BtPhoneBack(L"OBD-адаптер по Wi-Fi");
 }
 

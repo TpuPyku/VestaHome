@@ -25,6 +25,23 @@ inline int OwnerForNetMode(int net, int owner)
     return net == NM_PAN ? BTO_PHONE : owner;
 }
 
+// The three choices sharing the phone's Bluetooth - the internet (net.mode), Bluetooth's owner, the Wi-Fi OBD adapter -
+// kept whole after one of them changed (deslop 2026-12-11: was each setter calling the others in a circle): the BT
+// modem or the Wi-Fi adapter chosen while the OBD adapter has Bluetooth - Bluetooth back to the phone; Bluetooth to
+// the OBD adapter - its Wi-Fi twin off, the internet the Wi-Fi's. BUA_* to do.
+enum { BU_NET, BU_OWNER, BU_OBDWIFI };   // what changed
+enum { BUA_PHONE = 1, BUA_OBDWIFI_OFF = 2, BUA_NET_WIFI = 4 };
+inline int BtUseSettle(int changed, int net, int owner, bool obdWifi)
+{
+    if (owner != BTO_OBD)
+        return 0;
+    if (changed == BU_NET)
+        return net == NM_PAN ? BUA_PHONE : 0;
+    if (changed == BU_OBDWIFI)
+        return obdWifi ? BUA_PHONE : 0;
+    return (obdWifi ? BUA_OBDWIFI_OFF : 0) | (net != NetModeForOwner(owner, net) ? BUA_NET_WIFI : 0);
+}
+
 enum { NMA_PAN_OFF = 1,    // the BT modem let go (once: panAsked)
        NMA_WIFI_OFF = 2,   // the Wi-Fi's radio off (its switch with it)
        NMA_WIFI_ON = 4 };  // the Wi-Fi's radio on (the mode turned to it)

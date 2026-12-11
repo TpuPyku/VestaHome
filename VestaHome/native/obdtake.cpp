@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include "obd.h"
+#include "obdinfo.h"
 #include "obdtake.h"
 
 // the engine (2026-10-22: the car widget's lines): the PIDs most cars answer; one a car does not - "NO DATA", -1

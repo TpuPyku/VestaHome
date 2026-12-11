@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include "obd.h"
+#include "obdinfo.h"
 #include "obdtake.h"
 
 static int s_failed, s_checks;

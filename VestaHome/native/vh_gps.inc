@@ -1469,17 +1469,23 @@ static DWORD s_netSwitchTick;
 static void BtOwnerSet(int owner);                 // (vh_resume.inc)
 static void BtPhoneBack(const wchar_t* why);
 
-static void NetModeSet(int mode, const wchar_t* why)
+// The internet's mode alone (BtOwnerSet's part); NetModeSet - with Bluetooth made whole (netmode.h BtUseSettle)
+static bool NetModeApply(int mode, const wchar_t* why)
 {
     if (mode == s_cfg.netMode)
-        return;
+        return false;
     s_cfg.netMode = mode;
     s_netWifiBack = mode == NM_WIFI;
     s_netPanAsked = false;
     s_netSwitchTick = GetTickCount();
     SaveCfg();
     VLog(L"сеть: интернет - %s (%s)", mode == NM_PAN ? L"BT-модем, Wi-Fi выключаю" : L"Wi-Fi, BT-модем отключаю", why);
-    if (OwnerForNetMode(mode, s_cfg.btOwner) != s_cfg.btOwner)
+    return true;
+}
+
+static void NetModeSet(int mode, const wchar_t* why)
+{
+    if (NetModeApply(mode, why) && (BtUseSettle(BU_NET, mode, s_cfg.btOwner, s_cfg.obdWifi) & BUA_PHONE))
         BtPhoneBack(L"интернет через BT-модем - Bluetooth телефону");
 }
 

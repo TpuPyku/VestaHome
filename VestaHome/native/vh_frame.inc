@@ -86,6 +86,56 @@ static void DrawScreen(HDC dc, Screen s)
     }
 }
 
+// Windows over the previous screen: their dimming (0: a screen of its own). The frame draws the screen under
+// one first, then the window (deslop 2026-12-11: was each window's own Under() back into DrawScreen).
+static int WindowShade(Screen s)
+{
+    switch (s) {
+    case S_EXIT: case S_REBOOT: case S_INCOMING: return 184;
+    case S_VOLUME: case S_LICENSES: case S_THANKS: return 153;
+    default: return 0;
+    }
+}
+
+static void DrawLayer(HDC dc, Screen s);
+
+// Windows over the previous screen: it is drawn (with its bottom bar), dimmed below the top bar and loses its
+// buttons.
+static void Under(HDC dc, int alpha)
+{
+    Screen prev = s_histLen ? s_hist[s_histLen - 1] : S_HOME;
+    int pressed = s_pressed;
+    s_pressed = -1;   // the pressed button is the window's, not one of the screen under it
+    s_histLen--;      // as it was drawn: the window is not in its history
+    if (prev == S_HOME)
+        MainBackground(dc);
+    s_frameBack = A_NONE;
+    DrawLayer(dc, prev);   // (a window under it: its own screen under that, and so on)
+    if (NavSection(prev) >= 0)
+        NavBar(dc, NavSection(prev));
+    else
+        BackButton(dc);   // (the screen's look under the window; its button goes with the others below)
+    s_frameBack = A_NONE;   // the window has none of its own
+    s_histLen++;
+    s_pressed = pressed;
+    if (s_partial) {   // the screen under the window has no buttons (nor list)
+        s_zoneIdx = 0;
+        s_zoneMoved = false;
+    } else {
+        kBtnCount = 0;
+        s_scroll = NULL;
+    }
+    Shade(0, 56, 800, 424, alpha, alpha);
+}
+
+static void DrawLayer(HDC dc, Screen s)
+{
+    int shade = WindowShade(s);
+    if (shade)
+        Under(dc, shade);
+    DrawScreen(dc, s);
+}
+
 // The full frames' parts since the last load line, ms: the background, the screen, the bars, out to the display.
 static DWORD s_partMs[4];
 
@@ -106,7 +156,7 @@ static void DrawFrame(HDC dc)
         s_scroll = NULL;
     }
     s_frameBack = A_NONE;
-    DrawScreen(dc, s_screen);
+    DrawLayer(dc, s_screen);
     DWORD t2 = GetTickCount();
     int sec = NavSection(s_screen);
     if (sec >= 0)

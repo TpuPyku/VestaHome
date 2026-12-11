@@ -217,6 +217,25 @@ static void RescueEnd()
     Check(Step(&r, Sec(25000)) == PRA_NONE && r.stage == PRS_RETRIED, "rescue: the retry under way - waits");
 }
 
+// The three choices sharing the phone's Bluetooth kept whole after one changed (BtUseSettle)
+static void BtUse()
+{
+    Check(BtUseSettle(BU_NET, NM_PAN, BTO_OBD, false) == BUA_PHONE, "use: the BT modem chosen, OBD had it - the phone");
+    Check(BtUseSettle(BU_NET, NM_PAN, BTO_PHONE, false) == 0, "use: the BT modem chosen, the phone has it - nothing");
+    Check(BtUseSettle(BU_NET, NM_WIFI, BTO_OBD, false) == 0, "use: the Wi-Fi chosen - the adapter keeps it");
+    Check(BtUseSettle(BU_NET, NM_WIFI, BTO_OBD, true) == 0, "use: the Wi-Fi chosen - not the OBD Wi-Fi's business");
+    Check(BtUseSettle(BU_OBDWIFI, NM_WIFI, BTO_OBD, true) == BUA_PHONE, "use: the Wi-Fi adapter on - the phone");
+    Check(BtUseSettle(BU_OBDWIFI, NM_WIFI, BTO_OBD, false) == 0, "use: the Wi-Fi adapter off - nothing");
+    Check(BtUseSettle(BU_OBDWIFI, NM_WIFI, BTO_PHONE, true) == 0, "use: the Wi-Fi adapter on, the phone has it");
+    Check(BtUseSettle(BU_OBDWIFI, NM_PAN, BTO_OBD, false) == 0, "use: the OBD Wi-Fi off - not the modem's business");
+    Check(BtUseSettle(BU_OWNER, NM_PAN, BTO_OBD, true) == (BUA_OBDWIFI_OFF | BUA_NET_WIFI),
+          "use: to the adapter - its Wi-Fi twin off, the internet the Wi-Fi's");
+    Check(BtUseSettle(BU_OWNER, NM_WIFI, BTO_OBD, true) == BUA_OBDWIFI_OFF, "use: to the adapter, the Wi-Fi already");
+    Check(BtUseSettle(BU_OWNER, NM_PAN, BTO_OBD, false) == BUA_NET_WIFI, "use: to the adapter, no Wi-Fi twin");
+    Check(BtUseSettle(BU_OWNER, NM_WIFI, BTO_OBD, false) == 0, "use: to the adapter, all whole");
+    Check(BtUseSettle(BU_OWNER, NM_PAN, BTO_PHONE, true) == 0, "use: to the phone - nothing else changes");
+}
+
 int main()
 {
     Pair();
@@ -227,6 +246,7 @@ int main()
     RescueDrop();
     RescueBack();
     RescueEnd();
+    BtUse();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }
