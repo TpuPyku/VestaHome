@@ -1,5 +1,15 @@
 ﻿// camwin.h - VestaHome: the rear view camera's window (camwin.cpp): in reverse, or shown by hand.
 #pragma once
+#include <windows.h>
+
+struct CamWinHost {   // what the window takes from VestaHome, given once (CamWinInit) - no names of the shell here
+    HWND  wnd;                              // VestaHome's main window
+    HFONT (*font)(int size, int weight);    // a font of its cache, never deleted while given out
+    void  (*redraw)();                      // its whole frame drawn again
+    void  (*videoPause)();                  // its video paused: the camera takes the screen
+    void  (*reverseEnded)();                // a reverse ended: the phone's music sink shaken
+};
+void CamWinInit(const CamWinHost& host);   // before the first RvcTick
 
 enum { TIMER_RVC = 8, kRvcMs = 250 };
 

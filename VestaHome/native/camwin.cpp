@@ -5,7 +5,6 @@
 #include "vgps.h"   // VestaCore: the CAN module's steering angle
 #include "vrvc.h"   // VestaCore: the reverse, the video input, the guide lines
 #include "vhlog.h"
-#include "vh.h"
 #include "camwin.h"
 
 // ---- the rear view camera (rvc.cpp), always VestaHome's; by hand from Diagnostics: the reverse polled every 250 ms;
@@ -25,6 +24,7 @@ enum { kRvcManualMs = 20000 };
 #ifndef UNDER_CE
 static bool s_rvcFake;    // PC test build: R toggles a "reverse"
 #endif
+static CamWinHost s_cam;   // (CamWinInit)
 static bool s_invert;     // the settings RvcTick was given last: the trajectory the other way
 static int  s_lines;      // and the lines' look
 
@@ -59,7 +59,7 @@ static LRESULT CALLBACK RvcProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (s_rvcManual && s_rvcSignal == 0) {   // shown by hand out of reverse: the camera has no power then
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, RGB(240, 240, 240));
-            HGDIOBJ of = SelectObject(dc, Font(22, 700));
+            HGDIOBJ of = SelectObject(dc, s_cam.font(22, 700));
             RECT tr = { 40, 180, 760, 300 };
             DrawText(dc, L"Нет сигнала камеры.\nОна включается только на заднем ходу.\nНажмите, чтобы закрыть "
                          L"(само закроется через 20 с).", -1,
@@ -96,16 +96,16 @@ static void RvcShow()
         s_registered = RegisterClass(&wc) != 0;
     }
     RvcAngleNow(&s_rvcAngle, &s_rvcValid);
-    VidPauseForAudio();
+    s_cam.videoPause();
     s_rvcBefore = GetForegroundWindow();
 #ifdef UNDER_CE
     s_rvcWnd = CreateWindowEx(WS_EX_TOPMOST, RVC_CLASS, L"VestaHome camera", WS_POPUP | WS_VISIBLE, 0, 0, 800, 480,
                               NULL, NULL, GetModuleHandle(NULL), NULL);
 #else
     RECT r;
-    GetWindowRect(VhWnd(), &r);
+    GetWindowRect(s_cam.wnd, &r);
     s_rvcWnd = CreateWindowEx(WS_EX_TOPMOST, RVC_CLASS, L"VestaHome camera", WS_POPUP | WS_VISIBLE, r.left, r.top,
-                              800, 480, VhWnd(), NULL, GetModuleHandle(NULL), NULL);
+                              800, 480, s_cam.wnd, NULL, GetModuleHandle(NULL), NULL);
 #endif
     s_rvcSignal = RvcVideo(true);
     if (s_rvcWnd)
@@ -126,8 +126,8 @@ void RvcHide()
         SetForegroundWindow(s_rvcBefore);
     s_rvcBefore = NULL;
     VLog(L"камера: задний ход выключен%s", back ? L", впереди снова прежнее окно" : L"");
-    if (IsWindowVisible(VhWnd()))
-        Redraw();
+    if (IsWindowVisible(s_cam.wnd))
+        s_cam.redraw();
 }
 
 void RvcTick(bool invert, int lines)
@@ -152,7 +152,7 @@ void RvcTick(bool invert, int lines)
         VLog(L"камера: показ вручную закрыт сам (%s)", s_revWas == 1 && rev != 1 ? L"задний ход кончился" : L"20 с");
     }
     if (s_revWas == 1 && rev != 1)   // (the camera ours or not: the phone's music after it, field log VL6)
-        BtKickReverseEnded();
+        s_cam.reverseEnded();
     s_revWas = rev;
     // always ours (the user 2026-10-29: the switch gone - with it off the reverse showed OSMapsCE's picture)
     bool want = rev == 1 || s_rvcManual;
@@ -175,6 +175,11 @@ void RvcTick(bool invert, int lines)
         s_rvcValid = v;
         InvalidateRect(s_rvcWnd, NULL, FALSE);
     }
+}
+
+void CamWinInit(const CamWinHost& host)
+{
+    s_cam = host;
 }
 
 void RvcByHand(bool invert, int lines)

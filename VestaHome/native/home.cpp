@@ -74,7 +74,11 @@
 #include "pbcache.h"   // the phone book kept beside VestaHome, sealed
 #include "netmirror.h" // the radio catalogue's mirror (VestaCore's release "radio")
 #include "vrvc.h"   // VestaCore: the rear view camera
-#include "vh.h"     // what the modules beside home.cpp take from it
+#define Redraw() RedrawFrom(__FILE__, __LINE__)
+void  RedrawFrom(const char* file, int line);   // the whole frame drawn again (vh_frame.inc; who asked: the load line)
+HFONT Font(int size, int weight);                // a font of the cache, never deleted while given out (vh_draw.inc)
+void  VidPauseForAudio();                        // the video paused: something else takes the screen (vh_video.inc)
+void  BtKickReverseEnded();                      // a reverse ended: the phone's music sink shaken (vh_sources.inc)
 #include "camwin.h"   // the rear view camera's window
 #include "weather.h"   // the weather
 #include "textfile.h"   // a whole file, its UTF-8 lines
@@ -274,7 +278,7 @@ static wchar_t s_skinCard[2][MAX_PATH];   // the cards' picture (card), the smal
 static Img     s_card[2];                 // (cardpic.h: CardPic draws them instead of the panel colour)
 
 static HWND    s_wnd;
-HWND VhWnd() { return s_wnd; }   // (vh.h: the modules' way to it)
+static void CamRedraw() { Redraw(); }   // (camwin.cpp's CamWinHost)
 static HBITMAP s_back;          // whole frame, drawn off-screen
 static HBITMAP s_bg;            // the skin's main menu background picture, only if it gives one (750 KB)
 typedef DWORD Pix;   // a pixel of the back buffer and the backgrounds: 0x00RRGGBB (32-bit DIBs; the unit's screen
@@ -577,6 +581,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 WifiRemember(s_cfg.wifiSsid[i], s_cfg.wifiPass[i]);
         s_mediaMask = MediaMask();
         RvcInit(VLog);
+        CamWinHost cam = { hwnd, Font, CamRedraw, VidPauseForAudio, BtKickReverseEnded };
+        CamWinInit(cam);
         SetTimer(hwnd, TIMER_RVC, kRvcMs, NULL);   // the reverse gear (rvc.cpp), cheap: one GPIO read
         if (WeatherWanted())
             WeatherRefresh();
