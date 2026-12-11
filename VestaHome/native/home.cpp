@@ -40,6 +40,7 @@
 #include "vupdate.h"   // VestaCore: the installer's version and signature (vh_update.inc)
 #include "veq.h"       // VestaCore: the fine equalizer (vh_eq.inc)
 #include "eqfine.h"    // its channels, sliders, presets (vh_eq.inc)
+#include "updcard.h"   // the update from a card: the look, the job, the outcomes (vh_update.inc)
 #include "video.h"
 #include "wifi.h"
 #include "wifiboot.h"   // the Wi-Fi's rules: hung, the BT modem after the Wi-Fi

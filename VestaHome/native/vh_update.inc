@@ -7,6 +7,8 @@
 // The set from the card (the PC program's VestaBundle\, 2026-12-04): its installer is taken first while the set is
 // still to install (VestaCore UpdateSetPending: bundle.txt against its result.txt) - the same boot job puts VestaHome
 // and the set's programs; the set's outcome (\SDMMC\VestaBundle.res) is shown once, the screen opened for it.
+// The look, what "Обновить" puts, the job's and the outcomes' files: updcard.cpp; here the unit's paths, when to look,
+// the status line and the screen.
 #include "updarm.h"
 #define WM_APP_UPDATE (WM_APP + 35)
 
@@ -16,19 +18,10 @@ static const wchar_t* const kUpdDirs[kUpdDirN] = { L"\\SDMemory\\VestaBundle\\",
 static const wchar_t kUpdJob[] = L"\\SDMMC\\VestaUpdate.job";
 static const wchar_t kUpdRes[] = L"\\SDMMC\\VestaUpdate.res";
 static const wchar_t kSetRes[] = L"\\SDMMC\\VestaBundle.res";
+static const wchar_t kLoader[] = L"\\ResidentFlash\\navigation\\app\\G3NavHMI.exe";   // VestaStub on the unit
 static const wchar_t kSetOnly[] = L"\\SDMMC\\VestaBundle.only";   // the set's version: its programs alone (UPDGO_SET)
 
-struct UpdState {
-    int           state;    // 0 not looked, 1 looking, 2 looked
-    int           result;   // UPDATE_*, -1 no installer on the cards
-    char          ver[32];
-    char          set[32];  // the set's version when its installer is the one found ("" - a plain installer)
-    unsigned char sha[32];
-    wchar_t       exe[MAX_PATH];
-};
 static UpdState      s_upd;
-static UpdState      s_updNew;    // the thread's, taken by the window (WM_APP_UPDATE)
-static volatile LONG s_updBusy;
 static wchar_t       s_updLast[200];   // the last update's outcome (VestaUpdate.res), "" none
 static wchar_t       s_setLast[600];   // the set's outcome (VestaBundle.res), "" none
 static bool          s_setShow;        // the screen opened for it once the cards are looked at
@@ -36,81 +29,29 @@ static bool          s_updAuto;        // the look started by a card put in (Upd
 static char          s_updOffered[64]; // what that offered already this run ("" none): not again for the same
 static bool          s_updArmed;       // "Обновить" armed the boot install (UpdGo): the card must stay in
 
-// A small file whole, 0-ended (cap with the 0); its length, -1 none.
-static int UpdFileRead(const wchar_t* path, char* t, int cap)
-{
-    DWORD got = 0;
-    HANDLE f = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE)
-        return -1;
-    ReadFile(f, t, cap - 1, &got, NULL);
-    CloseHandle(f);
-    t[got] = 0;
-    return (int)got;
-}
-
-// The set in dir still to install: its version to set ("" - none, or installed already).
-static void UpdSetLook(const wchar_t* dir, char* set)
-{
-    wchar_t p[MAX_PATH];
-    static char bt[4096], rt[4096];   // (bundle.txt's version line is at its top; one thread looks)
-    _snwprintf(p, MAX_PATH, L"%sbundle.txt", dir);
-    int n = UpdFileRead(p, bt, sizeof(bt));
-    _snwprintf(p, MAX_PATH, L"%sresult.txt", dir);
-    int m = UpdFileRead(p, rt, sizeof(rt));
-    if (n < 0 || !UpdateSetPending(bt, n, m < 0 ? NULL : rt, m, set, 32))
-        set[0] = 0;
-}
-
-static DWORD WINAPI UpdThread(LPVOID)
-{
-    UpdState u;
-    memset(&u, 0, sizeof(u));
-    u.result = -1;
-    for (int i = 0; i < kUpdDirN && u.result < 0; i++) {
-        wchar_t sig[MAX_PATH];
-        if (i == 0) {   // the set's folder: only while its set is still to install
-            UpdSetLook(kUpdDirs[0], u.set);
-            if (!u.set[0])
-                continue;
-        } else {
-            u.set[0] = 0;
-        }
-        _snwprintf(u.exe, MAX_PATH, L"%sVestaHomeInstall.exe", kUpdDirs[i]);
-        _snwprintf(sig, MAX_PATH, L"%sVestaHomeInstall.sig", kUpdDirs[i]);
-        if (GetFileAttributes(u.exe) != 0xFFFFFFFF)
-            u.result = UpdateCheck(u.exe, sig, NULL, 0, u.ver, 32, u.sha);
-    }
-    u.state = 2;
-    s_updNew = u;
-    PostMessage(s_wnd, WM_APP_UPDATE, 0, 0);
-    return 0;
-}
-
 static void UpdCheckStart()
 {
-    if (InterlockedExchange((LONG*)&s_updBusy, 1))
-        return;
-    s_upd.state = 1;
-    HANDLE t = CreateThread(NULL, 0, UpdThread, NULL, 0, NULL);
-    if (t)
-        CloseHandle(t);
-    else
-        s_updBusy = 0;
+    if (UpdLookStart(kUpdDirs, kUpdDirN, s_wnd, WM_APP_UPDATE))
+        s_upd.state = 1;
+}
+
+static void UpdMine(char* mine)   // our version (32)
+{
+    WideCharToMultiByte(CP_ACP, 0, VhVersion(), -1, mine, 32, NULL, NULL);
 }
 
 static int UpdVsMine()   // the card's version against ours (>0 newer)
 {
     char mine[32];
-    WideCharToMultiByte(CP_ACP, 0, VhVersion(), -1, mine, 32, NULL, NULL);
+    UpdMine(mine);
     return UpdateVersionCmp(s_upd.ver, mine);
 }
 
 static int UpdWhat()   // a signed installer of a newer VestaHome, or of a set still to install: what it puts (UPDGO_*)
 {
-    if (s_upd.state != 2 || s_upd.result != UPDATE_OK)
-        return UPDGO_NONE;
-    return UpdGoWhat(UpdVsMine(), s_upd.set[0] != 0, UpdateVersionCmp(s_upd.ver, UPD_SET_ONLY_FROM) >= 0);
+    char mine[32];
+    UpdMine(mine);
+    return UpdCardWhat(&s_upd, mine);
 }
 
 static bool UpdReady()
@@ -128,8 +69,7 @@ static void UpdOnCard()
 
 static void UpdTaken()   // WM_APP_UPDATE: the look is done
 {
-    s_upd = s_updNew;
-    s_updBusy = 0;
+    UpdLookTake(&s_upd);
     VLog(L"обновление: на карте %S%s%S, проверка %d", s_upd.ver[0] ? s_upd.ver : "-", s_upd.set[0] ? L", набор " : L"",
          s_upd.set, s_upd.result);
     char what[64];
@@ -146,21 +86,6 @@ static void UpdTaken()   // WM_APP_UPDATE: the look is done
         Go(S_UPDATE, true);
         Redraw();
     }
-}
-
-// The loader on the unit knows the boot job (stubcan.h): its file read whole (it is ~100 KB)
-static bool StubCanUpdate()
-{
-    HANDLE f = CreateFile(L"\\ResidentFlash\\navigation\\app\\G3NavHMI.exe", GENERIC_READ,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE)
-        return false;
-    DWORD n = GetFileSize(f, NULL), got = 0;
-    unsigned char* b = n && n < (4u << 20) ? (unsigned char*)malloc(n) : NULL;
-    bool can = b && ReadFile(f, b, n, &got, NULL) && StubKnowsUpdate(b, (int)got);
-    free(b);
-    CloseHandle(f);
-    return can;
 }
 
 // An old loader (stubcan.h): the installer opened as by hand - it puts the new loader too
@@ -191,38 +116,17 @@ static void UpdArmedLook()
 
 // The installer asked first (updarm.h): its loaders other than the unit's - it arms the boot install as the first one
 // (Main.exe runs it in place of the shell: the loaders change too). What follows (UPDARM_*).
-static int UpdArmAsk()
+static int UpdArmAskShown()
 {
     wcscpy(s_status, L"готовлю установку…");
     Redraw();
     UpdateWindow(s_wnd);
-    wchar_t cmd[16] = L"vh-arm";
-    PROCESS_INFORMATION pi;
-    bool started = CreateProcess(s_upd.exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi) != 0;
-    bool finished = false;
-    DWORD code = 2;
-    if (started) {
-        finished = WaitForSingleObject(pi.hProcess, 90000) == WAIT_OBJECT_0;
-        GetExitCodeProcess(pi.hProcess, &code);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    }
-    int what = UpdArmWhat(started, finished, code);
+    bool started, finished;
+    DWORD code;
+    int what = UpdArmAsk(s_upd.exe, &started, &finished, &code);
     VLog(L"обновление: установщик vh-arm - %s, код %u -> %d", started ? (finished ? L"ответил" : L"не ответил за 90 с")
                                                              : L"не запустился", (unsigned)code, what);
     return what;
-}
-
-// A small file written through to the disk (the MCU's reset is a power cut: the cache would never reach \SDMMC)
-static bool UpdFileWrite(const wchar_t* path, const char* t, int n)
-{
-    HANDLE f = n > 0 ? CreateFile(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_WRITE_THROUGH, NULL)
-                     : INVALID_HANDLE_VALUE;
-    DWORD w = 0;
-    bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, t, n, &w, NULL) && (int)w == n && FlushFileBuffers(f);
-    if (f != INVALID_HANDLE_VALUE)
-        CloseHandle(f);
-    return ok;
 }
 
 // "Обновить": the installer asked (UpdArmAsk) - the boot install armed (the loaders change), or the loader's boot job
@@ -234,11 +138,11 @@ static void UpdGo()
     int go = UpdWhat();
     if (go == UPDGO_NONE || s_updArmed)
         return;
-    if (!StubCanUpdate()) {
+    if (!UpdStubCan(kLoader)) {
         UpdByHand();
         return;
     }
-    int arm = go == UPDGO_SET ? UPDARM_SILENT_ONLY : UpdArmAsk();
+    int arm = go == UPDGO_SET ? UPDARM_SILENT_ONLY : UpdArmAskShown();
     if (arm == UPDARM_ARMED || arm == UPDARM_UNKNOWN) {   // (unknown: it may arm yet - the card stays in all the same)
         s_updArmed = true;
         VLog(L"обновление: до %S с загрузчиком - установка при загрузке, как первая", s_upd.ver);
@@ -246,15 +150,7 @@ static void UpdGo()
         s_status[95] = 0;
         return;
     }
-    char t[700];
-    int n = UpdateJobText(s_upd.exe, s_upd.ver, s_upd.sha, t, sizeof(t));
-    // On the disk at once (the testers 2026-11-28: "Обновить" restarted, nothing installed - the MCU's reset is a power
-    // cut: the job left in the file system's cache never reached \SDMMC; the power button's off is one too). The set
-    // alone marked first: the job never runs without its mark.
-    bool ok = go == UPDGO_SET ? UpdFileWrite(kSetOnly, s_upd.set, (int)strlen(s_upd.set)) : (DeleteFile(kSetOnly), true);
-    ok = ok && UpdFileWrite(kUpdJob, t, n);
-    if (!ok) {
-        DeleteFile(kSetOnly);
+    if (!UpdJobPut(&s_upd, go, kUpdJob, kSetOnly)) {   // (on the disk at once: the MCU's reset is a power cut)
         wcscpy(s_status, L"не удалось записать задание обновления");
         return;
     }
@@ -267,51 +163,20 @@ static void UpdGo()
     s_status[95] = 0;
 }
 
-// An outcome the installer left (UTF-16 "ok|fail\n<version>\n<what>"): r holds it, ver and why point into it (NULL
-// none); false - no file.
-static bool UpdResRead(const wchar_t* path, wchar_t* r, int cap, wchar_t** ver, wchar_t** why)
-{
-    int n = UpdFileRead(path, (char*)r, (cap - 1) * 2);
-    if (n < 0)
-        return false;
-    r[n / 2] = 0;
-    *ver = wcschr(r, L'\n');
-    *why = *ver ? wcschr(*ver + 1, L'\n') : NULL;
-    if (*ver)
-        *(*ver)++ = 0;
-    if (*why)
-        *(*why)++ = 0;
-    return true;
-}
-
 // The last update's outcome (the installer run by the loader): logged at the start, shown on the screen.
 static void UpdResultLoad()
 {
-    static wchar_t r[600];
-    wchar_t *ver, *why;
-    if (!UpdResRead(kUpdRes, r, 600, &ver, &why))
+    if (!UpdLastText(kUpdRes, s_updLast, 200))
         return;
-    if (!wcscmp(r, L"ok"))
-        _snwprintf(s_updLast, 200, L"Последнее обновление: установлена %s", ver ? ver : L"?");
-    else
-        _snwprintf(s_updLast, 200, L"Последнее обновление не удалось: %s", why ? why : L"?");
-    s_updLast[199] = 0;
     VLog(L"обновление: %s", s_updLast);
 }
 
 // The set's outcome (the boot job or the loader's update): read once - the file deleted, the screen opened for it.
 static void SetResultLoad()
 {
-    static wchar_t r[2100];
-    wchar_t *ver, *why;
-    if (!UpdResRead(kSetRes, r, 2100, &ver, &why))
+    if (!UpdSetText(kSetRes, s_setLast, 600))
         return;
     DeleteFile(kSetRes);
-    for (wchar_t* c = why; c && *c; c++)   // (its lines as one text: the screen wraps it)
-        if (*c == L'\n')
-            *c = L' ';
-    _snwprintf(s_setLast, 600, L"%s%s", wcscmp(r, L"ok") ? L"Не всё установлено. " : L"", why ? why : L"?");
-    s_setLast[599] = 0;
     VLog(L"набор с карты: %s", s_setLast);
     s_setShow = true;
     UpdCheckStart();
