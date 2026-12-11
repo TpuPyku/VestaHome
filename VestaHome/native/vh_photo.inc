@@ -797,6 +797,7 @@ static void DoActionOn(const Btn& b)
     case A_NETOP:     NetOpStep(b.arg); break;
     case A_NETPAN:    NetPanTap(); break;
     case A_OSMFAV:    OsmFavGo(b.arg); break;
+    case A_NAVIASK:   NaviPairDo(b.arg); break;
     case A_BTMUSIC:  BtMusicOn(); break;
     case A_BTCMD: {
         int want = -1;   // (play / pause: shown at once)

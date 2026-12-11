@@ -52,6 +52,7 @@
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search
 #include "btowner.h"   // Bluetooth for the phone or the OBD adapter, one at a time
 #include "netmode.h"   // one internet over the air: the Wi-Fi or the BT modem (with Bluetooth's owner)
+#include "navipair.h"  // Android Auto and OSMapsCE together: which one goes (asked)
 #include "plugpage.h"  // the add-ons page: what a tile opens
 #include "plugscr.h"   // an add-on screen: its pages, the window of an item's full text
 #include "saverdark.h" // the saver "black": the backlight off
@@ -205,10 +206,11 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
               A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN,
-              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL, A_WIFIAPAA };
+              A_CALLPAD, A_CALLAUDIO, A_TONESEND, A_TONESAVE, A_TONEDEL, A_WIFIAPAA, A_NAVIASK };
 
 // S_SETTINGS is the general section; S_VIDEO and S_PHOTO are the file lists.
-// S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome) and S_REBOOT (the knob held) are windows over the previous screen.
+// S_INCOMING, S_VOLUME, S_EXIT (closing VestaHome), S_REBOOT (the knob held) and S_NAVIASK (Android Auto and OSMapsCE
+// together, navipair.h) are windows over the previous screen.
 // S_APPS: the programs; S_EDIT, S_KEYS, S_FILES: their shortcut editor, keyboard and file browser; S_TASKS: the
 // task manager (processes, windows, CPU and memory).
 // S_SET_CAR: the car section of the settings (the data port, CAN). S_DIAG: diagnostics, opened from "About the
@@ -220,7 +222,7 @@ enum Screen { S_HOME, S_RADIO, S_RADIO_LIST, S_RADIO_PTY, S_AUDIO, S_AUDIO_LIST,
               S_SET_VIDEO, S_SET_PHOTO, S_INFO, S_WARNING, S_VOLUME, S_SAVER, S_EXIT, S_REBOOT,
               S_CAR, S_APPS, S_EDIT, S_KEYS, S_FILES, S_DIAG, S_TEST_SCREEN, S_TEST_TOUCH, S_TEST_MEM,
               S_WSET_WEATHER, S_WSET_SPEED, S_WSET_CAR, S_SET_HOME, S_CAMDL, S_SET_CAR, S_TEST_CAN, S_TEST_MCU,
-              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_PLUGINS, S_PLUGTEXT, S_NONE };
+              S_INFO_MORE, S_LICENSES, S_SET_VOLUME, S_TASKS, S_NETRADIO, S_NETRADIO_LIST, S_TEST_AV, S_SET_OBD, S_BT_PAIRED, S_OBD_DTC, S_TEXTEDIT, S_BT_PAIRNEW, S_BT_PAIRASK, S_SET_THEME, S_SAVER_PICK, S_WIFI_SAVED, S_PLUGIN, S_SET_PLUGINS, S_SET_NET, S_NETCAT, S_NETCATS, S_WSET_TRIP, S_SET_NET3G, S_THANKS, S_UPDATE, S_OBD_MON, S_PLUGINS, S_PLUGTEXT, S_NAVIASK, S_NONE };
 
 struct Btn {
     RECT        rc;
@@ -719,6 +721,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             WifiWatch();   // the Wi-Fi thread stuck in a driver's call: into the log
         if (wp == 1)
             PlugScreenWatch();   // an add-on's screen came or went: screen.open / screen.close
+        if (wp == 1)
+            NaviPairTick();   // Android Auto held for OSMapsCE: let go when OSMapsCE is gone
         if (wp == 1)
             CanBridgeTick(GetTickCount());   // the CAN panel off: GPS and the wheel from COM3 to COM4 / COM5 / COM7
         if (wp == 1) {

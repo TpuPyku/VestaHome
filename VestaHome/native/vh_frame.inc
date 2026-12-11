@@ -49,6 +49,7 @@ static void DrawScreen(HDC dc, Screen s)
     case S_SAVER:       ScrSaver(dc); break;
     case S_EXIT:        ScrExit(dc); break;
     case S_REBOOT:      ScrReboot(dc); break;
+    case S_NAVIASK:     ScrNaviAsk(dc); break;
     case S_CAR:         ScrCar(dc); break;
     case S_OBD_DTC:     ScrObdDtc(dc); break;
     case S_OBD_MON:     ScrObdMon(dc); break;
@@ -91,7 +92,7 @@ static void DrawScreen(HDC dc, Screen s)
 static int WindowShade(Screen s)
 {
     switch (s) {
-    case S_EXIT: case S_REBOOT: case S_INCOMING: return 184;
+    case S_EXIT: case S_REBOOT: case S_INCOMING: case S_NAVIASK: return 184;
     case S_VOLUME: case S_LICENSES: case S_THANKS: return 153;
     default: return 0;
     }
@@ -766,6 +767,8 @@ static void Go(Screen s, bool push)
 static void Back()
 {
     s_padFromCall = false;
+    if (s_screen == S_NAVIASK && NaviPairBack())
+        return;   // (its answer "back" - the question's own step, then here again)
     if (PlugBack())
         return;   // the add-on screen under this one
     s_screen = s_histLen ? s_hist[--s_histLen] : S_HOME;

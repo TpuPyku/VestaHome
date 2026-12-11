@@ -160,20 +160,132 @@ static DWORD s_osmFavsTick;
 static int NaviApp();   // (vh_tasks.inc: OSMapsCE on the apps' list)
 static void RunApp(int i);
 
-// An add-on that took the navigation ("navi on=1", plugin-api.md 7.4: Android Auto while its session runs): OSMapsCE's
-// starts (its tile, the Navigation and the map widgets, a favourite's route) open the add-on's screen instead - two
-// navigators at once would fight for the unit's memory and processor (the user 2026-11-17).
-static int s_naviPlug = -1;
+// An add-on that took the navigation ("navi on=1", plugin-api.md 7.4: Android Auto while its session runs). Two
+// navigators share the unit's memory and are slow together (the user 2026-12-11; was since 2026-11-17: OSMapsCE asked
+// for opened the add-on's screen - the tester vhc19: «при попытке запустить osm map открывает АА»): asked which one
+// goes (navipair.h) - OSMapsCE asked for during the session, or the session come with OSMapsCE running. The add-on
+// closed = held ("aa.hold on=1") until OSMapsCE is gone.
+static int   s_naviPlug = -1;
+static int   s_npAsk;              // NP_*: the question on S_NAVIASK
+static wchar_t s_npCmd[200];       // OSMapsCE's parameters for the start asked about ("" - a plain start)
+static int   s_npHeld = -1;        // the add-on held for OSMapsCE
+static bool  s_npSeen;             // OSMapsCE connected since the hold
+static DWORD s_npTick;             // the hold's time
+static bool  s_npPass;             // the start answered: past the gate
 static void PlugOpen(Plugin& p, int s, bool push);   // (below)
+static Plugin* OsmPlug();
 
-static bool NaviToAddon()
+static Plugin* NaviPlug()   // the add-on whose session runs, or NULL
 {
-    if (s_naviPlug < 0 || s_naviPlug >= s_plugN || !s_plug[s_naviPlug].hwnd || !IsWindow(s_plug[s_naviPlug].hwnd) ||
-        !s_plug[s_naviPlug].ns)
+    if (s_naviPlug < 0 || s_naviPlug >= s_plugN || !s_plug[s_naviPlug].hwnd || !IsWindow(s_plug[s_naviPlug].hwnd))
+        return NULL;
+    return &s_plug[s_naviPlug];
+}
+
+static void NaviPairShow(int ask)
+{
+    s_npAsk = ask;
+    VLog(L"навигация: %s - спрашиваю", ask == NP_ASK_OSM ? L"OSMapsCE во время сеанса Android Auto"
+                                                      : L"сеанс Android Auto при открытых OSM картах");
+    HomeFront();
+    if (s_screen != S_NAVIASK)
+        Go(S_NAVIASK, true);
+    Redraw();
+}
+
+static bool NaviPairGate(int i)   // RunApp of OSMapsCE: true - asked first (its parameters kept for the answer)
+{
+    if (s_npPass)
         return false;
-    VLog(L"навигация: идёт сеанс %s - вместо OSMapsCE его экран", s_plug[s_naviPlug].id);
-    PlugOpen(s_plug[s_naviPlug], 0, true);
+    int ask = NaviPairAsk(NPE_OSM_START, NaviPlug() != NULL, OsmPlug() != NULL);
+    if (ask == NP_NONE)
+        return false;
+    wcscpy(s_npCmd, s_apps[i].params);
+    NaviPairShow(ask);
     return true;
+}
+
+static void NaviPairRun()   // OSMapsCE started as asked for
+{
+    int app = NaviApp();
+    if (app < 0)
+        return;
+    wchar_t keep[200];
+    wcscpy(keep, s_apps[app].params);
+    wcscpy(s_apps[app].params, s_npCmd);
+    s_npPass = true;
+    RunApp(app);
+    s_npPass = false;
+    wcscpy(s_apps[app].params, keep);
+}
+
+static void NaviPairDo(int choice)   // the sheet's answer (NPC_*)
+{
+    int act = NaviPairAnswer(s_npAsk, choice);
+    s_npAsk = NP_NONE;
+    if (s_screen == S_NAVIASK)
+        Back();
+    Plugin* aa = NaviPlug();
+    Plugin* osm = OsmPlug();
+    VLog(L"навигация: ответ %d -%s%s%s", choice, act & NPA_HOLD_AA ? L" Android Auto закрыт" : L"",
+         act & NPA_CLOSE_OSM ? L" OSMapsCE закрыт" : L"", act & NPA_RUN_OSM ? L" OSMapsCE открывается" : L"");
+    if ((act & NPA_HOLD_AA) && aa) {
+        PlugSend(*aa, L"aa.hold\ton=1");
+        s_npHeld = (int)(aa - s_plug);
+        s_npSeen = false;
+        s_npTick = GetTickCount();
+    }
+    if ((act & NPA_CLOSE_OSM) && osm)
+        PostMessage(osm->hwnd, WM_CLOSE, 0, 0);
+    if (act & NPA_RUN_OSM)
+        NaviPairRun();
+    if ((act & NPA_FRONT_OSM) && osm && NaviApp() >= 0)
+        RunApp(NaviApp());   // (running: raised)
+    if ((act & NPA_FRONT_AA) && aa)
+        PlugOpen(*aa, 0, true);
+    Redraw();
+}
+
+static bool NaviPairBack()   // "back" on the question: its cancel
+{
+    if (s_npAsk == NP_NONE)
+        return false;
+    NaviPairDo(NPC_CANCEL);
+    return true;
+}
+
+static void NaviPairTick()   // every second: the held add-on let go when OSMapsCE is gone
+{
+    if (s_npHeld < 0)
+        return;
+    bool osm = OsmPlug() != NULL;
+    s_npSeen = s_npSeen || osm;
+    if (!NaviPairFree(true, osm, s_npSeen, GetTickCount() - s_npTick))
+        return;
+    if (s_npHeld < s_plugN && s_plug[s_npHeld].hwnd && IsWindow(s_plug[s_npHeld].hwnd))
+        PlugSend(s_plug[s_npHeld], L"aa.hold\ton=0");
+    VLog(L"навигация: OSMapsCE закрыт - Android Auto снова принимает телефон");
+    s_npHeld = -1;
+}
+
+static void ScrNaviAsk(HDC dc)
+{
+    int top = Sheet(dc, 208);
+    bool osm = s_npAsk == NP_ASK_OSM;
+    Ico(dc, IC_MAP, kSheetInX, top + 14, 48, kText);
+    T(dc, kSheetInX + 60, top + 48, osm ? L"Android Auto работает" : L"Подключился Android Auto", 24, kText, 700,
+      AL_START, 600);
+    T(dc, kSheetInX, top + 88, osm ? L"Вместе с OSM картами они тормозят. Закрыть Android Auto?"
+                                   : L"Вместе с OSM картами они тормозят. Что закрыть?", 15, kMuted, 400, AL_START,
+      kSheetInW);
+    int w = (kSheetInW - 2 * kSheetGap) / 3;
+    static const wchar_t* kOsm[3] = { L"Отмена", L"Закрыть AA", L"Открыть вместе" };
+    static const wchar_t* kAa[3] = { L"Оставить оба", L"Отключить AA", L"Закрыть OSM" };
+    const wchar_t** t = osm ? kOsm : kAa;
+    Button(dc, kSheetInX, kSheetBtnY, w, kSheetBtnH, t[0], B_N, IC_NONE, 16, 0, A_NAVIASK, NPC_CANCEL);
+    Button(dc, kSheetInX + w + kSheetGap, kSheetBtnY, w, kSheetBtnH, t[2], B_N, IC_NONE, 16, 0, A_NAVIASK, NPC_SECOND);
+    Button(dc, kSheetInX + 2 * (w + kSheetGap), kSheetBtnY, w, kSheetBtnH, t[1], B_PRI, IC_NONE, 16, 0, A_NAVIASK,
+           NPC_FIRST);
 }
 
 static Plugin* OsmPlug()   // OSMapsCE running and connected
@@ -198,16 +310,11 @@ static void OsmFavsRead()
     VFavsLoad(&s_osmFavs, path);
 }
 
-static void OsmFavGo(int i)   // a favourite tapped: OSMapsCE, the route there
+static void OsmGo(const wchar_t* cmd)   // OSMapsCE with a command: told if running, else started with it
 {
     int app = NaviApp();
-    if (app < 0 || i < 0 || i >= s_osmFavs.n)
+    if (app < 0)
         return;
-    const VFav& f = s_osmFavs.f[i];
-    wchar_t cmd[160];
-    _snwprintf(cmd, 160, L"route\tlat=%.6f\tlon=%.6f\tname=%s", f.lat, f.lon, f.name);
-    cmd[159] = 0;
-    VLog(L"OSMapsCE: маршрут к «%s»", f.name);
     Plugin* p = OsmPlug();
     if (p) {   // running: the command, then to the front
         VhapSend(p->hwnd, s_wnd, L"%s", cmd);
@@ -220,6 +327,18 @@ static void OsmFavGo(int i)   // a favourite tapped: OSMapsCE, the route there
     s_apps[app].params[199] = 0;
     RunApp(app);
     wcscpy(s_apps[app].params, keep);
+}
+
+static void OsmFavGo(int i)   // a favourite tapped: OSMapsCE, the route there
+{
+    if (i < 0 || i >= s_osmFavs.n)
+        return;
+    const VFav& f = s_osmFavs.f[i];
+    wchar_t cmd[160];
+    _snwprintf(cmd, 160, L"route\tlat=%.6f\tlon=%.6f\tname=%s", f.lat, f.lon, f.name);
+    cmd[159] = 0;
+    VLog(L"OSMapsCE: маршрут к «%s»", f.name);
+    OsmGo(cmd);
 }
 
 static void OsmWidgetAppend()   // before it runs: the widget kept on the list, ours to draw
@@ -306,8 +425,6 @@ static bool PlugWidgetTap(const UserWg& u)   // an add-on's widget tapped: its s
     wcsncpy(pid, u.key + 2, n);
     pid[n] = 0;
     Plugin* p = PlugById(pid);
-    if (!wcscmp(u.key, kOsmKey) && NaviToAddon())   // (the navigation is Android Auto's now)
-        return true;
     if (!wcscmp(u.key, kOsmKey) && !OsmPlug()) {   // OSMapsCE not running: it opens
         if (NaviApp() >= 0)
             RunApp(NaviApp());
@@ -788,11 +905,15 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
     } else if (!wcscmp(verb, L"navi")) {   // the add-on takes the navigation / gives it back
         VhapField(cmd, L"on", v, 4);
         int me = (int)(p - s_plug);
+        VLog(L"навигация: %s %s", p->id, v[0] == L'1' ? L"взяло навигацию" : L"отдало навигацию");
         if (v[0] == L'1')
             s_naviPlug = me;
         else if (s_naviPlug == me)
             s_naviPlug = -1;
-        VLog(L"навигация: %s %s", p->id, v[0] == L'1' ? L"взяло навигацию" : L"отдало навигацию");
+        if (v[0] == L'1' && NaviPairAsk(NPE_AA_START, true, OsmPlug() != NULL) == NP_ASK_AA)
+            NaviPairShow(NP_ASK_AA);
+    } else if (!wcscmp(verb, L"osm.track")) {   // VestaTrip: a trip's route on OSMapsCE ("track\tfile=..", through us:
+        OsmGo(cmd + 4);                         // asked first during Android Auto's session)
     } else if (!wcscmp(verb, L"playing")) {
         PlugPlaying(p, cmd);
     } else if (!wcscmp(verb, L"wifi.ap")) {   // wireless Android Auto: the phone wants the access point / is gone
@@ -886,6 +1007,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
             s->win = (HWND)wcstoul(v, NULL, 16);
     } else if (!wcscmp(verb, L"back")) {   // its own window closed: VestaHome in front again
         PlugOwnClose();
+    } else if (!wcscmp(verb, L"away")) {   // its own window gave the screen to another program (VestaTrip's route on
+        s_plugOwnP = s_plugOwnS = -1;      // OSMapsCE, vhc19 2026-12-11): forgotten, VestaHome stays behind
     } else if (!wcscmp(verb, L"subscribe")) {
         VhapField(cmd, L"what", v, 96);
         p->sub = (wcsstr(v, L"gps") ? 1 : 0) | (wcsstr(v, L"car") ? 2 : 0) | (wcsstr(v, L"media") ? 4 : 0) |

@@ -543,7 +543,7 @@ static bool s_findHidden;   // EnumApp: a hidden window too (a running program t
 static void RaiseWindow(HWND h);
 
 static int  NaviApp();       // (vh_tasks.inc: OSMapsCE on the apps' list)
-static bool NaviToAddon();   // (vh_plugins.inc: an add-on took the navigation - its screen instead)
+static bool NaviPairGate(int i);   // (vh_plugins.inc: Android Auto's session - asked first)
 
 // The wait for a started program's window (OnWaitTimer): its process, the screen it was started from.
 static void WaitStop()
@@ -660,7 +660,7 @@ static bool RaiseRunning(int i)
 
 static void RunApp(int i)
 {
-    if (i == NaviApp() && NaviToAddon())   // (Android Auto's session: the navigation is the phone's, the user 17.11)
+    if (i == NaviApp() && NaviPairGate(i))   // (Android Auto's session runs: "close it?" first, the user 2026-12-11)
         return;
     const App& a = s_apps[i];
     if (RaiseRunning(i))
@@ -770,13 +770,8 @@ static bool AaInFront()
 // program but Android Auto (callwin.cpp); the window in front remembered and given back when the call is over, if nobody went elsewhere meanwhile.
 static HWND s_callPrev;
 
-static void CallFront()
+static void HomeFront()   // VestaHome over any program
 {
-    HWND fg = GetForegroundWindow();
-    if (IsWindowVisible(s_wnd) && fg == s_wnd)
-        return;
-    s_callPrev = fg;
-    VLog(L"звонок: VestaHome вперёд поверх окна %08X", (unsigned)(UINT_PTR)fg);
 #ifdef UNDER_CE
     ShowWindow(s_wnd, SW_SHOW);
     SetWindowPos(s_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
@@ -784,6 +779,16 @@ static void CallFront()
     ShowWindow(s_wnd, IsIconic(s_wnd) ? SW_RESTORE : SW_SHOW);
 #endif
     SetForegroundWindow(s_wnd);
+}
+
+static void CallFront()
+{
+    HWND fg = GetForegroundWindow();
+    if (IsWindowVisible(s_wnd) && fg == s_wnd)
+        return;
+    s_callPrev = fg;
+    VLog(L"звонок: VestaHome вперёд поверх окна %08X", (unsigned)(UINT_PTR)fg);
+    HomeFront();
 }
 
 static void CallGiveBack()
