@@ -3,8 +3,8 @@
 // ours, 10 bands in 0.5 dB steps (VestaCore veq), on the sound the processor plays: the music, the internet radio
 // (a BASS DSP on their channels) and the add-ons that play themselves (VestaAuto: "eq" of plugin-api.md). With the fine
 // one on, the MCU's bands go to 0 (kept in eqCoarse, put back when the coarse one is chosen): never both at once.
-
-static Eq s_eqChan[2];   // the music player's channel, the internet radio's
+// The channels it filters, a slider's value and label, the presets: eqfine.cpp; here the settings, the MCU, the
+// add-ons, the screen.
 
 static void EqFineGains(int* g)   // what ours does now: the gains, or flat when it is off
 {
@@ -12,33 +12,13 @@ static void EqFineGains(int* g)   // what ours does now: the gains, or flat when
         g[i] = s_cfg.eqMode ? s_cfg.eqFine[i] : 0;
 }
 
-static void CALLBACK EqDsp(DWORD, DWORD, void* buf, DWORD len, void* user)   // BASS's thread: 16-bit frames
-{
-    Eq* e = (Eq*)user;
-    EqRun(e, (short*)buf, (int)(len / 2 / e->chans));
-}
-
 // A new channel of the player (which 0) or the radio (1): ours filters it (always attached - off is flat, untouched).
 static void EqAttach(DWORD chan, int which)
 {
-    typedef DWORD (WINAPI *DspFn)(DWORD, void (CALLBACK*)(DWORD, DWORD, void*, DWORD, void*), void*, int);
-    struct Info { DWORD freq, chans, flags, ctype, origres; void* plugin; DWORD sample; const char* filename; } info;
-    typedef BOOL (WINAPI *InfoFn)(DWORD, Info*);
-    static DspFn s_dsp;
-    static InfoFn s_info;
-    if (!s_dsp) {
-        HMODULE lib = GetModuleHandle(L"bass.dll");
-        s_dsp = lib ? (DspFn)BASS_PROC("BASS_ChannelSetDSP") : NULL;
-        s_info = lib ? (InfoFn)BASS_PROC("BASS_ChannelGetInfo") : NULL;
-    }
-    if (!s_dsp || !s_info || !s_info(chan, &info) || (info.flags & 0x101) || info.chans < 1 || info.chans > 2) {
-        VLog(L"эквалайзер: канал не подходит (16 бит, 1-2 канала)");   // (8-bit 0x1, float 0x100: not ours)
-        return;
-    }
     int g[EQ_BANDS];
     EqFineGains(g);
-    EqInit(&s_eqChan[which], g, (int)info.freq, (int)info.chans);
-    s_dsp(chan, EqDsp, &s_eqChan[which], 0);
+    if (!EqChanAttach(chan, which, g))
+        VLog(L"эквалайзер: канал не подходит (16 бит, 1-2 канала)");
 }
 
 static void PlugEqTell();
@@ -47,9 +27,7 @@ static void EqFineApply()   // the gains changed or the kind: the channels, the 
 {
     int g[EQ_BANDS];
     EqFineGains(g);
-    for (int i = 0; i < 2; i++)
-        if (s_eqChan[i].rate)
-            EqChange(&s_eqChan[i], g);
+    EqChanGains(g);
     PlugEqTell();
 }
 
@@ -78,9 +56,7 @@ enum { kFineX = 290, kFineDX = 52, kFineY = kEqSliderY, kFineH = kEqSliderH };
 
 static void EqFineAt(int band, int y, bool done)
 {
-    int v = (kFineY + kFineH / 2 - y) * 2 * EQ_MAX / kFineH;   // tenths of a dB
-    v = (v >= 0 ? v + 2 : v - 2) / 5 * 5;                       // 0.5 dB steps
-    v = v < -EQ_MAX ? -EQ_MAX : v > EQ_MAX ? EQ_MAX : v;
+    int v = EqSliderValue(y, kFineY, kFineH);
     // dragged (sheet 45 p. 11: the sound stuttered): the filters and the add-ons at most every 100 ms - each time ten
     // filters' sums in the unit's soft float, the add-ons' too - and at the lift; only the slider's column drawn again
     // and the presets' row (the one matching may change)
@@ -102,17 +78,9 @@ static void EqFineAt(int band, int y, bool done)
         SaveCfg();
 }
 
-struct EqFinePreset { const wchar_t* name; int g[EQ_BANDS]; };
-static const EqFinePreset kEqFinePresets[5] = {
-    { L"Ровно", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
-    { L"Бас", { 60, 50, 35, 15, 0, 0, 0, 0, 0, 0 } },
-    { L"Голос", { -30, -20, -10, 0, 15, 30, 30, 15, 0, -10 } },
-    { L"Ярче", { 0, 0, 0, 0, 0, 0, 10, 25, 40, 45 } },
-    { L"Тише ночью", { 30, 20, 10, 0, -10, -10, 0, 10, 20, 20 } } };
-
 static void EqFinePreset(int p)
 {
-    memcpy(s_cfg.eqFine, kEqFinePresets[p].g, sizeof(s_cfg.eqFine));
+    memcpy(s_cfg.eqFine, EqPresetGains(p), sizeof(s_cfg.eqFine));
     EqFineApply();
     SaveCfg();
 }
@@ -120,21 +88,16 @@ static void EqFinePreset(int p)
 static void EqFineDraw(HDC dc)
 {
     static const wchar_t* kHz[EQ_BANDS] = { L"31", L"62", L"125", L"250", L"500", L"1к", L"2к", L"4к", L"8к", L"16к" };
-    for (int p = 0; p < 5; p++) {
-        bool cur = !memcmp(s_cfg.eqFine, kEqFinePresets[p].g, sizeof(s_cfg.eqFine));
-        Button(dc, 256 + p * 104, 112, 98, 36, kEqFinePresets[p].name, cur ? B_SEL : B_N, IC_NONE, 13, 0,
+    for (int p = 0; p < EQ_PRESETS; p++) {
+        bool cur = !memcmp(s_cfg.eqFine, EqPresetGains(p), sizeof(s_cfg.eqFine));
+        Button(dc, 256 + p * 104, 112, 98, 36, EqPresetName(p), cur ? B_SEL : B_N, IC_NONE, 13, 0,
                A_EQFPRESET, p);
     }
     for (int i = 0; i < EQ_BANDS; i++) {
         int x = kFineX + i * kFineDX;
         wchar_t v[12];
         int g = s_cfg.eqFine[i];
-        if (g % 10)
-            _snwprintf(v, 12, L"%+d,%d", g / 10, abs(g % 10));
-        else
-            _snwprintf(v, 12, g ? L"%+d" : L"0", g / 10);
-        if (g < 0 && g > -10)
-            wcscpy(v, L"-0,5");
+        EqGainLabel(g, v, 12);
         VSlider(dc, x, kFineY, kFineH, (g + EQ_MAX) * 100 / (2 * EQ_MAX), kHz[i], v);
         Zone(x - kFineDX / 2, kFineY - 14, kFineDX, kFineH + 28, A_EQFINE, i);   // (a tap or a drag: EqFineAt)
     }
