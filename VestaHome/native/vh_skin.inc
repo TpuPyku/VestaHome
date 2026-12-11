@@ -60,6 +60,7 @@ static void LoadSkin()
     t.pic[SKP_TILE] = s_skinTile;
     t.pic[SKP_CARD] = s_skinCard[0];
     t.pic[SKP_CARD_SMALL] = s_skinCard[1];
+    t.pic[SKP_BACKGROUND_ALL] = s_skinBgAll;
     t.iconKey = kIconKey;
     t.iconPath = s_iconPath;
     t.nIcons = IC_COUNT;
@@ -145,6 +146,8 @@ static void ExportSkin()
                ";   saver = the screen saver's 800 x 480 picture (kept only while it shows),\n"
                ";   tile = a picture (PNG or JPG, 8..400 px a side) repeated over the background of every\n"
                ";   screen instead of the built-in triangles (the main menu too, unless background is given).\n"
+               ";   background_all = an 800 x 480 picture for every screen instead of tile, whole (the main menu\n"
+               ";   too, unless background is given; the tile is then not loaded).\n"
                "; Each picture costs memory: a 64 x 64 icon 16 KB, the background 750 KB.\n"
                "; A missing line or file falls back to the built-in drawing.\n\n[colors]\n");
     for (int k = 0; k < (int)(sizeof(kSkinColors) / sizeof(kSkinColors[0])); k++) {

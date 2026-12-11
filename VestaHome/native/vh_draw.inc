@@ -931,31 +931,63 @@ static HFONT MakeFont(int height, int weight)   // (not smoothed: VestaCore vfon
     return VFontMake(s_face, height, weight);
 }
 
-// A skin's 800 x 480 picture into bits (as is: night dims it when a frame is drawn).
-static bool LoadBackground(const wchar_t* path, Pix* bits)
+// A skin's picture decoded, 8-bit RGB (stbi_image_free it); NULL - none, or not readable.
+static unsigned char* LoadRgb(const wchar_t* path, int* w, int* h)
 {
     DWORD size;
     char* data = ReadAll(path, &size);
     if (!data)
-        return false;
-    int w, h, comp;
-    unsigned char* rgb = stbi_load_from_memory((unsigned char*)data, size, &w, &h, &comp, 3);
+        return NULL;
+    int comp;
+    unsigned char* rgb = stbi_load_from_memory((unsigned char*)data, size, w, h, &comp, 3);
     free(data);
+    return rgb;
+}
+
+// The pixel (x, y) of the screen covered by a w x h picture from its top left: the ink past its edges.
+static COLORREF ScreenPx(const unsigned char* rgb, int w, int h, int x, int y)
+{
+    if (x >= w || y >= h)
+        return kInk;
+    const unsigned char* p = rgb + (y * w + x) * 3;
+    return RGB(p[0], p[1], p[2]);
+}
+
+// A skin's 800 x 480 picture into bits (bottom-up, as the frame; as is: night dims it when a frame is drawn), or
+// into bits565 (top-down, 16 bits: bg565.h) when bits is NULL.
+static bool LoadScreenPic(const wchar_t* path, Pix* bits, WORD* bits565)
+{
+    int w, h;
+    unsigned char* rgb = LoadRgb(path, &w, &h);
     if (!rgb)
         return false;
-    for (int y = 0; y < 480; y++) {
-        Pix* dst = bits + (479 - y) * 800;
+    for (int y = 0; y < 480; y++)
         for (int x = 0; x < 800; x++) {
-            COLORREF c = kInk;
-            if (x < w && y < h) {
-                const unsigned char* p = rgb + (y * w + x) * 3;
-                c = RGB(p[0], p[1], p[2]);
-            }
-            dst[x] = PIX(GetRValue(c), GetGValue(c), GetBValue(c));
+            COLORREF c = ScreenPx(rgb, w, h, x, y);
+            if (bits)
+                bits[(479 - y) * 800 + x] = PIX(GetRValue(c), GetGValue(c), GetBValue(c));
+            else
+                bits565[y * 800 + x] = Bg565(GetRValue(c), GetGValue(c), GetBValue(c));
         }
-    }
     stbi_image_free(rgb);
     return true;
+}
+
+static bool LoadBackground(const wchar_t* path, Pix* bits)
+{
+    return LoadScreenPic(path, bits, NULL);
+}
+
+// The skin's background of all the other screens (background_all, the user 2026-12-11) into s_bgAll, 16 bits;
+// false - none, or not readable (the tile then).
+static bool LoadBgAll(const wchar_t* path)
+{
+    s_bgAll = (WORD*)malloc(800 * 480 * sizeof(WORD));
+    if (s_bgAll && !LoadScreenPic(path, NULL, s_bgAll)) {
+        free(s_bgAll);
+        s_bgAll = NULL;
+    }
+    return s_bgAll != NULL;
 }
 
 enum { kTileW = 64, kTileH = 480 };   // design 0.6: a column of the mosaic's cells (64 x 112), the whole height
@@ -974,13 +1006,8 @@ static Pix DimPix(Pix p)
 // the triangles): its pixels, day and night, into s_tile; false = none, or not readable (the mosaic then).
 static bool LoadTile(const wchar_t* path)
 {
-    DWORD size;
-    char* data = ReadAll(path, &size);
-    if (!data)
-        return false;
-    int w, h, comp;
-    unsigned char* rgb = stbi_load_from_memory((unsigned char*)data, size, &w, &h, &comp, 3);
-    free(data);
+    int w, h;
+    unsigned char* rgb = LoadRgb(path, &w, &h);
     if (!rgb)
         return false;
     bool ok = w >= 8 && h >= 8 && w <= 400 && h <= 400;
@@ -1010,7 +1037,7 @@ static bool LoadTile(const wchar_t* path)
 // tile), and copied into the frame row by row (Pattern) instead of keeping whole 800 x 480 backgrounds (1.5 MB
 // each). Only the skin's own main menu picture, if it gives one, is kept full-size. Built once at
 // start, in day colours.
-static void BuildBackground()
+static void BuildPattern()
 {
     if (s_skinTile[0] && !LoadTile(s_skinTile))
         s_skinTile[0] = 0;   // (the triangles below)
@@ -1046,6 +1073,16 @@ static void BuildBackground()
                     s_glow[y * kGlowW + x] = (unsigned char)(e < 1 ? (1 - e) * 255 + 0.5 : 0);
                 }
     }
+}
+
+// The backgrounds, once at start: the skin's picture of all screens (background_all, 16 bits) - or else the periodic
+// one (no tile kept with it: never drawn), the main screen's own picture.
+static void BuildBackground()
+{
+    if (s_skinBgAll[0] && !LoadBgAll(s_skinBgAll))
+        VLog(L"оформление: не прочитан фон всех экранов %s", s_skinBgAll);
+    if (!s_bgAll)
+        BuildPattern();
     if (s_skinBg[0]) {
         s_bg = MakeDib(800, 480, &s_bgBits);
         if (s_bg && !LoadBackground(s_skinBg, s_bgBits)) {
@@ -1154,10 +1191,23 @@ static void Blit(HDC dc, HBITMAP bmp)
     DeleteDC(src);
 }
 
-// The mosaic under the top bar too (design 0.6).
+// The frame's rows in the clip from the skin's picture of all screens (night: each row a third darker on its way).
+static void AllBackground()
+{
+#ifndef UNDER_CE
+    GdiFlush();
+#endif
+    for (int y = s_clip.top; y < s_clip.bottom; y++)
+        Bg565Row(s_backBits + (479 - y) * 800, s_bgAll + y * 800, s_clip.left, s_clip.right, s_night);
+}
+
+// The mosaic under the top bar too (design 0.6); the skin's picture of all screens instead, if it gives one.
 static void SubBackground(HDC dc)
 {
-    Pattern(0, 480, 0);
+    if (s_bgAll)
+        AllBackground();
+    else
+        Pattern(0, 480, 0);
 }
 
 // A full-screen picture into the frame, a third darker with the night theme (as C()).
@@ -1199,7 +1249,8 @@ static void MainBackground(HDC dc)
         BlitNight(dc, s_bg);
 }
 
-// The still background's row y (800 pixels) as the frame has it - the main screen's picture or the mosaic: what a
+// The still background's row y (800 pixels) as the frame has it - the main screen's picture, the picture of all
+// screens or the mosaic: what a
 // sliding page shows where it has gone (SlideBand).
 static void BgRow(Pix* out, int y)
 {
@@ -1208,6 +1259,10 @@ static void BgRow(Pix* out, int y)
         bool dim = s_night && !s_bgDimBits;
         for (int x = 0; x < 800; x++)
             out[x] = dim ? DimPix(src[x]) : src[x];
+        return;
+    }
+    if (s_bgAll) {
+        Bg565Row(out, s_bgAll + y * 800, 0, 800, s_night);
         return;
     }
     const Pix* t = s_tile[s_night ? 1 : 0];
