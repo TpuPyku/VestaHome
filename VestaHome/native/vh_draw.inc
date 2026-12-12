@@ -8,9 +8,9 @@
 // make_vh_payload.py - and marks the installer with it, 2026-11-25). 1.1: the unit ID from the MCU. After the date the
 // build of the day (tools\vh_buildno.py, the user 2026-11-28): from the second on, the version's fourth part.
 #include "obj\vh_buildno.h"
-static const char kVhMark[] = "VHVER:1.3|" __DATE__ "|" VH_BUILDNO_S;
+static const char kVhMark[] = "VHVER:2.0|" __DATE__ "|" VH_BUILDNO_S;
 
-static const wchar_t* VhVersion()   // "1.2.261125", "1.2.261125.2" (1.2: the update from "О системе", the fine EQ; 1.3: modem, BT phone back after OBD, camera return)
+static const wchar_t* VhVersion()   // "1.2.261125", "1.2.261125.2" (1.2: the update from "О системе", the fine EQ; 1.3: modem, BT phone back after OBD, camera return; 2.0: the Dusk layout - the 6x4 grid, settings as tiles)
 {
     static wchar_t v[32];
     if (!v[0]) {
