@@ -9,23 +9,29 @@
 
 // (the protocol's send and fields: VestaCore vhap.h)
 #include "plugvol.h"   // the volumes add-ons start from
-enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 2, kPlugRows = 6, kPlugApi = 2 };   // (2: type=text)
+#include "plugwg.h"    // an add-on widget's fields and drawing numbers (API 3)
+// (api 2: type=text; 3: the widgets' cells=, kind= gauge / chart, short=, hidden=, widget.del)
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 3 };
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[128], value[48], options[64], link[24]; bool secret; };
 // (sub: 127 characters - a trouble code's meaning, VestaTrip; cut in its row, whole in the full text's window)
 struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols, page; HWND win; int n;
                     PlugItem it[kPlugItems]; };   // page: the one it was left on (plugscr.h)
-struct PlugWidget { wchar_t id[24], title[40], icon[16], screen[24], value[24], unit[24], text[2][96]; int state;
-                    bool wide, big, image, shown;
+// An add-on's widget (4): key "p:<add-on>.<id>"; its size in cells (cw x ch, API 3; 0 - by the old size=: wide,
+// big), the kind (plugwg.h PW_*), the number for the arc (num), the chart's history (pts: kPwPoints, only a chart's).
+// About 800 bytes (a chart's 240 more), in the add-on's own array: as many as it declared (VestaTrip's dozens).
+struct PlugWidget { wchar_t key[40], title[40], shortT[16], screen[24], value[24], unit[24], text[2][96];
+                    Icon ic; int state, span, npts; float num; PwScale sc; float* pts;
+                    unsigned char kind, cw, ch; bool wide, big, image, shown, hidden, gone, hasNum;
                     HANDLE map; BYTE* view; int iw, ih; };   // the picture (4.1): its shared memory and size
 struct Plugin {
     wchar_t    id[24], name[48], ver[16], dir[MAX_PATH];   // dir: its folder ("" - started from elsewhere)
     HWND       hwnd;                                       // its window (0 - not connected)
     bool       off;                                        // switched off: not started with VestaHome
     int        sub;                                        // subscribed: 1 gps, 2 car, 4 media, 8 night, 16 keys
-    int        ns, nw;
+    int        ns, nw, wcap;                               // wcap: wg's room (malloc)
     PlugScreen sc[kPlugScreens];
-    PlugWidget wg[kPlugWidgets];
+    PlugWidget* wg;
 };
 static Plugin s_plug[kPlugMax];
 static VNav   s_nav;             // the route's next manoeuvre, from add-on s_navPlug ("nav")
@@ -376,62 +382,179 @@ static void OsmWidgetDraw(HDC dc, int x, int y, int ww, int hh)
     T(dc, x + 16, y + hh - 22, L"нажмите, чтобы открыть карту", 14, kDim, 400, AL_START, ww - 32);
 }
 
-static void PlugWidgetsAppend()
+// The add-ons' widgets on the main screen's list: s_pwRef[k] is the k-th (its id WG_COUNT + s_uwCount + k) - an
+// add-on and its widget there. Made again when one comes or goes (PlugWgRefs); between, a stale one is NULL.
+struct PwRef { unsigned char p, k; };
+static PwRef s_pwRef[kWgPlug];
+static bool  s_pwDirty;   // declared / taken away: the list made again within a second (PlugScreenWatch)
+
+static const wchar_t* PwIdOf(const PlugWidget& g)   // the widget's own id: its key after "p:<add-on>."
 {
-    for (int i = 0; i < s_plugN; i++) {
-        Plugin& p = s_plug[i];
-        for (int k = 0; p.hwnd && k < p.nw && s_uwCount < kWgUser; k++) {
-            const PlugWidget& g = p.wg[k];
-            UserWg& u = s_uw[s_uwCount++];
-            memset(&u, 0, sizeof(u));
-            _snwprintf(u.key, 40, L"p:%s.%s", p.id, g.id);
-            u.key[39] = 0;
-            wcscpy(u.title, g.title);
-            u.ic = PlugIcon(g.icon);
-            u.wide = g.wide || g.big;
-            u.big = g.big;
-            u.have = true;
-            wcscpy(u.tap, L"plugin");
-            wcscpy(u.value, g.value);
-            wcscpy(u.unit, g.unit);
-            wcscpy(u.text[0], g.text[0]);
-            wcscpy(u.text[1], g.text[1]);
-            u.state = g.state;
-        }
-    }
-    OsmWidgetAppend();
+    const wchar_t* dot = wcschr(g.key + 2, L'.');
+    return dot ? dot + 1 : g.key;
 }
 
-static void PlugWidgetCopy(Plugin& p, const PlugWidget& g)   // a widget's new values into its entry on the list
+static PlugWidget* PwAt(int k, Plugin** pp = NULL)
 {
-    wchar_t key[40];
-    _snwprintf(key, 40, L"p:%s.%s", p.id, g.id);
-    key[39] = 0;
-    for (int i = 0; i < s_uwCount; i++)
-        if (!wcscmp(s_uw[i].key, key)) {
-            wcscpy(s_uw[i].value, g.value);
-            wcscpy(s_uw[i].unit, g.unit);
-            wcscpy(s_uw[i].text[0], g.text[0]);
-            wcscpy(s_uw[i].text[1], g.text[1]);
-            s_uw[i].state = g.state;
+    if (k < 0 || k >= s_pwCount || s_pwRef[k].p >= s_plugN || s_pwRef[k].k >= s_plug[s_pwRef[k].p].nw)
+        return NULL;
+    if (pp)
+        *pp = &s_plug[s_pwRef[k].p];
+    return &s_plug[s_pwRef[k].p].wg[s_pwRef[k].k];
+}
+
+static int PwListId(const PlugWidget* g)   // its id on the list, -1 not there yet
+{
+    for (int k = 0; k < s_pwCount; k++)
+        if (PwAt(k) == g)
+            return WG_COUNT + s_uwCount + k;
+    return -1;
+}
+
+static const wchar_t* PlugWgKey(int k)
+{
+    const PlugWidget* g = PwAt(k);
+    return g ? g->key : L"";
+}
+
+static bool PlugWgHiddenNew(int k)
+{
+    const PlugWidget* g = PwAt(k);
+    return g && g->hidden;
+}
+
+static void PlugWgSizes(int k, int* w, int* h)   // cells=, else the old size= (a single 2 x 2, wide 4 x 2, big 4 x 4)
+{
+    const PlugWidget* g = PwAt(k);
+    *w = !g ? 2 : g->cw ? g->cw : g->big || g->wide ? 4 : 2;
+    *h = !g ? 2 : g->ch ? g->ch : g->big ? 4 : 2;
+}
+
+static const wchar_t* PlugWgName(int k)
+{
+    const PlugWidget* g = PwAt(k);
+    return g ? g->title : L"";
+}
+
+static Icon PlugWgIcon(int k)
+{
+    const PlugWidget* g = PwAt(k);
+    return g ? g->ic : IC_APPS;
+}
+
+static void PlugWgRefs()   // the connected add-ons' widgets onto the list, in their order
+{
+    s_pwCount = 0;
+    for (int i = 0; i < s_plugN; i++)
+        for (int k = 0; s_plug[i].hwnd && k < s_plug[i].nw && s_pwCount < kWgPlug; k++) {
+            s_pwRef[s_pwCount].p = (unsigned char)i;
+            s_pwRef[s_pwCount++].k = (unsigned char)k;
         }
-    if (s_screen == S_HOME && IsWindowVisible(s_wnd))
+}
+
+static void PlugWidgetsAppend()   // (UserWidgetsScan: after the user's, before the order is read)
+{
+    OsmWidgetAppend();
+    PlugWgRefs();
+}
+
+static void PlugWidgetFree(PlugWidget& g);   // (below)
+
+// The order, the hidden ones and the places into home.widgets' and home.grid's texts (as SaveCfg makes them): an
+// add-on's widgets about to go (bye, hello again, widget.del) keep theirs for when they come back.
+static void HomeStateKeep()
+{
+    static wchar_t t[kHomeRaw];
+    HomeWidgetsText(t, kHomeRaw);
+    HomeGridText();
+}
+
+static void PlugWgRefresh()   // the list's add-on part again, the order, hidden ones and places from the texts
+{
+    PlugWgRefs();
+    HomeWidgetsLoad(s_cfg.homeRaw);
+    if (s_screen == S_WGEDIT) {   // (arranging: "Как было" by the ids of now)
+        memcpy(s_edUndo, s_cfg.homeBox, sizeof(s_edUndo));
+        memcpy(s_edUndoHide, s_cfg.homeHide, sizeof(s_edUndoHide));
+    }
+}
+
+static void PlugWgDrop(Plugin& p)   // all its widgets gone (bye, hello again), their state kept first
+{
+    if (p.nw)
+        HomeStateKeep();
+    for (int k = 0; k < p.nw; k++)
+        PlugWidgetFree(p.wg[k]);
+    free(p.wg);
+    p.wg = NULL;
+    p.nw = p.wcap = 0;
+}
+
+static void PlugWgCompact(Plugin& p)   // the ones taken away (widget.del) out of its array, its room to what is left
+{
+    int n = 0;
+    for (int k = 0; k < p.nw; k++)
+        if (!p.wg[k].gone)
+            p.wg[n++] = p.wg[k];
+    p.nw = n;
+    if (!n) {
+        free(p.wg);
+        p.wg = NULL;
+        p.wcap = 0;
+        return;
+    }
+    PlugWidget* m = n < p.wcap ? (PlugWidget*)realloc(p.wg, n * sizeof(PlugWidget)) : NULL;
+    if (m) {
+        p.wg = m;
+        p.wcap = n;
+    }
+}
+
+// Declared or taken away since: the list again (their state kept first, the taken away ones' places stay in the texts)
+static void PlugWgRebuild()
+{
+    s_pwDirty = false;
+    HomeStateKeep();
+    for (int i = 0; i < s_plugN; i++)
+        PlugWgCompact(s_plug[i]);
+    PlugWgRefresh();
+    if (IsWindowVisible(s_wnd) && (s_screen == S_HOME || s_screen == S_WGEDIT || s_screen == S_SET_HOME))
         Redraw();
 }
 
-static bool PlugWidgetTap(const UserWg& u)   // an add-on's widget tapped: its screen, or the event
+static void PwRedraw(const PlugWidget* g)   // its new values: only its rectangle, when it is on the page shown
 {
-    if (wcsncmp(u.key, L"p:", 2))
-        return false;
+    int id = g ? PwListId(g) : -1;
+    RECT r;
+    if (id >= 0 && WgShown(id) && s_screen == S_HOME && IsWindowVisible(s_wnd) && HomeRect(id, &r))
+        RedrawArea(r.left, r.top, r.right, r.bottom);
+}
+
+static bool PlugWgTapKey(const wchar_t* key);   // (below)
+
+static bool PlugWidgetTap(const UserWg& u)   // OSMapsCE's map widget tapped (its key "p:"); false - not an add-on's
+{
+    return !wcsncmp(u.key, L"p:", 2) && PlugWgTapKey(u.key);
+}
+
+static void PlugWgTap(int k)   // an add-on's widget on the list tapped
+{
+    const PlugWidget* g = PwAt(k);
+    if (g)
+        PlugWgTapKey(g->key);
+}
+
+static bool PlugWgTapKey(const wchar_t* key)   // an add-on's widget tapped: its screen, or the event
+{
     wchar_t pid[24];
-    const wchar_t* dot = wcschr(u.key + 2, L'.');
+    const wchar_t* dot = wcschr(key + 2, L'.');
     if (!dot)
         return true;
-    int n = (int)(dot - u.key - 2) < 23 ? (int)(dot - u.key - 2) : 23;
-    wcsncpy(pid, u.key + 2, n);
+    int n = (int)(dot - key - 2) < 23 ? (int)(dot - key - 2) : 23;
+    wcsncpy(pid, key + 2, n);
     pid[n] = 0;
     Plugin* p = PlugById(pid);
-    if (!wcscmp(u.key, kOsmKey) && !OsmPlug()) {   // OSMapsCE not running: it opens
+    if (!wcscmp(key, kOsmKey) && !OsmPlug()) {   // OSMapsCE not running: it opens
         if (NaviApp() >= 0)
             RunApp(NaviApp());
         return true;
@@ -439,7 +562,7 @@ static bool PlugWidgetTap(const UserWg& u)   // an add-on's widget tapped: its s
     if (!p)
         return true;
     for (int k = 0; k < p->nw; k++)
-        if (!wcscmp(p->wg[k].id, dot + 1)) {
+        if (!p->wg[k].gone && !wcscmp(p->wg[k].key, key)) {
             int s;
             if (p->wg[k].screen[0] && PlugScreenOf(*p, p->wg[k].screen, &s) && p->sc[s].own) {
                 PlugOpen(*p, s, true);   // its own window over VestaHome's screen as it is (the tester 2026-12-08: VestaTrip's
@@ -449,7 +572,7 @@ static bool PlugWidgetTap(const UserWg& u)   // an add-on's widget tapped: its s
                 p->sc[s].page = 0;
                 Go(S_PLUGIN, true);
             }
-            PlugSend(*p, L"widget.tap\tid=%s", p->wg[k].id);
+            PlugSend(*p, L"widget.tap\tid=%s", PwIdOf(p->wg[k]));
         }
     return true;
 }
@@ -719,21 +842,66 @@ static void PlugItemSet(PlugItem& it, const wchar_t* cmd)   // the fields a comm
     if (VhapField(cmd, L"secret", v, 4)) it.secret = v[0] == L'1';
 }
 
-static void PlugWidgetSet(PlugWidget& g, const wchar_t* cmd)
+// A widget's text fields and their room (characters); the scale's numbers (min=, max=, warn=, warnlow=).
+static const struct { const wchar_t* key; int at, cap; } kPwTexts[] = {
+    { L"title", offsetof(PlugWidget, title), 40 }, { L"short", offsetof(PlugWidget, shortT), 16 },
+    { L"screen", offsetof(PlugWidget, screen), 24 }, { L"value", offsetof(PlugWidget, value), 24 },
+    { L"unit", offsetof(PlugWidget, unit), 24 }, { L"text", offsetof(PlugWidget, text), 96 },
+    { L"text2", offsetof(PlugWidget, text) + 96 * sizeof(wchar_t), 96 } };
+static const struct { const wchar_t* key; int num, has; } kPwScale[] = {
+    { L"min", offsetof(PwScale, lo), offsetof(PwScale, hasLo) }, { L"max", offsetof(PwScale, hi), offsetof(PwScale, hasHi) },
+    { L"warn", offsetof(PwScale, warn), offsetof(PwScale, hasWarn) },
+    { L"warnlow", offsetof(PwScale, warnLow), offsetof(PwScale, hasWarnLow) } };
+
+static void PlugWidgetSize(PlugWidget& g, const wchar_t* cmd)   // size= (the old: 1, 2 / 2x1, big / 2x2), cells=
 {
-    wchar_t v[96];
-    if (VhapField(cmd, L"title", v, 40)) wcscpy(g.title, v);
-    if (VhapField(cmd, L"icon", v, 16)) wcscpy(g.icon, v);
-    if (VhapField(cmd, L"screen", v, 24)) wcscpy(g.screen, v);
+    wchar_t v[8];
+    int w, h;
     if (VhapField(cmd, L"size", v, 8)) {
         g.wide = !wcscmp(v, L"2") || !wcscmp(v, L"2x1");
         g.big = !wcscmp(v, L"big") || !wcscmp(v, L"2x2");
     }
-    if (VhapField(cmd, L"image", v, 8)) g.image = v[0] == L'1';
-    if (VhapField(cmd, L"value", v, 24)) wcscpy(g.value, v);
-    if (VhapField(cmd, L"unit", v, 24)) wcscpy(g.unit, v);
-    if (VhapField(cmd, L"text", v, 96)) wcscpy(g.text[0], v);
-    if (VhapField(cmd, L"text2", v, 96)) wcscpy(g.text[1], v);
+    if (VhapField(cmd, L"cells", v, 8) && PwCells(v, &w, &h)) {
+        g.cw = (unsigned char)w;
+        g.ch = (unsigned char)h;
+    }
+}
+
+static void PlugWidgetNums(PlugWidget& g, const wchar_t* cmd)   // num= (a value without it: no number), points=
+{
+    static wchar_t v[1024];   // (points: 60 numbers)
+    if (VhapField(cmd, L"value", v, 24))
+        g.hasNum = false;
+    if (VhapField(cmd, L"num", v, 24))
+        g.hasNum = PwNum(v, &g.num);
+    for (int i = 0; i < (int)(sizeof(kPwScale) / sizeof(kPwScale[0])); i++)
+        if (VhapField(cmd, kPwScale[i].key, v, 24))
+            *(bool*)((char*)&g.sc + kPwScale[i].has) = PwNum(v, (float*)((char*)&g.sc + kPwScale[i].num));
+    if (!VhapField(cmd, L"points", v, 1024))
+        return;
+    if (!g.pts)
+        g.pts = (float*)malloc(kPwPoints * sizeof(float));
+    g.npts = g.pts ? PwPoints(v, g.pts, kPwPoints) : 0;
+}
+
+static void PlugWidgetSet(PlugWidget& g, const wchar_t* cmd)
+{
+    wchar_t v[96];
+    for (int i = 0; i < (int)(sizeof(kPwTexts) / sizeof(kPwTexts[0])); i++)
+        if (VhapField(cmd, kPwTexts[i].key, v, kPwTexts[i].cap))
+            wcscpy((wchar_t*)((char*)&g + kPwTexts[i].at), v);
+    if (VhapField(cmd, L"icon", v, 16))
+        g.ic = PlugIcon(v);
+    PlugWidgetSize(g, cmd);
+    if (VhapField(cmd, L"kind", v, 8))
+        g.kind = (unsigned char)PwKindOf(v);
+    if (VhapField(cmd, L"span", v, 8))
+        g.span = _wtoi(v);
+    if (VhapField(cmd, L"hidden", v, 4))
+        g.hidden = v[0] == L'1';
+    if (VhapField(cmd, L"image", v, 8))
+        g.image = v[0] == L'1';
+    PlugWidgetNums(g, cmd);
     if (VhapField(cmd, L"state", v, 8))
         g.state = !wcscmp(v, L"ok") ? 1 : !wcscmp(v, L"warn") ? 2 : !wcscmp(v, L"alert") ? 3 : 0;
 }
@@ -748,8 +916,11 @@ static void PlugWidgetFree(PlugWidget& g)
         UnmapViewOfFile(g.view);
     if (g.map)
         CloseHandle(g.map);
+    free(g.pts);
     g.view = NULL;
     g.map = NULL;
+    g.pts = NULL;
+    g.npts = 0;
 }
 
 static void PlugWidgetImage(Plugin& p, PlugWidget& g)
@@ -758,13 +929,13 @@ static void PlugWidgetImage(Plugin& p, PlugWidget& g)
     g.iw = kWgW2 - 16;
     g.ih = (g.big ? kWgH2 : kWgH) - 52;
     wchar_t name[64];
-    _snwprintf(name, 64, L"VHAP_%s_%s", p.id, g.id);
+    _snwprintf(name, 64, L"VHAP_%s_%s", p.id, PwIdOf(g));
     name[63] = 0;
     DWORD size = sizeof(PlugImHead) + g.iw * g.ih * 2;
     g.map = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, size, name);
     g.view = g.map ? (BYTE*)MapViewOfFile(g.map, FILE_MAP_ALL_ACCESS, 0, 0, size) : NULL;
     if (!g.view) {
-        VLog(L"дополнение: %s.%s - нет общей памяти для картинки (%u)", p.id, g.id, GetLastError());
+        VLog(L"дополнение: %s.%s - нет общей памяти для картинки (%u)", p.id, PwIdOf(g), GetLastError());
         PlugWidgetFree(g);
         return;
     }
@@ -774,52 +945,189 @@ static void PlugWidgetImage(Plugin& p, PlugWidget& g)
     h->h = g.ih;
     h->seq = 0;
     g.shown = false;
-    PlugSend(p, L"widget.size	id=%s	w=%d	h=%d	shm=%s", g.id, g.iw, g.ih, name);
+    PlugSend(p, L"widget.size	id=%s	w=%d	h=%d	shm=%s", PwIdOf(g), g.iw, g.ih, name);
 }
 
-static PlugWidget* PlugWidgetOf(const UserWg& u, Plugin** pp = NULL)   // an add-on widget's entry by its key
+static bool PlugWidgetDraw(HDC dc, const UserWg& w, int x, int y, int ww, int hh)   // OSMapsCE's before it runs
 {
-    if (wcsncmp(u.key, L"p:", 2))
-        return NULL;
-    const wchar_t* dot = wcschr(u.key + 2, L'.');
-    if (!dot)
-        return NULL;
-    for (int i = 0; i < s_plugN; i++) {
-        Plugin& p = s_plug[i];
-        int n = (int)wcslen(p.id);
-        if (n != dot - u.key - 2 || wcsncmp(p.id, u.key + 2, n))
-            continue;
-        for (int k = 0; k < p.nw; k++)
-            if (!wcscmp(p.wg[k].id, dot + 1)) {
-                if (pp)
-                    *pp = &p;
-                return &p.wg[k];
-            }
+    if (wcscmp(w.key, kOsmKey) || OsmPlug())
+        return false;
+    OsmWidgetDraw(dc, x, y, ww, hh);
+    return true;
+}
+
+static void PlugImageDraw(HDC dc, const PlugWidget& g, int x, int y, int ww, int hh)   // the picture widget's frame
+{
+    const PlugImHead* h = g.view ? (const PlugImHead*)g.view : NULL;
+    if (!h || !h->seq) {
+        T(dc, x + ww / 2, y + hh / 2 + 8, L"ждём картинку…", 16, kMuted, 600, AL_MID);
+        return;
     }
+    Pic pic;
+    pic.w = g.iw;
+    pic.h = g.ih;
+    pic.px = (unsigned short*)(g.view + sizeof(PlugImHead));
+    pic.px32 = NULL;
+    BlitPic(pic, x + 8, y + 44, 10);
+}
+
+// ---- an add-on's widget drawn (API 3, plugin-api.md 4): VestaHome's look - the theme's card, the accent, "stop" for
+// a warning; the numbers by plugwg.h.
+static bool PwAlarm(const PlugWidget& g)   // state=warn / alert, or the number past warn / warnlow
+{
+    return g.state >= 2 || (g.hasNum && PwWarned(g.sc, g.num));
+}
+
+// One cell (or a row of them): the short caption small, the value big with its unit small after it.
+static void PlugSmallDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int h, bool d)
+{
+    int top = y + (h - 77) / 2;
+    T(dc, x + 12, top + 28, g.shortT[0] ? g.shortT : g.title, 12, d ? kInk : kMuted, 400, AL_START, w - 24);
+    int end = T(dc, x + 12, top + 58, g.value[0] ? g.value : L"—", 22, d ? kInk : PwAlarm(g) ? kStop : kText, 700,
+                AL_START, w - 24);
+    if (g.unit[0] && end + 4 < x + w - 12)
+        T(dc, end + 4, top + 58, g.unit, 11, d ? kInk : kMuted, 400, AL_START, x + w - 12 - end - 4);
+}
+
+static int ArcDeg(float share) { return 150 + (int)(240 * share + 0.5f); }   // the arc: 150..390 degrees
+
+static int GaugeWidth(void* dc, const wchar_t* s, int size) { return TextWidth((HDC)dc, s, size, 700); }
+
+// The arc (as «Скорость»'s) over the card under its caption (plugwg PwGaugeLayout): the scale with its warning part in
+// "stop", the track lit up to the number (in "stop" past warn / warnlow), the value in the middle, its unit under it,
+// min and max beside the track's ends.
+static void PlugGaugeDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int h, bool d)
+{
+    const wchar_t* v = g.value[0] ? g.value : L"—";
+    PwGauge a;
+    PwGaugeLayout(x, y, w, h, v, g.unit[0] != 0, GaugeWidth, dc, &a);
+    int r = a.r, cx = a.cx, cy = a.cy;
+    PwScale s = g.sc;
+    s.lo = s.hasLo ? s.lo : 0;
+    s.hi = s.hasHi ? s.hi : 100;
+    ArcDots(dc, cx, cy, r, 150, 390, 8, 1, d ? kInk : kDim);
+    ArcDots(dc, cx, cy, r - 10, 150, 390, 3, 3, d ? kInk : kLine);
+    COLORREF zone = d ? kInk : Mix(kStop, kLine, 110);   // the track's warning parts reddish
+    if (g.sc.hasWarn)
+        ArcDots(dc, cx, cy, r - 10, 150 + (ArcDeg(PwGaugeShare(s, g.sc.warn)) - 148) / 3 * 3, 390, 3, 3, zone);   // (on
+                                                                                                  // the track's dots)
+    if (g.sc.hasWarnLow)
+        ArcDots(dc, cx, cy, r - 10, 150, ArcDeg(PwGaugeShare(s, g.sc.warnLow)), 3, 3, zone);
+    if (g.hasNum && PwGaugeShare(s, g.num) > 0)
+        ArcDots(dc, cx, cy, r - 10, 150, ArcDeg(PwGaugeShare(s, g.num)), 3, 3, d ? kInk : PwAlarm(g) ? kStop : kOrange);
+    T(dc, cx, a.base, v, a.big, d ? kInk : g.hasNum ? kText : kDim, 700, AL_MID);
+    if (g.unit[0])
+        T(dc, cx, a.ubase, g.unit, 12, d ? kInk : kMuted, 400, AL_MID, a.uw);
+    wchar_t n[16];
+    PwNumText(s.lo, n, 16);
+    T(dc, cx - a.ex + 7, a.ly, n, 11, d ? kInk : kDim, 400, AL_START, a.ex - 12);
+    PwNumText(s.hi, n, 16);
+    T(dc, cx + a.ex - 7, a.ly, n, 11, d ? kInk : kDim, 400, AL_END, a.ex - 12);
+}
+
+// The chart's line over its area, the newest point marked; points evenly from left to right.
+static void PlugChartLine(HDC dc, const PlugWidget& g, int l, int t, int pw, int ph, COLORREF line, COLORREF area)
+{
+    float lo, hi;
+    PwRange(g.sc, g.pts, g.npts, &lo, &hi);
+    POINT p[kPwPoints + 2];
+    for (int i = 0; i < g.npts; i++) {
+        p[i].x = l + (g.npts > 1 ? i * pw / (g.npts - 1) : pw);
+        p[i].y = PwY(g.pts[i], lo, hi, t, ph);
+    }
+    p[g.npts].x = p[g.npts - 1].x;   // the area down to the bottom
+    p[g.npts].y = t + ph;
+    p[g.npts + 1].x = p[0].x;
+    p[g.npts + 1].y = t + ph;
+    HGDIOBJ ob = SelectObject(dc, SolidBrush(C(area))), op = SelectObject(dc, SolidPen(0, 0));
+    Polygon(dc, p, g.npts + 2);
+    SelectObject(dc, SolidPen(2, C(line)));
+    Polyline(dc, p, g.npts);
+    SelectObject(dc, ob);
+    SelectObject(dc, op);
+    Disc(dc, p[g.npts - 1].x, p[g.npts - 1].y, 4, line);
+}
+
+// The chart: the value big under the caption, the period, the visible part's most and least small on the right, the
+// line of points= below (no points yet: the word).
+static void PlugChartDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int h, bool d)
+{
+    COLORREF mg = d ? kInk : kDim;
+    int end = T(dc, x + 16, y + 74, g.value[0] ? g.value : L"—", 30, d ? kInk : PwAlarm(g) ? kStop : kText, 700,
+                AL_START, w - 110);
+    if (g.unit[0])
+        T(dc, end + 6, y + 74, g.unit, 13, d ? kInk : kMuted, 400, AL_START, x + w - 100 - end);
+    wchar_t s[24], n[16];
+    PwSpanText(g.span, s, 24);
+    T(dc, x + w - 16, y + 29, s, 11, mg, 400, AL_END, 80);
+    if (!g.npts) {
+        T(dc, x + w / 2, y + (h + 90) / 2, L"копим данные…", 13, mg, 400, AL_MID, w - 32);
+        return;
+    }
+    float mn, mx;
+    PwMinMax(g.pts, g.npts, &mn, &mx);
+    PwNumText(mx, n, 16);
+    _snwprintf(s, 24, L"макс %s", n);
+    T(dc, x + w - 16, y + 56, s, 11, mg, 400, AL_END, 90);
+    PwNumText(mn, n, 16);
+    _snwprintf(s, 24, L"мин %s", n);
+    T(dc, x + w - 16, y + 74, s, 11, mg, 400, AL_END, 90);
+    PlugChartLine(dc, g, x + 16, y + 88, w - 32, h - 102, d ? kInk : kOrange, d ? kOrange : Mix(kOrange, kPanel2, 70));
+}
+
+// An add-on's widget k on the list, in its rectangle: one cell (or a row) - the caption and the number; bigger - by
+// its kind: the picture, the arc, the chart, the text (as the user widgets').
+static void WPlug(HDC dc, int x, int y, int w, int h, int k)
+{
+    const PlugWidget* g = PwAt(k);
+    if (!g)
+        return;
+    bool cell = (w < 200 || h < 120) && !g->image;
+    bool d = Widget(dc, x, y, w, h, cell ? NULL : g->title, g->ic, A_USERWG, s_uwCount + k);
+    if (cell)
+        PlugSmallDraw(dc, *g, x, y, w, h, d);
+    else if (g->image)
+        PlugImageDraw(dc, *g, x, y, w, h);
+    else if (g->kind == PW_GAUGE)
+        PlugGaugeDraw(dc, *g, x, y, w, h, d);
+    else if (g->kind == PW_CHART)
+        PlugChartDraw(dc, *g, x, y, w, h, d);
+    else
+        WgValueBody(dc, x, y, w, d, g->state, g->value, g->unit, g->text[0], g->text[1]);
+}
+
+static PlugWidget* PlugWgFind(Plugin& p, const wchar_t* id, bool gone)   // by its own id; gone: a taken away one too
+{
+    for (int k = 0; k < p.nw; k++)
+        if ((gone || !p.wg[k].gone) && !wcscmp(PwIdOf(p.wg[k]), id))
+            return &p.wg[k];
     return NULL;
 }
 
-static bool PlugWidgetDraw(HDC dc, const UserWg& w, int x, int y, int ww, int hh)
+// "widget" of an id not there: at the end of its array (grown 8 at a time), or one taken away back - as new; NULL: no
+// room (kPlugWidgets) or the key too long for the ini's 39 characters
+static PlugWidget* PlugWgNew(Plugin& p, const wchar_t* id)
 {
-    if (!wcscmp(w.key, kOsmKey) && !OsmPlug()) {
-        OsmWidgetDraw(dc, x, y, ww, hh);
-        return true;
+    PlugWidget* g = PlugWgFind(p, id, true);
+    if (g) {
+        PlugWidgetFree(*g);
+    } else {
+        if (p.nw == kPlugWidgets || wcslen(p.id) + wcslen(id) + 3 >= 40)
+            return NULL;
+        if (p.nw == p.wcap) {
+            PlugWidget* m = (PlugWidget*)realloc(p.wg, (p.wcap + 8) * sizeof(PlugWidget));
+            if (!m)
+                return NULL;
+            p.wg = m;
+            p.wcap += 8;
+        }
+        g = &p.wg[p.nw++];
     }
-    PlugWidget* g = PlugWidgetOf(w);
-    if (!g || !g->image)
-        return false;
-    const PlugImHead* h = g->view ? (const PlugImHead*)g->view : NULL;
-    if (!h || !h->seq) {
-        T(dc, x + ww / 2, y + hh / 2 + 8, L"ждём картинку…", 16, kMuted, 600, AL_MID);
-        return true;
-    }
-    Pic pic;
-    pic.w = g->iw;
-    pic.h = g->ih;
-    pic.px = (unsigned short*)(g->view + sizeof(PlugImHead));
-    pic.px32 = NULL;
-    BlitPic(pic, x + 8, y + 44, 10);
-    return true;
+    memset(g, 0, sizeof(*g));
+    _snwprintf(g->key, 40, L"p:%s.%s", p.id, id);
+    g->ic = IC_APPS;
+    s_pwDirty = true;   // (onto the list within a second: an add-on declares dozens at once)
+    return g;
 }
 
 // The manoeuvre to show in the top bar: not when its navigator is gone, nor while its own picture is on the screen -
@@ -871,9 +1179,11 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         if (!p->name[0])
             wcscpy(p->name, id);
         VhapField(cmd, L"ver", p->ver, 16);
-        for (int k = 0; k < p->nw; k++)
-            PlugWidgetFree(p->wg[k]);
-        p->ns = p->nw = 0;   // (declared again after each hello)
+        bool had = p->nw > 0;
+        PlugWgDrop(*p);   // (declared again after each hello)
+        p->ns = 0;
+        if (had)
+            PlugWgRefresh();
         VLog(L"дополнение: %s (%s %s) подключено", p->id, p->name, p->ver);
         PlugSend(*p, L"welcome\tapi=%d\tvh=%s\tnight=%d\taccent=%06X\tlang=ru\tsupport=%d\tunit=%s", kPlugApi,
                  VhVersion(), s_night ? 1 : 0,
@@ -944,10 +1254,9 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         if (s_plugVoice && !s_voice)   // (gone mid-prompt: the radio back)
             NaviVoice(false);
         s_plugVoice = false;
-        for (int k = 0; k < p->nw; k++)
-            PlugWidgetFree(p->wg[k]);
+        PlugWgDrop(*p);
         p->hwnd = NULL;
-        p->ns = p->nw = 0;
+        p->ns = 0;
         if (!s_quitting)   // (at the exit: no rescan - it would start the widgets' fetch)
             UserWidgetsScan();
         if (s_screen == S_PLUGIN && s_plugCur == (int)(p - s_plug))
@@ -955,35 +1264,26 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         Redraw();
     } else if (!wcscmp(verb, L"widget") || !wcscmp(verb, L"widget.set")) {
         VhapField(cmd, L"id", id, 24);
-        int k = 0;
-        while (k < p->nw && wcscmp(p->wg[k].id, id))
-            k++;
-        if (k == p->nw) {
-            if (wcscmp(verb, L"widget") || k == kPlugWidgets)
-                return;
-            memset(&p->wg[k], 0, sizeof(PlugWidget));
-            wcscpy(p->wg[k].id, id);
-            p->nw++;
-            PlugWidgetSet(p->wg[k], cmd);
-            if (p->wg[k].image)
-                PlugWidgetImage(*p, p->wg[k]);
-            UserWidgetsScan();   // a new one: on the list (and in "Widgets of home"), hidden or not as set
-            Redraw();
-            return;
+        PlugWidget* g = PlugWgFind(*p, id, false);
+        if (g) {
+            PlugWidgetSet(*g, cmd);
+            PwRedraw(g);
+        } else if (!wcscmp(verb, L"widget") && (g = PlugWgNew(*p, id)) != NULL) {
+            PlugWidgetSet(*g, cmd);   // a new one: on the list (and in "Widgets of home"), hidden or not as set
+            if (g->image)
+                PlugWidgetImage(*p, *g);
         }
-        PlugWidgetSet(p->wg[k], cmd);
-        PlugWidgetCopy(*p, p->wg[k]);
+    } else if (!wcscmp(verb, L"widget.del")) {   // (API 3) taken away: its place kept in home.grid as a gone add-on's
+        VhapField(cmd, L"id", id, 24);
+        PlugWidget* g = PlugWgFind(*p, id, false);
+        if (g) {
+            PlugWidgetFree(*g);
+            g->gone = true;
+            s_pwDirty = true;
+        }
     } else if (!wcscmp(verb, L"widget.frame")) {   // a new picture: only this widget redrawn, when it is in sight
         VhapField(cmd, L"id", id, 24);
-        wchar_t key[40];
-        _snwprintf(key, 40, L"p:%s.%s", p->id, id);
-        key[39] = 0;
-        for (int i = 0; i < s_uwCount; i++) {
-            RECT r;
-            if (!wcscmp(s_uw[i].key, key) && s_screen == S_HOME && IsWindowVisible(s_wnd) &&
-                HomeRect(WG_COUNT + i, &r))
-                RedrawArea(r.left, r.top, r.right, r.bottom);
-        }
+        PwRedraw(PlugWgFind(*p, id, false));
     } else if (!wcscmp(verb, L"screen")) {
         VhapField(cmd, L"id", id, 24);
         PlugScreen* s = PlugScreenOf(*p, id);
@@ -1080,17 +1380,19 @@ static void PlugScreenWatch()
     PlugSoundWatch();
     if (s_plugOwnP >= 0 && GetForegroundWindow() == s_wnd && IsWindowVisible(s_wnd))
         s_plugOwnP = s_plugOwnS = -1;   // VestaHome in front again without "back" (a key, the camera): just forgotten
-    for (int i = 0; i < s_uwCount; i++) {
+    if (s_pwDirty)
+        PlugWgRebuild();
+    for (int k = 0; k < s_pwCount; k++) {
         Plugin* pp = NULL;
-        PlugWidget* g = PlugWidgetOf(s_uw[i], &pp);
+        PlugWidget* g = PwAt(k, &pp);
         if (!g || !g->image || !g->view)
             continue;
         RECT r;
-        bool shown = s_screen == S_HOME && VhSeen() &&
-                     WgShown(WG_COUNT + i) && HomeRect(WG_COUNT + i, &r);
+        int id = WG_COUNT + s_uwCount + k;
+        bool shown = s_screen == S_HOME && VhSeen() && WgShown(id) && HomeRect(id, &r);
         if (shown != g->shown) {
             g->shown = shown;
-            PlugSend(*pp, L"widget.show	id=%s	value=%d", g->id, shown ? 1 : 0);
+            PlugSend(*pp, L"widget.show	id=%s	value=%d", PwIdOf(*g), shown ? 1 : 0);
         }
     }
     bool open = s_screen == S_PLUGIN || s_screen == S_PLUGTEXT;   // (the full text's window: over the screen)

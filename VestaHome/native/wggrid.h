@@ -28,6 +28,11 @@ void WgFromShapes(const int* shapes, int n, int maxPages, WgBox* out);
 // The ini's "key@page.col.row.WxH,...": the next item from v (key cut to cap); NULL at the end. *ok: it read well.
 const wchar_t* WgItemNext(const wchar_t* v, wchar_t* key, int cap, WgBox* b, bool* ok);
 void WgItemText(const wchar_t* key, const WgBox& b, wchar_t* out, int cap);
+// home.grid made: an item appended to out (a comma between; no room - left out whole); the items of old whose widget
+// is not known now (an add-on not connected yet, a card's widget) appended after them - their places kept.
+void WgGridAppend(wchar_t* out, int cap, const wchar_t* key, const WgBox& b);
+void WgGridKeep(const wchar_t* old, bool (*known)(const wchar_t* key), wchar_t* out, int cap);
+bool WgGridFind(const wchar_t* grid, const wchar_t* key, WgBox* b);   // a widget's place in it; false: none (b as it was)
 
 // The pixels: where cell i of count starts in a span from origin with gaps between (i = count: the span's end + gap);
 // the edge a point is nearest to (0..count: a cell's start, count the end).

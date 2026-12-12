@@ -8,14 +8,7 @@ static bool BarLeft() { return s_cfg.barLeft; }
 // Its place in home.grid as read (s_cfg.homeGrid), if there is one.
 static void HomeGridFind(const wchar_t* key, WgBox* b)
 {
-    wchar_t k[40];
-    WgBox t;
-    bool ok;
-    for (const wchar_t* v = WgItemNext(s_cfg.homeGrid, k, 40, &t, &ok); v; v = WgItemNext(v, k, 40, &t, &ok))
-        if (ok && !wcscmp(k, key)) {
-            *b = t;
-            return;
-        }
+    WgGridFind(s_cfg.homeGrid, key, b);
 }
 
 // The places of the widgets known now (s_cfg.homeBox), each made good (wggrid.cpp WgSettle) in their order: home.grid's;
@@ -46,32 +39,20 @@ static void HomeGridApply()
         s_cfg.homeBox[s_cfg.homeOrder[i]] = box[i];
 }
 
-static void GridAppend(wchar_t* out, int cap, const wchar_t* key, const WgBox& b)
-{
-    wchar_t item[64];
-    WgItemText(key, b, item, 64);
-    if ((int)(wcslen(out) + wcslen(item) + 2) < cap) {
-        if (out[0])
-            wcscat(out, L",");
-        wcscat(out, item);
-    }
-}
+static bool WgKnownKey(const wchar_t* k) { return WgKnown(k, (int)wcslen(k)); }
 
 // home.grid to save: the places of the widgets placed, then those of home.grid's not known now (a card's, an add-on's
 // not come yet: their places kept for when they come).
 static void HomeGridText()
 {
-    wchar_t out[800] = L"", k[40];
+    static wchar_t out[kHomeGrid];
+    out[0] = 0;
     for (int i = 0; i < WgCount(); i++) {
         int id = s_cfg.homeOrder[i];
         if (WgShown(id) && s_cfg.homeBox[id].page >= 0)
-            GridAppend(out, 800, WgKey(id), s_cfg.homeBox[id]);
+            WgGridAppend(out, kHomeGrid, WgKey(id), s_cfg.homeBox[id]);
     }
-    WgBox t;
-    bool ok;
-    for (const wchar_t* v = WgItemNext(s_cfg.homeGrid, k, 40, &t, &ok); v; v = WgItemNext(v, k, 40, &t, &ok))
-        if (ok && !WgKnown(k, (int)wcslen(k)))
-            GridAppend(out, 800, k, t);
+    WgGridKeep(s_cfg.homeGrid, WgKnownKey, out, kHomeGrid);
     wcscpy(s_cfg.homeGrid, out);
 }
 
@@ -88,12 +69,12 @@ static void WgShow(int id, bool show)
     b.page = WG_OFF;
     s_edMsg = NULL;
     if (show) {
-        s_cfg.homeHidden &= ~(1 << id);
+        s_cfg.homeHide[id] = false;
         if (!WgFirstFree(s_cfg.homeBox, WgCount(), id, w, h, page, kWgPages, &b) &&
             !WgFirstFree(s_cfg.homeBox, WgCount(), id, mw, mh, page, kWgPages, &b))
             wcscpy(s_status, s_edMsg = L"нет места на страницах главной");
     } else {
-        s_cfg.homeHidden |= 1 << id;
+        s_cfg.homeHide[id] = true;
     }
     SaveCfg();
 }
@@ -115,7 +96,7 @@ static void WgPlaceText(int id, wchar_t* out, int cap)
 // ---- arranging (S_WGEDIT)
 enum { TIMER_WGHOLD = 48, kWgHoldMs = 1000, kWgEdPer = 10, kWgFlipMs = 800 };
 static WgBox s_edUndo[kWgMax];   // as it was when arranging began ("Как было")
-static int   s_edUndoHidden;
+static bool  s_edUndoHide[kWgMax];
 static bool  s_edList;           // "Добавить": the list of all
 static int   s_edListPage;
 static DWORD s_edFlipTick;       // a widget carried to the screen's edge: the page turned then
@@ -132,7 +113,7 @@ static int HomeEditPages()   // the pages used and an empty one after them (to c
 static void HomeEditOpen()
 {
     memcpy(s_edUndo, s_cfg.homeBox, sizeof(s_edUndo));
-    s_edUndoHidden = s_cfg.homeHidden;
+    memcpy(s_edUndoHide, s_cfg.homeHide, sizeof(s_edUndoHide));
     s_edPage = s_homePage;
     s_edList = false;
     s_edMsg = NULL;
@@ -160,7 +141,7 @@ static void HomeEditDo(int action, int arg)
         break;
     case A_WGUNDO:
         memcpy(s_cfg.homeBox, s_edUndo, sizeof(s_edUndo));
-        s_cfg.homeHidden = s_edUndoHidden;
+        memcpy(s_cfg.homeHide, s_edUndoHide, sizeof(s_edUndoHide));
         SaveCfg();
         break;
     case A_WGDONE:

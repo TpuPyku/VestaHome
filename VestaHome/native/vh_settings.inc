@@ -19,7 +19,10 @@ static const int kWgNew = 1 << WG_MEDIA2 | 1 << WG_MEDIA3 | 1 << WG_SPEED2 | 1 <
 
 // The user's widgets (VHContent\VHWidgets\*.ini, UserWidgetsScan): ids after the built-in ones, keys
 // "u.<file name>". A script (MortScript) writes the data file, VestaHome only reads and draws it.
-enum { kWgUser = 8, kWgMax = WG_COUNT + kWgUser };
+// The add-ons' widgets (vh_plugins.inc, API 3: VestaTrip's sensors - dozens) after them: kWgPlug ids in all, each
+// id costs only its place and order here (its data: the add-on's own array, as many as it declared).
+enum { kWgUser = 8, kWgPlug = 160, kWgMax = WG_COUNT + kWgUser + kWgPlug };
+enum { kHomeRaw = 1200, kHomeGrid = 2400 };   // home.widgets / home.grid kept (characters)
 struct UserWg {
     wchar_t  key[40], title[40], dir[MAX_PATH], data[MAX_PATH], tap[MAX_PATH], start[MAX_PATH];
     wchar_t  file[MAX_PATH];        // its .ini's name (the text editor opens it)
@@ -38,9 +41,15 @@ struct UserWg {
 };
 static UserWg s_uw[kWgUser];
 static int    s_uwCount;
+static int    s_pwCount;   // the add-ons' widgets on the list (vh_plugins.inc PlugWidgetsAppend): ids after s_uw's
 
-static int WgCount() { return WG_COUNT + s_uwCount; }
-static const wchar_t* WgKey(int id) { return id < WG_COUNT ? kWgKey[id] : s_uw[id - WG_COUNT].key; }
+static int WgCount() { return WG_COUNT + s_uwCount + s_pwCount; }
+static int WgPlugOf(int id) { return id - WG_COUNT - s_uwCount; }   // an add-on widget's place on its list, < 0: not one
+static const wchar_t* PlugWgKey(int k);   // (vh_plugins.inc: "p:<add-on>.<widget>")
+static const wchar_t* WgKey(int id)
+{
+    return id < WG_COUNT ? kWgKey[id] : WgPlugOf(id) < 0 ? s_uw[id - WG_COUNT].key : PlugWgKey(WgPlugOf(id));
+}
 
 enum { kNmeaComMin = 5, kNmeaComMax = 9 };   // the navigators' port: its numbers
 
@@ -120,10 +129,10 @@ struct Cfg {
     long    accentRgb;                 // the accent of one's own, 0xRRGGBB (-1 never picked; accent == VTHEME_ACCENTS + 1)
     bool    barLeft;                   // "Панель: Слева" - the main screen's bar on the left (screen.bar=1)
     int     homeOrder[kWgMax];         // the main screen's widgets (WG_*, then the user's) in their order
-    wchar_t homeRaw[400];              // home.widgets as read: keeps the user widgets not found now (no card)
-    int     homeHidden;                // bit 1 << WG_*: hidden
+    wchar_t homeRaw[kHomeRaw];         // home.widgets as read: keeps the user widgets not found now (no card)
+    bool    homeHide[kWgMax];          // by id: hidden
     WgBox   homeBox[kWgMax];           // each widget's place on the 6 x 4 grid (wggrid.h), by id; page WG_OFF: none
-    wchar_t homeGrid[800];             // home.grid as read / written: "key@page.col.row.WxH,..." (a card's widget kept)
+    wchar_t homeGrid[kHomeGrid];       // home.grid as read / written: "key@page.col.row.WxH,..." (a card's widget kept)
     wchar_t uiScreen[16], uiSource[8];   // the screen and the source last seen (Resume*): "home", "radio"...
     wchar_t uiMedia[16];                 // the media's tab last seen: "music", "netradio", "bt"... (the nav bar)
     wchar_t btLast[18];                // the phone connected last, "A4:E2:87:98:D6:9F"
@@ -198,9 +207,10 @@ static void CfgDefaults()
     s_cfg.carSens[2] = 10;
     s_cfg.photoInterval = 5;
     s_cfg.photoAutoRot = true;
-    for (int i = 0; i < WG_COUNT; i++)
+    for (int i = 0; i < WG_COUNT; i++) {
         s_cfg.homeOrder[i] = i;
-    s_cfg.homeHidden = kWgNew;   // (the compact and the tall "now playing": the big one is there)
+        s_cfg.homeHide[i] = (kWgNew >> i & 1) != 0;   // (the compact and the tall "now playing": the big one is there)
+    }
     wcscpy(s_cfg.wifiApSsid, L"VestaHome");
     wcscpy(s_cfg.saverFile, L"Skin\\saver2.png");   // the example: the headlights
     s_cfg.camDist = 0;
@@ -549,15 +559,23 @@ static int  RadioCacheText(wchar_t* out, int cap);
 static void HomeGridApply();   // (vh_homegrid.inc: the places on the grid, again with the widgets known now)
 static void HomeGridText();    // (... and home.grid made of them)
 
+static bool PlugWgHiddenNew(int k);   // (vh_plugins.inc: declared hidden=1)
+
+// Not named in home.widgets: hidden until asked for - the new built-in ones (0.6, 1.0, 1.4), an add-on's hidden=1
+static bool WgNewHidden(int id)
+{
+    return id < WG_COUNT ? (kWgNew >> id & 1) != 0 : WgPlugOf(id) >= 0 && PlugWgHiddenNew(WgPlugOf(id));
+}
+
 static void HomeWidgetsLoad(const wchar_t* v)
 {
     if (v != s_cfg.homeRaw) {
-        wcsncpy(s_cfg.homeRaw, v, 399);
-        s_cfg.homeRaw[399] = 0;
+        wcsncpy(s_cfg.homeRaw, v, kHomeRaw - 1);
+        s_cfg.homeRaw[kHomeRaw - 1] = 0;
     }
     int n = 0;
     bool seen[kWgMax] = { false };
-    s_cfg.homeHidden = 0;
+    memset(s_cfg.homeHide, 0, sizeof(s_cfg.homeHide));
     while (*v) {
         while (*v == L' ' || *v == L',')
             v++;
@@ -571,16 +589,14 @@ static void HomeWidgetsLoad(const wchar_t* v)
             if (!seen[i] && (int)wcslen(WgKey(i)) == e - v && !wcsncmp(WgKey(i), v, e - v)) {
                 seen[i] = true;
                 s_cfg.homeOrder[n++] = i;
-                if (hide)
-                    s_cfg.homeHidden |= 1 << i;
+                s_cfg.homeHide[i] = hide;
             }
         v = e;
     }
     for (int i = 0; i < WgCount(); i++)
         if (!seen[i]) {
             s_cfg.homeOrder[n++] = i;
-            if (i < WG_COUNT && (kWgNew >> i & 1))   // new (0.6, 1.0, 1.4): hidden until asked for
-                s_cfg.homeHidden |= 1 << i;
+            s_cfg.homeHide[i] = WgNewHidden(i);
         }
     HomeGridApply();
 }
@@ -632,13 +648,15 @@ static void HomeWidgetsText(wchar_t* out, int cap)
     for (int i = 0; i < WgCount(); i++) {
         int id = s_cfg.homeOrder[i];
         wchar_t t[48];
-        _snwprintf(t, 48, L"%s%s%s", out[0] ? L"," : L"", s_cfg.homeHidden >> id & 1 ? L"-" : L"", WgKey(id));
-        if ((int)(wcslen(out) + wcslen(t)) < cap)
+        _snwprintf(t, 48, L"%s%s%s", out[0] ? L"," : L"", s_cfg.homeHide[id] ? L"-" : L"", WgKey(id));
+        t[47] = 0;
+        bool asNew = id >= WG_COUNT && s_cfg.homeHide[id] && WgNewHidden(id);   // (an add-on's dozens hidden as they
+        if (!asNew && (int)(wcslen(out) + wcslen(t)) < cap)                     // came: not written, hidden again)
             wcscat(out, t);
         HomeAbsentAfter(WgKey(id), (int)wcslen(WgKey(id)), out, cap);
     }
-    wcsncpy(s_cfg.homeRaw, out, 399);
-    s_cfg.homeRaw[399] = 0;
+    wcsncpy(s_cfg.homeRaw, out, kHomeRaw - 1);
+    s_cfg.homeRaw[kHomeRaw - 1] = 0;
 }
 
 // One internet over the air (the user 2026-12-03): an ini of before - the Wi-Fi's switch tells which; the OBD adapter's
@@ -663,8 +681,8 @@ static void LoadCfg()
         return;
     }
     char* p = Utf8Text(buf);
-    wchar_t line[400];
-    while (NextUtf8Line(&p, line, 400)) {
+    static wchar_t line[kHomeGrid + 32];   // (home.grid: the longest line)
+    while (NextUtf8Line(&p, line, kHomeGrid + 32)) {
         wchar_t* eq = line[0] != L'#' ? wcschr(line, L'=') : NULL;
         if (!eq)
             continue;
@@ -857,8 +875,8 @@ static void LoadCfg()
         } else if (!wcscmp(k, L"home.widgets")) {
             HomeWidgetsLoad(v);
         } else if (!wcscmp(k, L"home.grid")) {
-            wcsncpy(s_cfg.homeGrid, v, 799);
-            s_cfg.homeGrid[799] = 0;
+            wcsncpy(s_cfg.homeGrid, v, kHomeGrid - 1);
+            s_cfg.homeGrid[kHomeGrid - 1] = 0;
             HomeGridApply();
         } else if (!wcscmp(k, L"screen.theme")) {
             s_cfg.themeMode = _wtoi(v) % 3;
@@ -1010,12 +1028,14 @@ static void LoadCfg()
 // Written whole through a temporary file, like apps.txt.
 static void SaveCfg()
 {
-    wchar_t homeWg[400], countries[16];
-    HomeWidgetsText(homeWg, 400);
+    static wchar_t homeWg[kHomeRaw];
+    wchar_t countries[16];
+    HomeWidgetsText(homeWg, kHomeRaw);
     HomeGridText();
     CamNavList(s_cfg.camCountries, countries, 16);
-    static wchar_t text[12000];
-    int n = _snwprintf(text, 12000,
+    enum { kCfgText = 16000 };   // (home.widgets and home.grid: up to 3600 of it)
+    static wchar_t text[kCfgText];
+    int n = _snwprintf(text, kCfgText,
         L"# VestaHome settings (changed from its screens; the file is rewritten whole).\r\n"
         L"weather.provider=%S\r\nweather.key.owm=%s\r\nweather.key.yandex=%s\r\n"
         L"# Yandex requests made that day (its free tariff: 30 a day)\r\nweather.yandex.day=%d\r\nweather.yandex.count=%d\r\n"
@@ -1095,9 +1115,9 @@ static void SaveCfg()
         s_cfg.netPass, s_cfg.netAuto, s_cfg.phoneUsb, s_cfg.phoneAny, s_cfg.volAlgo, s_cfg.naviMix);
     if (n < 0)
         return;
-    n += RadioCacheText(text + n, 12000 - n);
+    n += RadioCacheText(text + n, kCfgText - n);
     {
-        int k = _snwprintf(text + n, 12000 - n, L"# screen.accent: the accent colour, a Lada Vesta paint code (Settings -> "
+        int k = _snwprintf(text + n, kCfgText - n, L"# screen.accent: the accent colour, a Lada Vesta paint code (Settings -> "
                            L"General -> Theme; 0 = the theme's own)\r\nscreen.accent=%d\r\n"
                            L"# screen.skin: the theme, a folder in VHContent\\Skin with its user_skin.ini (empty - the "
                            L"standard; shown from the next start)\r\nscreen.skin=%s\r\n"
@@ -1113,7 +1133,7 @@ static void SaveCfg()
         wchar_t rgb[8] = L"";
         if (s_cfg.accentRgb >= 0)
             _snwprintf(rgb, 8, L"%06lX", s_cfg.accentRgb);
-        int k = _snwprintf(text + n, 12000 - n, L"# screen.accentrgb: the accent of one's own, RRGGBB (screen.accent=-1; "
+        int k = _snwprintf(text + n, kCfgText - n, L"# screen.accentrgb: the accent of one's own, RRGGBB (screen.accent=-1; "
                            L"picked on the colour wheel)\r\nscreen.accentrgb=%s\r\n"
                            L"# screen.bar: the main screen's bar, 0 at the bottom, 1 on the left\r\nscreen.bar=%d\r\n"
                            L"# screen.saver.*: the picture dimmed by day / at night, %% (0..90); the clock's place, column "
@@ -1124,13 +1144,13 @@ static void SaveCfg()
         n += k > 0 ? k : 0;
     }
     {
-        int k = _snwprintf(text + n, 12000 - n, L"# home.grid: the main screen's widgets on its 6 x 4 grid, "
+        int k = _snwprintf(text + n, kCfgText - n, L"# home.grid: the main screen's widgets on its 6 x 4 grid, "
                            L"key@page.column.row.WIDTHxHEIGHT (from 0; arranged by holding a finger on the main screen)\r\n"
                            L"home.grid=%s\r\n", s_cfg.homeGrid);
         n += k > 0 ? k : 0;
     }
     {
-        int k = _snwprintf(text + n, 12000 - n, L"# car.odo: the odometer, km (typed in the trip widget's settings, then "
+        int k = _snwprintf(text + n, kCfgText - n, L"# car.odo: the odometer, km (typed in the trip widget's settings, then "
                            L"counted on; -1 not typed);\r\n# car.service.*: the last service (ТО): its km, its date "
                            L"yyyymmdd, the interval, km\r\ncar.odo=%.1f\r\ncar.service.km=%.0f\r\n"
                            L"car.service.date=%d\r\ncar.service.every=%d\r\n", s_cfg.odoKm, s_cfg.svcKm, s_cfg.svcYmd,
@@ -1138,37 +1158,37 @@ static void SaveCfg()
         n += k > 0 ? k : 0;
     }
     {
-        int k = _snwprintf(text + n, 12000 - n, L"# bt.virtualdown: Android's virtual call \"10000000\" (an app took the "
+        int k = _snwprintf(text + n, kCfgText - n, L"# bt.virtualdown: Android's virtual call \"10000000\" (an app took the "
                            L"car's microphone: Alice - WhatsApp's, Telegram's calls too) put down (0: a call as any)\r\n"
                            L"bt.virtualdown=%d\r\n", s_cfg.btVirtualDown ? 1 : 0);
         n += k > 0 ? k : 0;
-        k = _snwprintf(text + n, 12000 - n, L"# wifi.coex: the Wi-Fi driver's coexistence with Bluetooth, CoexEnable "
+        k = _snwprintf(text + n, kCfgText - n, L"# wifi.coex: the Wi-Fi driver's coexistence with Bluetooth, CoexEnable "
                        L"(Diagnostics; 1 as the firmware, 0 - the driver reloaded without it at each start)\r\n"
                        L"wifi.coex=%d\r\n", s_cfg.wifiCoex ? 1 : 0);
         n += k > 0 ? k : 0;
-        k = _snwprintf(text + n, 12000 - n, L"# net.mode: the internet over the air, wifi or pan (the BT modem: the "
+        k = _snwprintf(text + n, kCfgText - n, L"# net.mode: the internet over the air, wifi or pan (the BT modem: the "
                        L"Wi-Fi's radio kept off; Settings -> Network)\r\nnet.mode=%s\r\n",
                        s_cfg.netMode == NM_PAN ? L"pan" : L"wifi");
         n += k > 0 ? k : 0;
-        k = _snwprintf(text + n, 12000 - n, L"# time.gpsguard: GPS moves the clock 10 min at most (a false or jammed "
+        k = _snwprintf(text + n, kCfgText - n, L"# time.gpsguard: GPS moves the clock 10 min at most (a false or jammed "
                        L"GPS; after the start: not before time.saved, 30 days after it at most, 2 min steady);\r\n"
                        L"# time.saved: the clock last seen right (s since 1601, local; every 10 min): the start "
                        L"raises the clock to it\r\ntime.gpsguard=%d\r\ntime.saved=%I64d\r\n", s_cfg.gpsGuard ? 1 : 0,
                        s_cfg.timeSaved);
         n += k > 0 ? k : 0;
-        k = _snwprintf(text + n, 12000 - n, L"# rvc.lines: the camera's guide lines - 0 classic, 1 as the stock shell, "
+        k = _snwprintf(text + n, kCfgText - n, L"# rvc.lines: the camera's guide lines - 0 classic, 1 as the stock shell, "
                        L"2 modern, 3 modern with the wheels' tracks\r\nrvc.lines=%d\r\n", s_cfg.rvcLines);
         n += k > 0 ? k : 0;
         char fine[120];
         EqGainsText(s_cfg.eqFine, fine, sizeof(fine));
-        k = _snwprintf(text + n, 12000 - n, L"# eq.mode: 0 the stock equalizer (coarse, 3 bands), 1 ours (fine, 10 bands); "
+        k = _snwprintf(text + n, kCfgText - n, L"# eq.mode: 0 the stock equalizer (coarse, 3 bands), 1 ours (fine, 10 bands); "
                        L"eq.fine: its gains in tenths of a dB, 31 Hz ... 16 kHz; eq.coarse: the stock bands kept\r\n"
                        L"eq.mode=%d\r\neq.fine=%S\r\neq.coarse=%d,%d,%d\r\n", s_cfg.eqMode, fine, s_cfg.eqCoarse[0],
                        s_cfg.eqCoarse[1], s_cfg.eqCoarse[2]);
         n += k > 0 ? k : 0;
     }
     if (s_cfg.wifiCount) {
-        int k = _snwprintf(text + n, 12000 - n,
+        int k = _snwprintf(text + n, kCfgText - n,
                            L"# wifi.net: a known Wi-Fi network, name|password sealed with this unit's key\r\n");
         n += k > 0 ? k : 0;
     }
@@ -1179,7 +1199,7 @@ static void SaveCfg()
         if (s_cfg.tonesLocked)
             wcscpy(sealed, s_cfg.tonesSealed);
         if ((s_cfg.tonesLocked || (any && SecretSeal(open, sealed, 300))) && n < 11500) {
-            int k = _snwprintf(text + n, 12000 - n, L"# bt.tones: the keypad in a call - the saved tone sequences, "
+            int k = _snwprintf(text + n, kCfgText - n, L"# bt.tones: the keypad in a call - the saved tone sequences, "
                                L"sealed with this unit's key\r\nbt.tones=%s\r\n", sealed);
             n += k > 0 ? k : 0;
         }
@@ -1190,10 +1210,10 @@ static void SaveCfg()
             wcscpy(sealed, s_cfg.wifiSealed[i]);
         else if (!SecretSeal(s_cfg.wifiPass[i], sealed, 300))
             continue;   // never written open
-        int k = _snwprintf(text + n, 12000 - n, L"wifi.net=%s|%s\r\n", s_cfg.wifiSsid[i], sealed);
+        int k = _snwprintf(text + n, kCfgText - n, L"wifi.net=%s|%s\r\n", s_cfg.wifiSsid[i], sealed);
         n += k > 0 ? k : 0;
     }
-    text[n < 12000 ? n : 11999] = 0;
+    text[n < kCfgText ? n : kCfgText - 1] = 0;
     static char out[36000];
     int len = WideCharToMultiByte(CP_UTF8, 0, text, -1, out, sizeof(out), NULL, NULL);
     wchar_t path[MAX_PATH], tmp[MAX_PATH];

@@ -665,17 +665,35 @@ static void UserWidgetsScan()
 
 static bool PlugWidgetDraw(HDC dc, const UserWg& w, int x, int y, int ww, int hh);   // (vh_plugins.inc)
 
+// A widget's data as the user widgets show it (an add-on's text widget too): the state's lamp, the value big with
+// its unit and two lines under it; no value - the text bigger.
+static void WgValueBody(HDC dc, int x, int y, int ww, bool d, int state, const wchar_t* value, const wchar_t* unit,
+                        const wchar_t* text, const wchar_t* text2)
+{
+    COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
+    if (state) {
+        static const COLORREF dot[4] = { 0, kOk, kOrange, kStop };
+        Disc(dc, x + ww - 24, y + 21, 7, d ? kInk : dot[state]);
+    }
+    if (value[0]) {
+        int end = T(dc, x + 16, y + 96, value, 44, fg, 700, AL_START, ww - 32);
+        if (unit[0] && end + 8 < x + ww - 16)
+            T(dc, end + 8, y + 96, unit, 18, mg, 600, AL_START, x + ww - 16 - end - 8);
+        TWrap(dc, x + 16, y + 124, text, 15, mg, 400, ww - 32, 1, 0);
+        TWrap(dc, x + 16, y + 146, text2, 14, d ? kInk : kDim, 400, ww - 32, 1, 0);
+    } else {
+        int n = TWrap(dc, x + 16, y + 80, text, 19, fg, 700, ww - 32, 2, 24);
+        TWrap(dc, x + 16, y + 80 + n * 24 + 8, text2, 15, mg, 400, ww - 32, 2, 19);
+    }
+}
+
 static void WUser(HDC dc, int x, int y, int ww, int hh, int u)
 {
     const UserWg& w = s_uw[u];
     bool d = Widget(dc, x, y, ww, hh, w.title, w.ic, w.tap[0] ? A_USERWG : A_NONE, u);
     if (PlugWidgetDraw(dc, w, x, y, ww, hh))
-        return;   // an add-on's picture
+        return;   // OSMapsCE's before it runs
     COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
-    if (w.state) {
-        static const COLORREF dot[4] = { 0, kOk, kOrange, kStop };
-        Disc(dc, x + ww - 24, y + 21, 7, d ? kInk : dot[w.state]);
-    }
     int act = VhActionOf(w.tap);
     if (!w.have && act != VHA_NONE && act != VHA_REFRESH) {   // a button of VestaHome's action (tap=vh:...), no data
                                                                // of its own: what it does
@@ -692,17 +710,14 @@ static void WUser(HDC dc, int x, int y, int ww, int hh, int u)
         TWrap(dc, x + 16, y + 108, s, 14, mg, 400, ww - 32, 3, 18);
         return;
     }
-    if (w.value[0]) {
-        int end = T(dc, x + 16, y + 96, w.value, 44, fg, 700, AL_START, ww - 32);
-        if (w.unit[0] && end + 8 < x + ww - 16)
-            T(dc, end + 8, y + 96, w.unit, 18, mg, 600, AL_START, x + ww - 16 - end - 8);
-        TWrap(dc, x + 16, y + 124, w.text[0], 15, mg, 400, ww - 32, 1, 0);
-        TWrap(dc, x + 16, y + 146, w.text[1], 14, d ? kInk : kDim, 400, ww - 32, 1, 0);
-    } else {
-        int n = TWrap(dc, x + 16, y + 80, w.text[0], 19, fg, 700, ww - 32, 2, 24);
-        TWrap(dc, x + 16, y + 80 + n * 24 + 8, w.text[1], 15, mg, 400, ww - 32, 2, 19);
-    }
+    WgValueBody(dc, x, y, ww, d, w.state, w.value, w.unit, w.text[0], w.text[1]);
 }
+
+// (vh_plugins.inc: the add-ons' widgets, k-th on their list)
+static void PlugWgSizes(int k, int* w, int* h);
+static const wchar_t* PlugWgName(int k);
+static Icon PlugWgIcon(int k);
+static void WPlug(HDC dc, int x, int y, int w, int h, int k);
 
 // Each widget's size in the grid's cells (wggrid.h, 6 x 4 a page): as it comes and its least; it draws itself in any
 // rectangle not below that (the old ones: their old shape - a single 2 x 2, a double 4 x 2, a big one 4 x 4, a tall
@@ -730,6 +745,12 @@ static void WgSizes(int id, int* w, int* h, int* mw, int* mh)
         *mh = kWidgets[id].minH;
         return;
     }
+    if (WgPlugOf(id) >= 0) {   // an add-on's: cells= (API 3) or the old size=, its least too
+        PlugWgSizes(WgPlugOf(id), w, h);
+        *mw = *w;
+        *mh = *h;
+        return;
+    }
     const UserWg& u = s_uw[id - WG_COUNT];
     *w = *mw = u.big || u.wide ? 4 : 2;
     *h = *mh = u.big ? 4 : 2;
@@ -741,12 +762,35 @@ static int WgShapeOf(int id)   // the old layout's shape (wglayout.h): an ini of
     WgSizes(id, &w, &h, &mw, &mh);
     return w == 4 && h == 4 ? WS_BIG : w == 4 ? WS_WIDE : h == 4 ? WS_TALL : WS_ONE;
 }
-static const wchar_t* WgName(int id) { return id < WG_COUNT ? kWidgets[id].name : s_uw[id - WG_COUNT].title; }
-static Icon WgIcon(int id) { return id < WG_COUNT ? kWidgets[id].ic : s_uw[id - WG_COUNT].ic; }
+static void WgLabel(int id, const wchar_t** name, Icon* ic)   // its name and icon: built-in, an add-on's, the user's
+{
+    if (id < WG_COUNT)
+        *name = kWidgets[id].name, *ic = kWidgets[id].ic;
+    else if (WgPlugOf(id) >= 0)
+        *name = PlugWgName(WgPlugOf(id)), *ic = PlugWgIcon(WgPlugOf(id));
+    else
+        *name = s_uw[id - WG_COUNT].title, *ic = s_uw[id - WG_COUNT].ic;
+}
+static const wchar_t* WgName(int id)
+{
+    const wchar_t* n;
+    Icon ic;
+    WgLabel(id, &n, &ic);
+    return n;
+}
+static Icon WgIcon(int id)
+{
+    const wchar_t* n;
+    Icon ic;
+    WgLabel(id, &n, &ic);
+    return ic;
+}
 static void WgDraw(int id, HDC dc, int x, int y, int w, int h)
 {
     if (id < WG_COUNT)
         kWidgets[id].draw(dc, x, y, w, h);
+    else if (WgPlugOf(id) >= 0)
+        WPlug(dc, x, y, w, h, WgPlugOf(id));
     else
         WUser(dc, x, y, w, h, id - WG_COUNT);
 }
@@ -762,7 +806,7 @@ static bool WeatherWanted()   // its widget (or plate) shown, or the screen save
 
 static bool WgShown(int id)
 {
-    return !(s_cfg.homeHidden >> id & 1) && id != WG_CLIMATE;   // the climate: off for now (no data from the car)
+    return !s_cfg.homeHide[id] && id != WG_CLIMATE;   // the climate: off for now (no data from the car)
 }
 
 // The traffic plate's data: the user widget u.probki (its example probki.ini), -1 none.
@@ -924,12 +968,12 @@ static void ScrSetHome(HDC dc)
     Frame(dc, L"Главная · Виджеты");
     for (int i = s_setHomePage * kSetHomePer; i < n && i < s_setHomePage * kSetHomePer + kSetHomePer; i++) {
         int id = ids[i], j = i % kSetHomePer, x = 16 + j / 5 * 388, y = 68 + j % 5 * kRowStep;
-        bool shown = !(s_cfg.homeHidden >> id & 1);
+        bool shown = !s_cfg.homeHide[id];
         R(dc, x, y, 380, kRowH, 14, kPanel);   // a plate, as every list's row
         Ico(dc, WgIcon(id), x + 8, y + 11, 26, shown ? kOrange : kDim);
         wchar_t sub[64], place[24];
         WgPlaceText(id, place, 24);
-        if (id >= WG_COUNT && !wcsncmp(s_uw[id - WG_COUNT].key, L"p:", 2)) {   // an add-on's: nothing to edit
+        if (id >= WG_COUNT && !wcsncmp(WgKey(id), L"p:", 2)) {   // an add-on's: nothing to edit
             _snwprintf(sub, 64, L"дополнение · %s", place);
         } else if (id >= WG_COUNT) {
             _snwprintf(sub, 64, L"%s.ini · изменить · %s", s_uw[id - WG_COUNT].key + 2, place);

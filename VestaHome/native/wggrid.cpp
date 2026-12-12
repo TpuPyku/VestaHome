@@ -160,6 +160,63 @@ void WgItemText(const wchar_t* key, const WgBox& b, wchar_t* out, int cap)
     out[cap - 1] = 0;
 }
 
+void WgGridAppend(wchar_t* out, int cap, const wchar_t* key, const WgBox& b)
+{
+    wchar_t item[64];
+    WgItemText(key, b, item, 64);
+    if ((int)(wcslen(out) + wcslen(item) + 2) > cap)
+        return;
+    if (out[0])
+        wcscat(out, L",");
+    wcscat(out, item);
+}
+
+// Each good item of a home.grid text to fn (its key, its place) until fn says false: true - it did.
+typedef bool (*WgItemFn)(const wchar_t* key, const WgBox& b, void* ctx);
+static bool GridEach(const wchar_t* grid, WgItemFn fn, void* ctx)
+{
+    wchar_t k[40];
+    WgBox t;
+    bool ok;
+    for (const wchar_t* v = WgItemNext(grid, k, 40, &t, &ok); v; v = WgItemNext(v, k, 40, &t, &ok))
+        if (ok && !fn(k, t, ctx))
+            return true;
+    return false;
+}
+
+struct KeepCtx { bool (*known)(const wchar_t* key); wchar_t* out; int cap; };
+
+static bool KeepOne(const wchar_t* key, const WgBox& b, void* ctx)
+{
+    KeepCtx* c = (KeepCtx*)ctx;
+    if (!c->known(key))
+        WgGridAppend(c->out, c->cap, key, b);
+    return true;
+}
+
+void WgGridKeep(const wchar_t* old, bool (*known)(const wchar_t* key), wchar_t* out, int cap)
+{
+    KeepCtx c = { known, out, cap };
+    GridEach(old, KeepOne, &c);
+}
+
+struct FindCtx { const wchar_t* key; WgBox* b; };
+
+static bool FindOne(const wchar_t* key, const WgBox& b, void* ctx)   // false: this one (the search stops)
+{
+    FindCtx* c = (FindCtx*)ctx;
+    if (wcscmp(key, c->key))
+        return true;
+    *c->b = b;
+    return false;
+}
+
+bool WgGridFind(const wchar_t* grid, const wchar_t* key, WgBox* b)
+{
+    FindCtx c = { key, b };
+    return GridEach(grid, FindOne, &c);
+}
+
 int WgEdge(int i, int origin, int span, int count, int gap)
 {
     return origin + (2 * i * (span + gap) + count) / (2 * count);
