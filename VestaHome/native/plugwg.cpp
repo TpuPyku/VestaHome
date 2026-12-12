@@ -11,17 +11,14 @@ PwKind PwKindOf(const wchar_t* v)
     return !wcscmp(v, L"gauge") ? PW_GAUGE : !wcscmp(v, L"chart") ? PW_CHART : PW_TEXT;
 }
 
-// A whole number 1..most at *p, *p moved past it; false: not that.
+// One digit 1..most at *p, *p moved past it; false: not that.
 static bool Count(const wchar_t** p, int most, int* out)
 {
-    if (**p < L'1' || **p > L'9')
+    int n = **p - L'0';
+    if (n < 1 || n > most)
         return false;
-    wchar_t* end;
-    long n = wcstol(*p, &end, 10);
-    if (n > most)
-        return false;
-    *out = (int)n;
-    *p = end;
+    *out = n;
+    (*p)++;
     return true;
 }
 
@@ -73,7 +70,7 @@ int PwPoints(const wchar_t* v, float* out, int cap)
     bool ok;
     for (const wchar_t* p = v; NextPoint(&p, &x, &ok);)
         total += ok ? 1 : 0;
-    int skip = total > cap ? total - cap : 0, n = 0;
+    int skip = total - cap, n = 0;   // (the oldest left out)
     for (const wchar_t* p = v; NextPoint(&p, &x, &ok);)
         if (ok && skip-- <= 0)
             out[n++] = x;

@@ -44,6 +44,7 @@ static void TestCells()
     Check(!PwCells(L"0x1", &w, &h) && !PwCells(L"1x0", &w, &h) && !PwCells(L"-1x2", &w, &h), "none or below: refused");
     Check(!PwCells(L"2", &w, &h) && !PwCells(L"x2", &w, &h) && !PwCells(L"2x", &w, &h) && !PwCells(L"", &w, &h),
           "half of it: refused");
+    Check(!PwCells(L"10x1", &w, &h) && !PwCells(L"1x10", &w, &h) && !PwCells(L"7x1", &w, &h), "two digits: refused");
     Check(!PwCells(L"2x2x", &w, &h) && !PwCells(L"2x2 ", &w, &h) && w == 9, "something after it: refused");
 }
 
@@ -68,6 +69,7 @@ static void TestPoints()
           "a bad one and an empty one passed over");
     Check(PwPoints(L"1,2,3,4,5", p, 3) == 3 && Near(p[0], 3) && Near(p[1], 4) && Near(p[2], 5),
           "more than room: the newest kept");
+    Check(PwPoints(L"x,1,2,3,4", p, 3) == 3 && Near(p[0], 2) && Near(p[2], 4), "a bad one not counted for the newest");
     Check(PwPoints(L"-1.5,2", p, kPwPoints) == 2 && Near(p[0], -1.5f), "a minus");
     Check(PwPoints(L"1 , 2", p, kPwPoints) == 2 && Near(p[1], 2), "spaces round the commas");
 }
@@ -128,7 +130,10 @@ static void TestRange()
     PwRange(none, zero, 1, &lo, &hi);
     Check(Near(lo, -1) && Near(hi, 1), "flat at zero: one round it");
     PwRange(none, p, 0, &lo, &hi);
-    Check(hi > lo, "no data: still a scale");
+    Check(Near(lo, -0.1f) && Near(hi, 1.1f), "no data: 0..1 with its room (the array not read)");
+    float near[2] = { 1, 6 };
+    PwRange(none, near, 2, &lo, &hi);
+    Check(Near(lo, 0.5f) && Near(hi, 6.5f), "a small spread: a tenth of it, not of the value");
     PwScale onlyHi = none;
     onlyHi.hi = 5;
     onlyHi.hasHi = true;
@@ -164,6 +169,10 @@ static void TestNumText()
     Check(!wcscmp(s, L"0"), "nearly zero: zero, no minus");
     PwNumText(11.85f, s, 16);
     Check(!wcscmp(s, L"11,9"), "rounded to one decimal");
+    PwNumText(2566, s, 3);
+    Check(!wcscmp(s, L"25"), "cut to its room");
+    PwNumText(7.4f, s, 3);
+    Check(!wcscmp(s, L"7,"), "a decimal cut to its room");
 }
 
 static void TestSpan()
@@ -181,6 +190,14 @@ static void TestSpan()
     Check(!wcscmp(s, L"1 мин"), "a minute and a half: the minutes");
     PwSpanText(0, s, 24);
     Check(!s[0], "none: nothing");
+    PwSpanText(1, s, 24);
+    Check(!wcscmp(s, L"1 с"), "one second");
+    PwSpanText(59, s, 24);
+    Check(!wcscmp(s, L"59 с"), "the last of the seconds");
+    PwSpanText(60, s, 24);
+    Check(!wcscmp(s, L"1 мин"), "a minute");
+    PwSpanText(5400, s, 4);
+    Check(!wcscmp(s, L"1 ч"), "cut to its room");
 }
 
 int main()

@@ -250,6 +250,10 @@ static void TestKeep()
     WgGridAppend(just, 32, L"speed", B(0, 0, 0, 2, 2));
     WgGridAppend(just, 32, L"media", B(1, 2, 0, 4, 4));
     Check(!wcscmp(just, L"speed@0.0.0.2x2,media@1.2.0.4x4"), "the room just enough (the comma, the zero): in");
+    wchar_t less[31] = L"";
+    WgGridAppend(less, 31, L"speed", B(0, 0, 0, 2, 2));
+    WgGridAppend(less, 31, L"media", B(1, 2, 0, 4, 4));
+    Check(!wcscmp(less, L"speed@0.0.0.2x2"), "one short of it: left out");
     wchar_t none[40] = L"";
     WgGridKeep(L"p:A.b@0.0.0.1x1", KnownNow, none, 40);
     Check(!wcscmp(none, L"p:A.b@0.0.0.1x1"), "into an empty text: no comma first");
