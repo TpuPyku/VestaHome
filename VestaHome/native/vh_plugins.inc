@@ -403,6 +403,12 @@ static PlugWidget* PwAt(int k, Plugin** pp = NULL)
     return &s_plug[s_pwRef[k].p].wg[s_pwRef[k].k];
 }
 
+static const wchar_t* WgKindWord(int id)   // an add-on widget's look on the lists: "круг · ", "график · ", ""
+{
+    const PlugWidget* g = PwAt(WgPlugOf(id));
+    return !g ? L"" : g->kind == PW_GAUGE ? L"круг · " : g->kind == PW_CHART ? L"график · " : L"";
+}
+
 static int PwListId(const PlugWidget* g)   // its id on the list, -1 not there yet
 {
     for (int k = 0; k < s_pwCount; k++)

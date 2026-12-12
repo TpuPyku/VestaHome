@@ -971,8 +971,8 @@ static void ScrSetHome(HDC dc)
         bool shown = !s_cfg.homeHide[id];
         R(dc, x, y, 380, kRowH, 14, kPanel);   // a plate, as every list's row
         Ico(dc, WgIcon(id), x + 8, y + 11, 26, shown ? kOrange : kDim);
-        wchar_t sub[64], place[24];
-        WgPlaceText(id, place, 24);
+        wchar_t sub[64], place[32];
+        WgPlaceText(id, place, 32);
         if (id >= WG_COUNT && !wcsncmp(WgKey(id), L"p:", 2)) {   // an add-on's: nothing to edit
             _snwprintf(sub, 64, L"дополнение · %s", place);
         } else if (id >= WG_COUNT) {

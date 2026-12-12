@@ -79,7 +79,10 @@ static void WgShow(int id, bool show)
     SaveCfg();
 }
 
-// "2 × 2 · стр. 1", hidden: "2 × 2 · скрыт" (the size it comes in)
+static const wchar_t* WgKindWord(int id);   // (vh_plugins.inc: an add-on's gauge / chart)
+
+// "2 × 2 · стр. 1", hidden: "2 × 2 · скрыт" (the size it comes in); an add-on's gauge or chart says so first (its
+// title is the sensor's alone, the user 2026-12-13)
 static void WgPlaceText(int id, wchar_t* out, int cap)
 {
     int w, h, mw, mh;
@@ -87,9 +90,9 @@ static void WgPlaceText(int id, wchar_t* out, int cap)
     const WgBox& b = s_cfg.homeBox[id];
     bool on = WgShown(id) && b.page >= 0;
     if (on)
-        _snwprintf(out, cap, L"%d × %d · стр. %d", b.w, b.h, b.page + 1);
+        _snwprintf(out, cap, L"%s%d × %d · стр. %d", WgKindWord(id), b.w, b.h, b.page + 1);
     else
-        _snwprintf(out, cap, L"%d × %d · скрыт", w, h);
+        _snwprintf(out, cap, L"%s%d × %d · скрыт", WgKindWord(id), w, h);
     out[cap - 1] = 0;
 }
 
