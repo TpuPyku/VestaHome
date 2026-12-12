@@ -214,8 +214,40 @@ static void TestPixels()
     Check(WgEdgeAt(-50, 16, 768, 6, 8) == 0 && WgEdgeAt(900, 16, 768, 6, 8) == 6, "outside: the nearest end");
 }
 
+static bool KnownNow(const wchar_t* key)   // the widgets known now in TestKeep
+{
+    return !wcscmp(key, L"speed") || !wcscmp(key, L"media");
+}
+
+// home.grid saved: the places known now, then the old text's items of widgets not known now (an add-on not come yet,
+// a card's widget) - kept for when they come
+static void TestKeep()
+{
+    wchar_t out[80] = L"";
+    WgGridAppend(out, 80, L"speed", B(0, 0, 0, 2, 2));
+    WgGridAppend(out, 80, L"media", B(1, 2, 0, 4, 4));
+    Check(!wcscmp(out, L"speed@0.0.0.2x2,media@1.2.0.4x4"), "the places, a comma between");
+    WgGridKeep(L"speed@3.0.0.1x1,p:Trip.s.rpm@0.5.3.1x1,bad@x,u.fuel@2.0.0.2x2", KnownNow, out, 80);
+    Check(!wcscmp(out, L"speed@0.0.0.2x2,media@1.2.0.4x4,p:Trip.s.rpm@0.5.3.1x1,u.fuel@2.0.0.2x2"),
+          "the unknown ones kept, the known one's old place and a broken item not");
+    wchar_t small[24] = L"";
+    WgGridAppend(small, 24, L"speed", B(0, 0, 0, 2, 2));
+    WgGridAppend(small, 24, L"media", B(1, 2, 0, 4, 4));
+    Check(!wcscmp(small, L"speed@0.0.0.2x2"), "no room for an item: left out whole");
+    wchar_t just[32] = L"";
+    WgGridAppend(just, 32, L"speed", B(0, 0, 0, 2, 2));
+    WgGridAppend(just, 32, L"media", B(1, 2, 0, 4, 4));
+    Check(!wcscmp(just, L"speed@0.0.0.2x2,media@1.2.0.4x4"), "the room just enough (the comma, the zero): in");
+    wchar_t none[40] = L"";
+    WgGridKeep(L"p:A.b@0.0.0.1x1", KnownNow, none, 40);
+    Check(!wcscmp(none, L"p:A.b@0.0.0.1x1"), "into an empty text: no comma first");
+    WgGridKeep(L"", KnownNow, none, 40);
+    Check(!wcscmp(none, L"p:A.b@0.0.0.1x1"), "nothing old: nothing added");
+}
+
 int main()
 {
+    TestKeep();
     TestOnGrid();
     TestOverlap();
     TestFree();

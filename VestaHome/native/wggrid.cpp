@@ -160,6 +160,27 @@ void WgItemText(const wchar_t* key, const WgBox& b, wchar_t* out, int cap)
     out[cap - 1] = 0;
 }
 
+void WgGridAppend(wchar_t* out, int cap, const wchar_t* key, const WgBox& b)
+{
+    wchar_t item[64];
+    WgItemText(key, b, item, 64);
+    if ((int)(wcslen(out) + wcslen(item) + 2) > cap)
+        return;
+    if (out[0])
+        wcscat(out, L",");
+    wcscat(out, item);
+}
+
+void WgGridKeep(const wchar_t* old, bool (*known)(const wchar_t* key), wchar_t* out, int cap)
+{
+    wchar_t k[40];
+    WgBox t;
+    bool ok;
+    for (const wchar_t* v = WgItemNext(old, k, 40, &t, &ok); v; v = WgItemNext(v, k, 40, &t, &ok))
+        if (ok && !known(k))
+            WgGridAppend(out, cap, k, t);
+}
+
 int WgEdge(int i, int origin, int span, int count, int gap)
 {
     return origin + (2 * i * (span + gap) + count) / (2 * count);
