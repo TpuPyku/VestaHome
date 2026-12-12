@@ -95,6 +95,46 @@ float PwGaugeShare(const PwScale& s, float v)
     return Share(v, s.hasLo ? s.lo : 0, s.hasHi ? s.hi : 100);
 }
 
+static int Min(int a, int b) { return a < b ? a : b; }
+static int Max(int a, int b) { return a > b ? a : b; }
+
+int PwChord(int ri, int dy)
+{
+    int q = ri * ri - dy * dy;
+    return q <= 0 ? 0 : 2 * (int)sqrt((double)q);
+}
+
+// The arc's sizes: the scale's dot 1, the track's dot 3 at r - 10; the unit 12 px, 6 under the number; min / max 11 px
+// (cap 8) beside the track's ends, inside the arc's opening, kPwGap over them the block's bottom.
+enum { kTrack = 10, kTrackDot = 3, kUnit = 12, kUnitGap = 6, kLabelCap = 8, kMargin = 8, kBigMax = 64, kBigMin = 12 };
+
+// The number (cap height 0.72 of its size) and the unit under it as one block in the middle of the arc; false: either
+// wider than the inner circle's chord at its top or bottom, or its bottom past most (from cy).
+static bool GaugeFits(PwGauge* g, int ri, int most, int big, int vw, bool unit)
+{
+    int cap = big * 72 / 100, block = cap + (unit ? kUnitGap + kUnit : 0), top = -block / 2;
+    g->big = big;
+    g->base = g->cy + top + cap;
+    g->ubase = g->base + kUnitGap + kUnit * 3 / 4;
+    g->uw = unit ? PwChord(ri, top + block) : 0;   // (its bottom: further from cy than its top)
+    return top + block <= most && vw <= Min(PwChord(ri, top), PwChord(ri, top + cap));
+}
+
+void PwGaugeLayout(int x, int y, int w, int h, const wchar_t* v, bool unit, PwWidthFn width, void* ctx, PwGauge* g)
+{
+    int fw = w - 2 * kMargin, fh = h - kPwCaption - kMargin;
+    int r = Min(fw / 2 - 1, (fh + 1) * 2 / 3), end = (r - kTrack) / 2;   // end: the track's ends under cy
+    g->r = r;
+    g->cx = x + w / 2;
+    g->cy = y + kPwCaption + (fh - (r + 1 + end + kTrackDot)) / 2 + r + 1;
+    g->ex = (r - kTrack) * 866 / 1000;
+    g->ly = g->cy + end + kLabelCap / 2;
+    int ri = r - kTrack - kTrackDot - kPwGap, most = end - kLabelCap / 2 - kPwGap;
+    int big = Max(kBigMin, Min(kBigMax, r * 2 / 3));
+    while (!GaugeFits(g, ri, most, big, width(ctx, v, big), unit) && big > kBigMin)
+        big--;
+}
+
 void PwMinMax(const float* p, int n, float* mn, float* mx)
 {
     *mn = *mx = p[0];

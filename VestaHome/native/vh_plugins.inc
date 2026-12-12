@@ -991,11 +991,17 @@ static void PlugSmallDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int 
 
 static int ArcDeg(float share) { return 150 + (int)(240 * share + 0.5f); }   // the arc: 150..390 degrees
 
-// The arc (as «Скорость»'s): the scale with its warning part in "stop", the track lit up to the number (in "stop"
-// past warn / warnlow), the value in the middle, its unit under it, min and max at the ends.
+static int GaugeWidth(void* dc, const wchar_t* s, int size) { return TextWidth((HDC)dc, s, size, 700); }
+
+// The arc (as «Скорость»'s) over the card under its caption (plugwg PwGaugeLayout): the scale with its warning part in
+// "stop", the track lit up to the number (in "stop" past warn / warnlow), the value in the middle, its unit under it,
+// min and max beside the track's ends.
 static void PlugGaugeDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int h, bool d)
 {
-    int r = (w - 40) / 2 < (h - 42) / 2 ? (w - 40) / 2 : (h - 42) / 2, cx = x + w / 2, cy = y + 38 + r;
+    const wchar_t* v = g.value[0] ? g.value : L"—";
+    PwGauge a;
+    PwGaugeLayout(x, y, w, h, v, g.unit[0] != 0, GaugeWidth, dc, &a);
+    int r = a.r, cx = a.cx, cy = a.cy;
     PwScale s = g.sc;
     s.lo = s.hasLo ? s.lo : 0;
     s.hi = s.hasHi ? s.hi : 100;
@@ -1009,18 +1015,14 @@ static void PlugGaugeDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int 
         ArcDots(dc, cx, cy, r - 10, 150, ArcDeg(PwGaugeShare(s, g.sc.warnLow)), 3, 3, zone);
     if (g.hasNum && PwGaugeShare(s, g.num) > 0)
         ArcDots(dc, cx, cy, r - 10, 150, ArcDeg(PwGaugeShare(s, g.num)), 3, 3, d ? kInk : PwAlarm(g) ? kStop : kOrange);
-    const wchar_t* v = g.value[0] ? g.value : L"—";
-    int big = r * 2 / 3 < 28 ? 28 : r * 2 / 3 > 64 ? 64 : r * 2 / 3;
-    while (big > 18 && TextWidth(dc, v, big, 700) > 2 * r - 36)   // ("2 566": inside the track)
-        big -= 2;
-    T(dc, cx, cy + big * 3 / 10, v, big, d ? kInk : g.hasNum ? kText : kDim, 700, AL_MID, 2 * r - 24);
-    T(dc, cx, cy + big * 3 / 10 + 20, g.unit, 12, d ? kInk : kMuted, 400, AL_MID, 2 * r - 24);
+    T(dc, cx, a.base, v, a.big, d ? kInk : g.hasNum ? kText : kDim, 700, AL_MID);
+    if (g.unit[0])
+        T(dc, cx, a.ubase, g.unit, 12, d ? kInk : kMuted, 400, AL_MID, a.uw);
     wchar_t n[16];
-    int ex = r * 866 / 1000, ey = cy + r / 2 + 16;
     PwNumText(s.lo, n, 16);
-    T(dc, cx - ex, ey, n, 11, d ? kInk : kDim, 400, AL_MID);
+    T(dc, cx - a.ex + 7, a.ly, n, 11, d ? kInk : kDim, 400, AL_START, a.ex - 12);
     PwNumText(s.hi, n, 16);
-    T(dc, cx + ex, ey, n, 11, d ? kInk : kDim, 400, AL_MID);
+    T(dc, cx + a.ex - 7, a.ly, n, 11, d ? kInk : kDim, 400, AL_END, a.ex - 12);
 }
 
 // The chart's line over its area, the newest point marked; points evenly from left to right.
