@@ -51,8 +51,8 @@ static void EqModeSet(int mode)
     VLog(L"эквалайзер: %s", mode ? L"точный (VestaHome)" : L"грубый (штатный)");
 }
 
-// The fine sliders: x 268 + band * 50, from y kFineY (+12 dB) down kFineH (-12 dB); a tap or a drag, 0.5 dB a step.
-enum { kFineX = 290, kFineDX = 52, kFineY = kEqSliderY, kFineH = kEqSliderH };
+// The fine sliders: x 80 + band * 72 (the settings' whole width, 2026-12-11), from y kFineY (+12 dB) down kFineH (-12 dB); a tap or a drag, 0.5 dB a step.
+enum { kFineX = 80, kFineDX = 72, kFineY = kEqSliderY, kFineH = kEqSliderH };
 
 static void EqFineAt(int band, int y, bool done)
 {
@@ -67,7 +67,7 @@ static void EqFineAt(int band, int y, bool done)
         s_owed = true;
         int x = kFineX + band * kFineDX;
         RedrawArea(x - kFineDX / 2, kFineY - 34, x + kFineDX / 2, kFineY + kFineH + 16);
-        RedrawArea(256, 108, 784, 152);
+        RedrawArea(16, 108, 784, 152);
     }
     if (s_owed && (done || GetTickCount() - s_applied >= 100)) {
         s_owed = false;
@@ -90,7 +90,7 @@ static void EqFineDraw(HDC dc)
     static const wchar_t* kHz[EQ_BANDS] = { L"31", L"62", L"125", L"250", L"500", L"1к", L"2к", L"4к", L"8к", L"16к" };
     for (int p = 0; p < EQ_PRESETS; p++) {
         bool cur = !memcmp(s_cfg.eqFine, EqPresetGains(p), sizeof(s_cfg.eqFine));
-        Button(dc, 256 + p * 104, 112, 98, 36, EqPresetName(p), cur ? B_SEL : B_N, IC_NONE, 13, 0,
+        Button(dc, 42 + p * 146, 112, 140, 36, EqPresetName(p), cur ? B_SEL : B_N, IC_NONE, 13, 0,
                A_EQFPRESET, p);
     }
     for (int i = 0; i < EQ_BANDS; i++) {

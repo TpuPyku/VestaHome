@@ -1641,6 +1641,21 @@ static void GpsStatusText(wchar_t* s, int n, bool brief = false);
 // "About the system".
 static const wchar_t* AccentName();   // (with the settings' data)
 
+// The settings' first screen: the sections' tiles, 5 x 2 (the Dusk mockup 05_settings, the user 2026-12-11: an icon,
+// its name under it); a tap opens the section's page over it (its "back" returns here).
+static void ScrSettings(HDC dc)
+{
+    Frame(dc, L"Настройки");
+    for (int i = 0; i < 10; i++) {
+        int x = 16 + (i % 5) * 156, y = 64 + (i / 5) * 170;
+        bool d = Zone(x, y, 148, 162, A_SCREEN, kSetSections[i].to);
+        RSel(dc, x, y, 148, 162, 18, false, d);
+        COLORREF fg = d ? kInk : kText;
+        Ico(dc, kSetSections[i].ic, x + 50, y + 40, 48, fg);
+        T(dc, x + 74, y + 128, kSetSections[i].label, 16, fg, 700, AL_MID, 140);
+    }
+}
+
 static void ScrSetGeneral(HDC dc)
 {
     static const wchar_t* fmt[2] = { L"12", L"24" };
@@ -1656,7 +1671,7 @@ static void ScrSetGeneral(HDC dc)
         _snwprintf(tz, 16, L"UTC%c%d", m < 0 ? L'-' : L'+', abs(m) / 60);
     _snwprintf(hh, 8, L"%02d", t.wHour);
     _snwprintf(mm, 8, L"%02d", t.wMinute);
-    Settings(dc, S_SETTINGS);
+    Settings(dc, S_SET_GENERAL);
     int y = SetScrollBegin(dc, 8);
     SetRowS(dc, y, L"Часовой пояс", now);
     Stepper(dc, 464, y + 6 + kSetPad, 248, tz, 44, 19, A_TZ);
@@ -1764,7 +1779,7 @@ static void ScrSetBt(HDC dc)
                                     : pw == BT_POW_OFF ? L"выключен — телефоны не подключаются" : L"включён");
         Toggle(dc, 640, y + 10 + kSetPad, T_BT);
         if (pw != BT_POW_ON) {
-            EmptyList(dc, 264, y + 100, 440, L"Сопряжённые телефоны сохраняются",
+            EmptyList(dc, 40, y + 100, 660, L"Сопряжённые телефоны сохраняются",
                       L"после включения последний подключится сам (с автосоединением)");
             SetScrollEnd(dc);
             return;
@@ -1831,7 +1846,7 @@ static void ScrSetBt(HDC dc)
             Button(dc, 560, 126, 200, 44, L"Включить", B_N, IC_BT, 15, 22, A_BTMUSIC);
         // no proxy Bluetooth (not installed or not started - the HU 2026-11-10): no shell under our stub to pair in
         SetRow(dc, 176, L"Сопряжение и подключение", L"недоступно: Bluetooth не запущен", true);
-        EmptyList(dc, 264, 268, 500, L"Bluetooth не запущен",
+        EmptyList(dc, 40, 268, 700, L"Bluetooth не запущен",
                   L"Его запускает загрузчик VestaHome: VestaHomeInstall → «Установить»");
     }
 }
@@ -1857,10 +1872,10 @@ static void ScrBtPaired(HDC dc)
     }
     int n = bt.paired < BT_PAIRED ? bt.paired : BT_PAIRED;
     if (!n)
-        EmptyList(dc, 264, 100, 500, L"Сопряжённых нет", L"новый телефон — кнопка ниже");
-    Button(dc, 256, 340, 220, 40, L"+ Новый телефон", B_N, IC_NONE, 15, 0, A_SCREEN, S_BT_PAIRNEW);
+        EmptyList(dc, 40, 100, 700, L"Сопряжённых нет", L"новый телефон — кнопка ниже");
+    Button(dc, 32, 340, 220, 40, L"+ Новый телефон", B_N, IC_NONE, 15, 0, A_SCREEN, S_BT_PAIRNEW);
     s_pairedList.content = n * kRowStep;
-    ScrollBegin(dc, s_pairedList, 256, 72, 712, 328);
+    ScrollBegin(dc, s_pairedList, 32, 72, 712, 328);
     for (int i = 0; i < n; i++) {   // the rows as every list's: plates of kRowH (Wi-Fi's)
         int y = 72 + i * kRowStep - s_pairedList.pos;
         if (y + kRowH <= 72 || y >= 328)
@@ -1870,9 +1885,9 @@ static void ScrBtPaired(HDC dc)
         bool on = !strcmp(bt.pairedAddr[i], bt.devAddr) && bt.hf >= 1;
         _snwprintf(sub, 64, L"%S%s", bt.pairedAddr[i], on ? L" · подключён" : L"");
         sub[63] = 0;
-        RSel(dc, 256, y, 456, kRowH, 10, on, false, kPanel2);
-        T(dc, 272, y + 23, nm[0] ? nm : L"без имени", 18, on ? kOrange : kText, 700, AL_START, 186);
-        T(dc, 272, y + 44, sub, 14, on ? kOrange : kMuted, 400, AL_START, 186);
+        RSel(dc, 32, y, 680, kRowH, 10, on, false, kPanel2);
+        T(dc, 48, y + 23, nm[0] ? nm : L"без имени", 18, on ? kOrange : kText, 700, AL_START, 400);
+        T(dc, 48, y + 44, sub, 14, on ? kOrange : kMuted, 400, AL_START, 400);
         // this phone connected now / let go (the user 2026-12-01: another paired phone at once)
         Button(dc, 466, y + 9, 112, 34, on ? L"Отключить" : L"Подключить", B_N, IC_NONE, 13, 0, A_BTPAIRCONN, i);
         Button(dc, 584, y + 9, 112, 34, s_pairedAsk == i ? L"Точно?" : L"Удалить", s_pairedAsk == i ? B_SEL : B_N,
@@ -1991,9 +2006,9 @@ static void ScrSetObd(HDC dc)
     if (ObdSearchBlocked(o.state))
         wcscpy(s, L"идёт подключение к OBDII");
     SetRow(dc, 64, L"OBD-адаптер (ELM327)", s);
-    T(dc, 264, 322, BtOwner() == BTO_OBD ? L"Bluetooth у адаптера: телефон отключён, «Отключить» вернёт его"
+    T(dc, 40, 322, BtOwner() == BTO_OBD ? L"Bluetooth у адаптера: телефон отключён, «Отключить» вернёт его"
                                          : L"Bluetooth у телефона: «Подключить» отключит телефон", 13, kMuted, 400,
-      AL_START, 504);
+      AL_START, 728);
     bool searching = s_obdEvSeen >= 0 && GetTickCount() - s_obdSearchTick < 15000;
     ObdSearchButton(dc, proxy, searching, o.state);
     if (o.state == OBD_ON && !searching) {   // connected: no pairing to do - listening to one ID instead (2026-11-29)
@@ -2006,18 +2021,18 @@ static void ScrSetObd(HDC dc)
             BtText(s_obdFound[i].name, nm, 48);
         else
             MultiByteToWideChar(CP_ACP, 0, s_obdFound[i].addr, -1, nm, 48);
-        Button(dc, 256 + (i % 2) * 260, 124 + (i / 2) * 46, 252, 40, nm,
+        Button(dc, 32 + (i % 2) * 372, 124 + (i / 2) * 46, 364, 40, nm,
                !strcmp(s_obdFound[i].addr, addr) ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPICK, i);
     }
     if (!s_obdFoundN && o.state != OBD_ON)
-        T(dc, 264, 168, !proxy ? L"Bluetooth не запущен (загрузчик)"
+        T(dc, 40, 168, !proxy ? L"Bluetooth не запущен (загрузчик)"
                      : searching ? L"ищу устройства (около 10 с)…"
-                     : L"адаптер в разъём OBD, зажигание включено, затем НАЙТИ", 15, kMuted, 400, AL_START, 500);
-    T(dc, 264, 296, L"PIN", 15, kMuted, 700);
+                     : L"адаптер в разъём OBD, зажигание включено, затем НАЙТИ", 15, kMuted, 400, AL_START, 724);
+    T(dc, 40, 296, L"PIN", 15, kMuted, 700);
     for (int i = 0; i < 2; i++) {
         wchar_t p[8];
         MultiByteToWideChar(CP_ACP, 0, kObdPins[i], -1, p, 8);
-        Button(dc, 304 + i * 88, 270, 80, 40, p, i == s_obdPin ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPIN, i);
+        Button(dc, 80 + i * 88, 270, 80, 40, p, i == s_obdPin ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPIN, i);
     }
     bool can = addr[0] != 0;
     bool busy = !ObdOverTcp() && (o.state == OBD_CONNECTING || o.state == OBD_ON);   // (Bluetooth's link)
@@ -2035,13 +2050,13 @@ static void ScrSetObd(HDC dc)
         _snwprintf(s, 160, L"обороты %s · скорость %s км/ч · ОЖ %s °C · %s", v[0], v[1], v[2],
                    o.volt[0] ? o.volt : L"—");
         s[159] = 0;
-        T(dc, 264, y, s, 17, kOrange, 700, AL_START, 504);
+        T(dc, 40, y, s, 17, kOrange, 700, AL_START, 728);
         y += 22;
         first = 2;
     }
     for (int i = first; i < kObdLines; i++, y += 18)
         if (o.lines[i][0])
-            T(dc, 264, y, o.lines[i], 13, kMuted, 400, AL_START, 504);
+            T(dc, 40, y, o.lines[i], 13, kMuted, 400, AL_START, 728);
 }
 
 // Settings -> Bluetooth -> Paired -> "+ НОВЫЙ ТЕЛЕФОН" (2026-10-22, the user: pairing in VestaHome): the stack's
@@ -2163,33 +2178,33 @@ static void ScrBtPairNew(HDC dc)
             BtText(s_obdFound[i].name, nm, 48);
         else
             MultiByteToWideChar(CP_ACP, 0, s_obdFound[i].addr, -1, nm, 48);
-        Button(dc, 256 + (i % 2) * 260, 124 + (i / 2) * 46, 252, 40, nm,
+        Button(dc, 32 + (i % 2) * 372, 124 + (i / 2) * 46, 364, 40, nm,
                !strcmp(s_obdFound[i].addr, s_pnAddr) ? B_SEL : B_N, IC_NONE, 15, 0, A_PNPICK, i);
     }
     if (!proxy)
-        T(dc, 264, 168, L"Bluetooth не запущен (загрузчик VestaHome)", 15, kMuted, 400, AL_START, 500);
+        T(dc, 40, 168, L"Bluetooth не запущен (загрузчик VestaHome)", 15, kMuted, 400, AL_START, 724);
     else if (!s_obdFoundN && !searching)
-        T(dc, 264, 168, L"Устройства не найдены", 15, kMuted, 400, AL_START, 500);
+        T(dc, 40, 168, L"Устройства не найдены", 15, kMuted, 400, AL_START, 724);
     bool can = proxy && s_pnAddr[0];
-    T(dc, 264, 296, L"PIN", 15, kMuted, 700);
+    T(dc, 40, 296, L"PIN", 15, kMuted, 700);
     for (int i = 0; i < 2; i++) {
         wchar_t p[8];
         MultiByteToWideChar(CP_ACP, 0, kObdPins[i], -1, p, 8);
-        Button(dc, 304 + i * 88, 270, 80, 40, p, i == s_obdPin ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPIN, i);
+        Button(dc, 80 + i * 88, 270, 80, 40, p, i == s_obdPin ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPIN, i);
     }
     Button(dc, 488, 270, 136, 40, L"Сопрячь", can ? B_N : B_DIS, IC_NONE, 15, 0, can ? A_PNPAIR : A_NONE);
     Button(dc, 632, 270, 136, 40, L"Подключить", can ? B_N : B_DIS, IC_NONE, 15, 0, can ? A_PNCONN : A_NONE);
-    T(dc, 264, 336, L"Телефон спросит подтверждение — согласитесь, потом «ПОДКЛЮЧИТЬ».", 14, kDim, 400, AL_START,
-      504);
+    T(dc, 40, 336, L"Телефон спросит подтверждение — согласитесь, потом «ПОДКЛЮЧИТЬ».", 14, kDim, 400, AL_START,
+      728);
     // or from the phone's side: the unit seen for 2 min, the phone finds "it" and asks (ScrBtPairAsk)
     wchar_t vis[64];
     if (s_visUntil)
         _snwprintf(vis, 64, L"ГУ ВИДНА ЕЩЁ %d С", (int)(s_visUntil - GetTickCount()) / 1000 + 1);
     else
         wcscpy(vis, L"Сделать ГУ видимой");
-    Button(dc, 256, 350, 260, 40, vis, !proxy ? B_DIS : s_visUntil ? B_SEL : B_N, IC_NONE, 14, 0,
+    Button(dc, 32, 350, 260, 40, vis, !proxy ? B_DIS : s_visUntil ? B_SEL : B_N, IC_NONE, 14, 0,
            proxy ? A_BTVISIBLE : A_NONE);
-    T(dc, 528, 376, L"найти ГУ с телефона", 13, kDim, 400, AL_START, 240);
+    T(dc, 304, 376, L"найти ГУ с телефона", 13, kDim, 400, AL_START, 240);
 }
 
 // Settings -> Wi-Fi (wifi.cpp: Windows CE's WZC): the state, the networks in sight (strongest first, kWifiRows a
@@ -2234,31 +2249,31 @@ static void ScrSetWifi(HDC dc)
         Button(dc, 556, 70, 124, 44, w.scanning ? L"Поиск…" : L"Найти", w.scanning ? B_SEL : B_N, IC_NONE, 15, 0,
                A_WIFISCAN);
     if (w.state == WIFI_AP) {   // the unit is the access point: what to type on the phone
-        Panel(dc, 256, 124, 512, 168, 12);
-        T(dc, 276, 160, w.apAuto ? L"Точка доступа (фикс Xiaomi)" : L"Точка доступа", 14, kMuted, 700);
+        Panel(dc, 32, 124, 736, 168, 12);
+        T(dc, 52, 160, w.apAuto ? L"Точка доступа (фикс Xiaomi)" : L"Точка доступа", 14, kMuted, 700);
         _snwprintf(s, 120, L"Сеть: %s", w.apSsid);
-        T(dc, 276, 198, s, 22, kText, 700, AL_START, 470);
+        T(dc, 52, 198, s, 22, kText, 700, AL_START, 470);
         _snwprintf(s, 120, L"Пароль: %s", w.apPass);
-        T(dc, 276, 232, s, 22, kText, 700, AL_START, 470);
+        T(dc, 52, 232, s, 22, kText, 700, AL_START, 470);
         _snwprintf(s, 120, L"Подключено телефонов: %d (2,4 ГГц, канал 6)", w.apClients < 0 ? 0 : w.apClients);
-        T(dc, 276, 270, s, 15, w.apClients > 0 ? kOrange : kMuted, 600, AL_START, 470);
+        T(dc, 52, 270, s, 15, w.apClients > 0 ? kOrange : kMuted, 600, AL_START, 470);
     }
     // the networks: a list the finger scrolls (the user 2026-11-08: no pages in the settings), its arrows at the right
     s_wifiList.content = w.count * kRowStep;
-    ScrollBegin(dc, s_wifiList, 256, 124, 712, 300);
+    ScrollBegin(dc, s_wifiList, 32, 124, 712, 300);
     for (int i = 0; i < w.count; i++) {
         const WifiNet& n = w.nets[i];
         int y = 124 + i * kRowStep - s_wifiList.pos;
         if (y + kRowH <= 124 || y >= 300)
             continue;
         bool cur = (w.state == WIFI_CONNECTED || w.state == WIFI_CONNECTING) && !wcscmp(n.ssid, w.ssid);
-        bool down = Zone(256, y, 456, kRowH, A_WIFINET, i);
+        bool down = Zone(32, y, 680, kRowH, A_WIFINET, i);
         cur = cur && !down;   // the one connected: soft orange, as every list's current row
-        RSel(dc, 256, y, 456, kRowH, 10, cur, down, kPanel2);
+        RSel(dc, 32, y, 680, kRowH, 10, cur, down, kPanel2);
         COLORREF fg = down ? kInk : cur ? kOrange : kText, mg = down ? kInk : cur ? kOrange : kMuted;
         int bars = WifiBars(n.rssi);
-        Ico(dc, IC_WIFI, 268, y + 10, 32, down ? kInk : cur ? kOrange : bars >= 3 ? kText : bars >= 2 ? kMuted : kDim);
-        T(dc, 312, y + 23, n.ssid, 18, fg, 700, AL_START, 228);
+        Ico(dc, IC_WIFI, 44, y + 10, 32, down ? kInk : cur ? kOrange : bars >= 3 ? kText : bars >= 2 ? kMuted : kDim);
+        T(dc, 88, y + 23, n.ssid, 18, fg, 700, AL_START, 452);
         wchar_t ch[16] = L"";   // the channel (the unit's radio: 2.4 GHz only, channels 1..14)
         if (n.ch)
             _snwprintf(ch, 16, L" · кан. %d", n.ch);
@@ -2268,7 +2283,7 @@ static void ScrSetWifi(HDC dc)
             _snwprintf(s, 120, L"подключение…%s", ch);
         else
             _snwprintf(s, 120, L"%s%s · %d дБм%s", n.known ? L"сохр. · " : L"", kSec[n.sec & 3], n.rssi, ch);
-        T(dc, 312, y + 44, s, 14, mg, 400, AL_START, 228);
+        T(dc, 88, y + 44, s, 14, mg, 400, AL_START, 452);
         if (n.sec != WSEC_OPEN)
             Ico(dc, IC_LOCK, 672, y + 12, 28, down ? kInk : cur ? kOrange : kDim);
         if (n.known)   // drawn last: its button wins over the row's
@@ -2276,21 +2291,21 @@ static void ScrSetWifi(HDC dc)
     }
     ScrollEnd(dc, s_wifiList, 720, 124, 48, 176, 52);
     if (!w.count && w.state >= WIFI_DISCONNECTED)
-        EmptyList(dc, 272, 160, 480, w.scanning ? L"Ищу сети…" : L"Сетей не видно",
+        EmptyList(dc, 48, 160, 700, w.scanning ? L"Ищу сети…" : L"Сетей не видно",
                   w.scanning ? NULL : L"«Найти» — поиск заново");
     if (w.msg[0] && w.state != WIFI_NOWZC && w.state != WIFI_OFF)   // (those two: in the row)
-        T(dc, 256, 326, w.msg, 14, kDim, 400, AL_START, 370);
+        T(dc, 32, 326, w.msg, 14, kDim, 400, AL_START, 600);
     // the unit's own access point: by hand, or automatically when no known network is in sight
     if (w.state >= WIFI_AP) {
         bool apOn = w.state == WIFI_AP && !w.apAuto;
-        Button(dc, 256, 352, 196, 40, apOn ? L"Точка доступа: вкл" : L"Точка доступа", apOn ? B_SEL : B_N, IC_NONE,
+        Button(dc, 32, 352, 196, 40, apOn ? L"Точка доступа: вкл" : L"Точка доступа", apOn ? B_SEL : B_N, IC_NONE,
                14, 0, A_WIFIAP);   // (its automatic start, "Фикс Xiaomi", removed: the user 2026-11-08)
     }
     // wireless Android Auto: the access point raised when the phone asks (VestaAuto), down a minute after it is gone
-    Button(dc, 460, 352, 184, 40, L"Для Android Auto", ApAaMode() ? B_SEL : B_N, IC_NONE, 14, 0, A_WIFIAPAA);
+    Button(dc, 236, 352, 184, 40, L"Для Android Auto", ApAaMode() ? B_SEL : B_N, IC_NONE, 14, 0, A_WIFIAPAA);
     if (WifiSavedCount()) {   // all the remembered ones, in sight or not: to see and to forget (the user 2026-10-26)
         _snwprintf(s, 120, L"Сохранённые (%d)", WifiSavedCount());
-        Button(dc, 652, 352, 116, 40, s, B_N, IC_NONE, 13, 0, A_SCREEN, S_WIFI_SAVED);
+        Button(dc, 588, 352, 180, 40, s, B_N, IC_NONE, 13, 0, A_SCREEN, S_WIFI_SAVED);
     }
 }
 
@@ -2341,9 +2356,9 @@ static void ScrInfo(HDC dc)
     Settings(dc, S_INFO);
     for (int i = 0; i < 5; i++) {
         int y = 64 + i * 44;
-        T(dc, 264, y + 29, rows[i][0], 17, kMuted, 400);
-        T(dc, 760, y + 29, rows[i][1], 17, kText, 700, AL_END, 360);
-        Sep(dc, 256, y + 42, 512);
+        T(dc, 40, y + 29, rows[i][0], 17, kMuted, 400);
+        T(dc, 760, y + 29, rows[i][1], 17, kText, 700, AL_END, 560);
+        Sep(dc, 32, y + 42, 736);
     }
 #ifdef UNDER_CE
     const wchar_t* vol = L"\\SDMemory";
@@ -2361,15 +2376,15 @@ static void ScrInfo(HDC dc)
     } else {
         wcscpy(sd, L"нет");
     }
-    T(dc, 264, 304, L"SD-карта", 17, kMuted, 400);
+    T(dc, 40, 304, L"SD-карта", 17, kMuted, 400);
     if (pct >= 0) {
-        R(dc, 372, 294, 200, 10, 5, kLine);
-        R(dc, 372, 294, pct * 2 > 10 ? pct * 2 : 10, 10, 5, pct > 90 ? kStop : kMuted);
+        R(dc, 148, 294, 200, 10, 5, kLine);
+        R(dc, 148, 294, pct * 2 > 10 ? pct * 2 : 10, 10, 5, pct > 90 ? kStop : kMuted);
     }
     T(dc, 760, 304, sd, 17, kText, 700, AL_END, 180);
     // what the stock "Info" and its engineering screens show; diagnostics; closing / minimizing VestaHome
-    Button(dc, 256, 324, 148, 64, L"Подробнее", B_N, IC_INFO, 14, 24, A_SCREEN, S_INFO_MORE);
-    Button(dc, 410, 324, 140, 64, L"Обновить", B_N, IC_REFRESH, 14, 24, A_UPDOPEN);   // (vh_update.inc, 2026-11-25)
-    Button(dc, 556, 324, 156, 64, L"Диагностика", B_N, IC_SEARCH, 14, 24, A_SCREEN, S_DIAG);
-    Button(dc, 718, 324, 50, 64, NULL, B_N, IC_POWER, 18, 30, A_SCREEN, S_EXIT);
+    Button(dc, 32, 324, 180, 64, L"Подробнее", B_N, IC_INFO, 14, 24, A_SCREEN, S_INFO_MORE);
+    Button(dc, 220, 324, 180, 64, L"Обновить", B_N, IC_REFRESH, 14, 24, A_UPDOPEN);   // (vh_update.inc, 2026-11-25)
+    Button(dc, 408, 324, 180, 64, L"Диагностика", B_N, IC_SEARCH, 14, 24, A_SCREEN, S_DIAG);
+    Button(dc, 596, 324, 172, 64, NULL, B_N, IC_POWER, 18, 30, A_SCREEN, S_EXIT);
 }

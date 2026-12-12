@@ -470,19 +470,24 @@ static void ScrVolume(HDC dc)
 // The screen saver: the skin's picture (Skin\saver.png, skin.ini "saver": Lada's X-design, made by
 // skin/make_saver.py), dimmed by the night theme; the clock, the date, the weather with its picture in the middle,
 // what plays below. A tap goes back.
-static void SaverWeather(HDC dc, int cx, int y);   // (after the weather's part)
+static void SaverWeather(HDC dc, int ax, int y, int align);   // (after the weather's part)
 static Icon SaverNowPlaying(wchar_t* s, int n);    // (after the players' parts)
 
 static bool SaverBlack();   // (vh_photo.inc: the settings)
 
-static void ScrSaver(HDC dc)
+static void SaverDate(wchar_t* date)   // "Пятница, 11 декабря": the saver and its picture in the settings
 {
     SYSTEMTIME t;
     GetLocalTime(&t);
-    wchar_t clock[8], date[48], s[160];
-    Now(clock, 8);
     _snwprintf(date, 48, L"%s, %d %s", kDays[t.wDayOfWeek % 7], t.wDay, kMonths[(t.wMonth + 11) % 12]);
     CharUpperBuff(date, 1);
+}
+
+static void ScrSaver(HDC dc)
+{
+    wchar_t clock[8], date[48], s[160];
+    Now(clock, 8);
+    SaverDate(date);
     Zone(0, 0, 800, 480, A_BACK);
     if (SaverBlack()) {   // black: the backlight goes off (saverdark.h)
         R(dc, 0, 0, 800, 480, 0, RGB(0, 0, 0));
@@ -495,20 +500,28 @@ static void ScrSaver(HDC dc)
     kText = SaverInk(text, s_night);
     kMuted = SaverInk(muted, s_night);
     kDim = SaverInk(dim, s_night);
-    T(dc, 400, 218, clock, 132, kText, 700, AL_MID);
-    T(dc, 400, 270, date, 24, kMuted, 400, AL_MID);
-    SaverWeather(dc, 400, 300);
+    // the clock where it is chosen (3 x 3), the date and the weather under it, the track at the bottom (up top when the
+    // clock is at the bottom), each shown or not (Settings -> Screen -> Заставка, the user 2026-12-11; saverlook.h)
+    int dimPct, place, show;
+    SaverLookGet(&dimPct, &place, &show);
+    SaverLook l;
+    SaverLayout(place, show, &l);
+    T(dc, l.x, l.clockY, clock, 132, kText, 700, l.align);
+    if (show & SAVER_SHOW_DATE)
+        T(dc, l.x, l.dateY, date, 24, kMuted, 400, l.align);
+    if (show & SAVER_SHOW_WEATHER)
+        SaverWeather(dc, l.x, l.wxY, l.align);
     if (CamOver()) {   // speeding at a camera: on the saver too (the user 2026-10-26) - the sign, the speed in red
-        SpeedSign(dc, 316, 70, 44, CamLimit());
+        SpeedSign(dc, 316, l.camY, 44, CamLimit());
         _snwprintf(s, 160, L"%d км/ч", CarKmh());
-        T(dc, 376, 88, s, 44, kStop, 700);
+        T(dc, 376, l.camY + 18, s, 44, kStop, 700);
     }
     Icon ic = SaverNowPlaying(s, 160);   // what plays
-    if (s[0]) {
+    if (s[0] && (show & SAVER_SHOW_TRACK)) {
         int w = TextWidth(dc, s, 18, 700);
         w = w > 560 ? 560 : w;
-        Ico(dc, ic, 400 - (w + 40) / 2, 424, 30, kMuted);
-        T(dc, 400 - (w + 40) / 2 + 40, 446, s, 18, kText, 700, AL_START, 560);
+        Ico(dc, ic, 400 - (w + 40) / 2, l.trackY, 30, kMuted);
+        T(dc, 400 - (w + 40) / 2 + 40, l.trackY + 22, s, 18, kText, 700, AL_START, 560);
     }
     kText = text;
     kMuted = muted;

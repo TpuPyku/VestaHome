@@ -331,9 +331,9 @@ static void ScrWifiSaved(HDC dc)
     WifiGet(&w);
     int n = s_cfg.wifiCount;
     if (!n)
-        EmptyList(dc, 264, 100, 500, L"Сохранённых сетей нет", L"сеть запоминается при подключении с паролем");
+        EmptyList(dc, 40, 100, 700, L"Сохранённых сетей нет", L"сеть запоминается при подключении с паролем");
     s_wsList.content = n * kRowStep;
-    ScrollBegin(dc, s_wsList, 256, 72, 712, 392);
+    ScrollBegin(dc, s_wsList, 32, 72, 712, 392);
     for (int i = 0; i < n; i++) {   // the rows as every list's: plates of kRowH (the paired phones')
         int y = 72 + i * kRowStep - s_wsList.pos;
         if (y + kRowH <= 72 || y >= 392)
@@ -355,9 +355,9 @@ static void ScrWifiSaved(HDC dc)
             _snwprintf(sub, 64, L"рядом · %d дБм", rssi);
         else
             wcscpy(sub, L"не видна");
-        RSel(dc, 256, y, 456, kRowH, 10, cur, false, kPanel2);
-        T(dc, 272, y + 23, s_cfg.wifiSsid[i], 18, cur ? kOrange : kText, 700, AL_START, 296);
-        T(dc, 272, y + 44, sub, 14, cur ? kOrange : s_cfg.wifiLocked[i] ? kStop : kMuted, 400, AL_START, 296);
+        RSel(dc, 32, y, 680, kRowH, 10, cur, false, kPanel2);
+        T(dc, 48, y + 23, s_cfg.wifiSsid[i], 18, cur ? kOrange : kText, 700, AL_START, 520);
+        T(dc, 48, y + 44, sub, 14, cur ? kOrange : s_cfg.wifiLocked[i] ? kStop : kMuted, 400, AL_START, 520);
         Button(dc, 584, y + 9, 112, 34, s_wsAsk == i ? L"Точно?" : L"Забыть", s_wsAsk == i ? B_SEL : B_N, IC_NONE, 13,
                0, A_WIFIDEL, i);
     }
