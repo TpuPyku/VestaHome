@@ -221,6 +221,18 @@ static bool KnownNow(const wchar_t* key)   // the widgets known now in TestKeep
 
 // home.grid saved: the places known now, then the old text's items of widgets not known now (an add-on not come yet,
 // a card's widget) - kept for when they come
+static void TestFind()
+{
+    WgBox b = B(9, 9, 9, 9, 9);
+    const wchar_t* grid = L"speed@0.0.0.2x2,bad@x,p:Trip.s.rpm@0.5.3.1x1";
+    Check(WgGridFind(grid, L"p:Trip.s.rpm", &b) && Is(b, 0, 5, 3, 1, 1), "an add-on's place found");
+    Check(WgGridFind(grid, L"speed", &b) && Is(b, 0, 0, 0, 2, 2), "the first one's");
+    b = B(9, 9, 9, 9, 9);
+    Check(!WgGridFind(grid, L"bad", &b) && !WgGridFind(grid, L"spee", &b) && Is(b, 9, 9, 9, 9, 9),
+          "a broken item's, a part of a key: not found, unchanged");
+    Check(!WgGridFind(L"", L"speed", &b), "nothing: not found");
+}
+
 static void TestKeep()
 {
     wchar_t out[80] = L"";
@@ -248,6 +260,7 @@ static void TestKeep()
 int main()
 {
     TestKeep();
+    TestFind();
     TestOnGrid();
     TestOverlap();
     TestFree();

@@ -604,6 +604,10 @@ static void DoActionOn(const Btn& b)
             PlugOpen(s_plug[b.arg], 0);
         break;
     case A_USERWG:   // a user widget's tap (an add-on's: to the add-on)
+        if (b.arg >= s_uwCount) {   // (an add-on's on their list: arg - s_uwCount)
+            PlugWgTap(b.arg - s_uwCount);
+            break;
+        }
         if (b.arg >= 0 && b.arg < s_uwCount && PlugWidgetTap(s_uw[b.arg]))
             break;
         if (b.arg >= 0 && b.arg < s_uwCount && VhActionOf(s_uw[b.arg].tap) == VHA_REFRESH)
@@ -615,7 +619,7 @@ static void DoActionOn(const Btn& b)
         break;
     case A_WGVIS:
     case A_WGHIDE:
-        WgShow(b.arg, b.action == A_WGVIS && (s_cfg.homeHidden >> b.arg & 1));
+        WgShow(b.arg, b.action == A_WGVIS && s_cfg.homeHide[b.arg]);
         if (WgShown(b.arg)) {   // shown again: to work now (a hidden one does nothing)
             if (b.arg >= WG_COUNT)
                 UserWgWake(b.arg - WG_COUNT);
