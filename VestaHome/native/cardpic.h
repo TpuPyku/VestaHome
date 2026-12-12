@@ -21,6 +21,28 @@ inline int CardPick(int h, bool haveSmall)
     return haveSmall && h < kCardSmallH ? 1 : 0;
 }
 
+// The card's outline: its own pixel (dx, dy) with a neighbour (left, right, up, down) outside it - the frosted glass's
+// hairline edge (the Dusk mockup: white at 30 of 255).
+// (CardInside is false off the card: the sides' pixels have a neighbour outside. Only the bands rx + 1 wide along the
+// sides hold the edge - the caller may skip the rest, CardPic does.)
+inline bool CardRim(int dx, int dy, int w, int h, int rx)
+{
+    return CardInside(dx, dy, w, h, rx) &&
+           !(CardInside(dx - 1, dy, w, h, rx) && CardInside(dx + 1, dy, w, h, rx) && CardInside(dx, dy - 1, w, h, rx) &&
+             CardInside(dx, dy + 1, w, h, rx));
+}
+
+// The edge's pixel: the frame's 0x00RRGGBB with white over it at 30 of 255.
+inline DWORD CardRimPix(DWORD p)
+{
+    DWORD out = 0;
+    for (int k = 0; k < 24; k += 8) {
+        int v = (int)(p >> k & 255);
+        out |= (DWORD)(v + (255 - v) * 30 / 255) << k;
+    }
+    return out;
+}
+
 // The picture's pixel (of c) for the card's pixel d (of n): the nearest.
 inline int CardPicAt(int d, int n, int c)
 {

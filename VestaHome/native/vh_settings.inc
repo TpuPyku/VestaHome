@@ -7,11 +7,15 @@
 // only the card keeps them.
 static const char* kProvKey[W_COUNT] = { "openmeteo", "owm", "yandex" };   // anything else (old wttr, gismeteo): Open-Meteo
 
-// The main screen's widgets (DrawHome's table follows them; the ini names them).
+// The main screen's widgets (DrawHome's table follows them; the ini names them). The Dusk mockup's new ones (the user
+// 2026-12-11: new widgets, the old ones stay): the speed with its arc, the plates of the weather, the trip, the traffic.
 enum { WG_MEDIA, WG_SPEED, WG_RADIO, WG_WEATHER, WG_APPS, WG_TRIP, WG_CLIMATE, WG_DATE, WG_PHONE, WG_CAR, WG_NAVI,
-       WG_MEDIA2, WG_MEDIA3, WG_COUNT };
+       WG_MEDIA2, WG_MEDIA3, WG_SPEED2, WG_WXPILL, WG_TRIPPILL, WG_TRAFPILL, WG_COUNT };
 static const wchar_t* kWgKey[WG_COUNT] = { L"media", L"speed", L"radio", L"weather", L"apps", L"trip", L"climate",
-                                           L"date", L"phone", L"car", L"navi", L"media2", L"media3" };
+                                           L"date", L"phone", L"car", L"navi", L"media2", L"media3", L"speed2",
+                                           L"wxpill", L"trippill", L"trafpill" };
+static const int kWgNew = 1 << WG_MEDIA2 | 1 << WG_MEDIA3 | 1 << WG_SPEED2 | 1 << WG_WXPILL | 1 << WG_TRIPPILL |
+                          1 << WG_TRAFPILL;   // hidden until asked for (an ini of before: its screen as it was)
 
 // The user's widgets (VHContent\VHWidgets\*.ini, UserWidgetsScan): ids after the built-in ones, keys
 // "u.<file name>". A script (MortScript) writes the data file, VestaHome only reads and draws it.
@@ -118,6 +122,8 @@ struct Cfg {
     int     homeOrder[kWgMax];         // the main screen's widgets (WG_*, then the user's) in their order
     wchar_t homeRaw[400];              // home.widgets as read: keeps the user widgets not found now (no card)
     int     homeHidden;                // bit 1 << WG_*: hidden
+    WgBox   homeBox[kWgMax];           // each widget's place on the 6 x 4 grid (wggrid.h), by id; page WG_OFF: none
+    wchar_t homeGrid[800];             // home.grid as read / written: "key@page.col.row.WxH,..." (a card's widget kept)
     wchar_t uiScreen[16], uiSource[8];   // the screen and the source last seen (Resume*): "home", "radio"...
     wchar_t uiMedia[16];                 // the media's tab last seen: "music", "netradio", "bt"... (the nav bar)
     wchar_t btLast[18];                // the phone connected last, "A4:E2:87:98:D6:9F"
@@ -194,7 +200,7 @@ static void CfgDefaults()
     s_cfg.photoAutoRot = true;
     for (int i = 0; i < WG_COUNT; i++)
         s_cfg.homeOrder[i] = i;
-    s_cfg.homeHidden = 1 << WG_MEDIA2 | 1 << WG_MEDIA3;   // the compact and the tall "now playing": the big one is there
+    s_cfg.homeHidden = kWgNew;   // (the compact and the tall "now playing": the big one is there)
     wcscpy(s_cfg.wifiApSsid, L"VestaHome");
     wcscpy(s_cfg.saverFile, L"Skin\\saver2.png");   // the example: the headlights
     s_cfg.camDist = 0;
@@ -540,6 +546,9 @@ static int  RadioCacheText(wchar_t* out, int cap);
 
 // "media,speed,-radio,u.fuel,...": the order, "-" hides; names not known now are skipped (and kept in homeRaw for
 // when they come back), widgets not named go to the end. Again after the user widgets are scanned.
+static void HomeGridApply();   // (vh_homegrid.inc: the places on the grid, again with the widgets known now)
+static void HomeGridText();    // (... and home.grid made of them)
+
 static void HomeWidgetsLoad(const wchar_t* v)
 {
     if (v != s_cfg.homeRaw) {
@@ -570,9 +579,10 @@ static void HomeWidgetsLoad(const wchar_t* v)
     for (int i = 0; i < WgCount(); i++)
         if (!seen[i]) {
             s_cfg.homeOrder[n++] = i;
-            if (i == WG_MEDIA2 || i == WG_MEDIA3)   // new (0.6, 1.0): hidden until asked for (the big one is there)
+            if (i < WG_COUNT && (kWgNew >> i & 1))   // new (0.6, 1.0, 1.4): hidden until asked for
                 s_cfg.homeHidden |= 1 << i;
         }
+    HomeGridApply();
 }
 
 // The order to save (the user 2026-11-03: the widgets' order lost after an update - an add-on's widget connects
@@ -846,6 +856,10 @@ static void LoadCfg()
             s_cfg.uiSource[7] = 0;
         } else if (!wcscmp(k, L"home.widgets")) {
             HomeWidgetsLoad(v);
+        } else if (!wcscmp(k, L"home.grid")) {
+            wcsncpy(s_cfg.homeGrid, v, 799);
+            s_cfg.homeGrid[799] = 0;
+            HomeGridApply();
         } else if (!wcscmp(k, L"screen.theme")) {
             s_cfg.themeMode = _wtoi(v) % 3;
         } else if (!wcscmp(k, L"screen.light")) {
@@ -996,8 +1010,9 @@ static void LoadCfg()
 // Written whole through a temporary file, like apps.txt.
 static void SaveCfg()
 {
-    wchar_t homeWg[200], countries[16];
-    HomeWidgetsText(homeWg, 200);
+    wchar_t homeWg[400], countries[16];
+    HomeWidgetsText(homeWg, 400);
+    HomeGridText();
     CamNavList(s_cfg.camCountries, countries, 16);
     static wchar_t text[12000];
     int n = _snwprintf(text, 12000,
@@ -1106,6 +1121,12 @@ static void SaveCfg()
                            L"screen.saver.dimday=%d\r\nscreen.saver.dimnight=%d\r\nscreen.saver.clock=%d\r\n"
                            L"screen.saver.show=%d\r\n", rgb, s_cfg.barLeft ? 1 : 0, s_cfg.saverDimDay,
                            s_cfg.saverDimNight, s_cfg.saverPlace, s_cfg.saverShow);
+        n += k > 0 ? k : 0;
+    }
+    {
+        int k = _snwprintf(text + n, 12000 - n, L"# home.grid: the main screen's widgets on its 6 x 4 grid, "
+                           L"key@page.column.row.WIDTHxHEIGHT (from 0; arranged by holding a finger on the main screen)\r\n"
+                           L"home.grid=%s\r\n", s_cfg.homeGrid);
         n += k > 0 ? k : 0;
     }
     {

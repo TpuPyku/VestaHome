@@ -61,6 +61,22 @@ int main()
     Check(CardBlend(0x00FFFFFF, over, false) == 0x00FFFFFF, "clipped at 255");
     int edge[4] = { 255, 255, 255, 254 };   // 255 + 255 * 1 / 255 = 256: just past the top
     Check(CardBlend(0x00FFFFFF, edge, false) == 0x00FFFFFF, "256 clipped too");
+    // the glass's hairline edge (frosted cards): the card's own pixels with a neighbour outside it
+    Check(CardRim(0, 30, 100, 60, 20) && CardRim(99, 30, 100, 60, 20), "the left and right edges");
+    Check(CardRim(50, 0, 100, 60, 20) && CardRim(50, 59, 100, 60, 20), "the top and bottom edges");
+    Check(!CardRim(1, 30, 100, 60, 20) && !CardRim(50, 1, 100, 60, 20) && !CardRim(50, 30, 100, 60, 20),
+          "one in from the edge: not");
+    Check(!CardRim(0, 0, 100, 60, 20), "a corner cut off: not (outside)");
+    Check(CardRim(6, 6, 100, 60, 20) && !CardRim(7, 7, 100, 60, 20), "the arc: on it, not inside it");
+    Check(CardRim(20, 0, 100, 60, 20) && CardRim(79, 0, 100, 60, 20), "where the arcs end");
+    int rims = 0;
+    for (int y = 0; y < 11; y++)
+        for (int x = 0; x < 13; x++)
+            rims += CardRim(x, y, 13, 11, 5);
+    Check(rims == 32, "the 13 x 11 card's outline (the map above): 32 pixels");
+    Check(CardRimPix(0x00000000) == 0x001E1E1E, "black: 30 of white");
+    Check(CardRimPix(0x00FFFFFF) == 0x00FFFFFF, "white stays");
+    Check(CardRimPix(0x00FF0080) == 0x00FF1E8E, "each channel a part of the way to white");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

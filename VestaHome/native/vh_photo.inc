@@ -614,30 +614,24 @@ static void DoActionOn(const Btn& b)
             UserWgRun(s_uw[b.arg], s_uw[b.arg].tap, L"нажатие");
         break;
     case A_WGVIS:
-        s_cfg.homeHidden ^= 1 << b.arg;
-        SaveCfg();
+    case A_WGHIDE:
+        WgShow(b.arg, b.action == A_WGVIS && (s_cfg.homeHidden >> b.arg & 1));
         if (WgShown(b.arg)) {   // shown again: to work now (a hidden one does nothing)
             if (b.arg >= WG_COUNT)
                 UserWgWake(b.arg - WG_COUNT);
-            else if (b.arg == WG_WEATHER)
+            else if (b.arg == WG_WEATHER || b.arg == WG_WXPILL)
                 WeatherRefresh();
+            else if (b.arg == WG_TRAFPILL && TrafficUw() >= 0)
+                UserWgWake(TrafficUw());
         }
         break;
-    case A_WGMOVE: {   // arg: id * 2 + (1 later, 0 earlier)
-        int i = 0;
-        while (i < WgCount() && s_cfg.homeOrder[i] != b.arg / 2)
-            i++;
-        int dir = b.arg % 2 ? 1 : -1, j = i + dir;
-        while (j >= 0 && j < WgCount() && !WgListed(s_cfg.homeOrder[j]))   // over the ones not in the list
-            j += dir;
-        if (i < WgCount() && j >= 0 && j < WgCount()) {
-            int t = s_cfg.homeOrder[i];
-            s_cfg.homeOrder[i] = s_cfg.homeOrder[j];
-            s_cfg.homeOrder[j] = t;
-            SaveCfg();
-        }
+    case A_WGARRANGE:
+    case A_WGEPAGE:
+    case A_WGADDLIST:
+    case A_WGUNDO:
+    case A_WGDONE:
+        HomeEditDo(b.action, b.arg);
         break;
-    }
     case A_THEME:
     case A_LIGHT:
         (b.action == A_THEME ? s_cfg.themeMode : s_cfg.lightMode) = b.arg;
