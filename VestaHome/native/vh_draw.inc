@@ -1240,27 +1240,28 @@ static void BlitNight(HDC dc, HBITMAP bmp)
     }
 }
 
-// The main screen: the skin's background picture (its night copy, a third darker, made once - it was dimmed pixel
-// by pixel on every frame), otherwise the same as the others.
-static HBITMAP         s_bgDim;
-static Pix*            s_bgDimBits;
-
+// The main screen: the skin's background picture, otherwise the same as the others. Night: the clip's rows a third
+// darker on their way into the frame, as background_all (no night copy: 1.5 MB less, 2026-12-12; 32 bits kept - the
+// photo's gradients, the user 2026-10-23).
 static void MainBackground(HDC dc)
 {
     if (!s_bg) {
         SubBackground(dc);
         return;
     }
-    if (s_night && !s_bgDim && s_bgBits) {
-        s_bgDim = MakeDib(800, 480, &s_bgDimBits);
-        if (s_bgDim && s_bgDimBits)
-            for (int i = 0; i < 800 * 480; i++)
-                s_bgDimBits[i] = DimPix(s_bgBits[i]);
+    if (!s_night || !s_bgBits) {
+        Blit(dc, s_bg);
+        return;
     }
-    if (s_night && s_bgDim)
-        Blit(dc, s_bgDim);
-    else
-        BlitNight(dc, s_bg);
+#ifndef UNDER_CE
+    GdiFlush();
+#endif
+    for (int y = s_clip.top; y < s_clip.bottom; y++) {
+        const Pix* src = s_bgBits + (479 - y) * 800;
+        Pix* row = s_backBits + (479 - y) * 800;
+        for (int x = s_clip.left; x < s_clip.right; x++)
+            row[x] = DimPix(src[x]);
+    }
 }
 
 // The still background's row y (800 pixels) as the frame has it - the main screen's picture, the picture of all
@@ -1269,10 +1270,9 @@ static void MainBackground(HDC dc)
 static void BgRow(Pix* out, int y)
 {
     if (s_screen == S_HOME && s_bg && s_bgBits) {
-        const Pix* src = (s_night && s_bgDimBits ? s_bgDimBits : s_bgBits) + (479 - y) * 800;
-        bool dim = s_night && !s_bgDimBits;
+        const Pix* src = s_bgBits + (479 - y) * 800;
         for (int x = 0; x < 800; x++)
-            out[x] = dim ? DimPix(src[x]) : src[x];
+            out[x] = s_night ? DimPix(src[x]) : src[x];
         return;
     }
     if (s_bgAll) {
