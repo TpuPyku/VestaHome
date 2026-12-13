@@ -194,14 +194,23 @@ static int Wide(void*, const wchar_t*, int) { return 10000; }
 static int Fixed(void* ctx, const wchar_t*, int) { return *(int*)ctx; }   // any size: that wide
 static int Upto(void* ctx, const wchar_t*, int size) { return size <= *(int*)ctx ? 0 : 10000; }   // fits up to
 
-// The number and the unit inside the track, kPwGap clear: checked against the chord at their top and bottom; the
-// unit kPwGap over min / max (their cap 8 over ly)
+// The number and the unit inside the band, kPwGap clear of its inner edge: checked against the chord at their top and
+// bottom; the unit kPwGap over min / max (their cap 8 over ly)
 static bool Inside(const PwGauge& g, const wchar_t* v)
 {
-    int ri = g.r - 10 - 3 - kPwGap, cap = g.big * 72 / 100;
+    int ri = g.rt - (g.bw + 1) / 2 - kPwGap, cap = g.big * 72 / 100;
     int vw = FakeWidth(0, v, g.big), top = g.base - cap - g.cy, bot = g.base - g.cy;
     return vw <= PwChord(ri, top) && vw <= PwChord(ri, bot) && g.ubase + 3 - g.cy < ri &&
            g.ubase + 3 + kPwGap <= g.ly - 8;
+}
+
+// The band: 12 px at r 100 (as VestaTrip's), 6 at least; the tip's disc 3/4 of it, inside r; min / max right of the
+// band's inner end (its corner 0.866 of the inner edge from cx), 4 px clear
+static bool Band(const PwGauge& g)
+{
+    int bw = g.r * 12 / 100 + (g.r * 12 % 100 >= 50);
+    return g.bw == (bw < 6 ? 6 : bw) && g.tip == g.bw * 3 / 4 && g.rt == g.r - g.tip &&
+           g.ex <= (g.rt - g.bw / 2) * 866 / 1000 - 4 && g.ex > (g.rt - g.bw / 2) * 866 / 1000 - 6;
 }
 
 static void TestGauge()
@@ -213,29 +222,31 @@ static void TestGauge()
             int w = kSize[i][0], h = kSize[i][1];
             PwGauge g;
             PwGaugeLayout(100, 50, w, h, kVal[k], true, FakeWidth, 0, &g);
-            Check(Inside(g, kVal[k]), "the number and its unit inside the arc");
+            Check(Inside(g, kVal[k]), "the number and its unit inside the band");
+            Check(Band(g), "the band's width, the tip, min / max beside its ends");
             Check(g.cy - g.r - 1 >= 50 + kPwCaption, "the arc under the caption");
+            Check(g.cy + g.rt / 2 + g.tip <= 50 + h - 8, "the tip at the arc's ends on the card");
             Check(g.ly <= 50 + h - 8 && g.cx - g.r >= 108, "the arc and min / max (their baseline) on the card");
             Check(g.cx == 100 + w / 2, "the arc in the middle");
         }
     PwGauge g;
     PwGaugeLayout(0, 0, 250, 163, L"7 000", true, FakeWidth, 0, &g);
-    Check(g.r == 78, "2x2: the radius by the height ((117 + 1) * 2 / 3)");
-    Check(g.cy == 38 + (117 - (79 + 34 + 3)) / 2 + 79, "2x2: the arc in the middle of the field");
-    Check(g.ex == 68 * 866 / 1000 && g.ly == g.cy + 34 + 4, "2x2: min / max beside the track's ends");
+    Check(g.r == 75 && g.bw == 9 && g.rt == 69, "2x2: the radius down from the width's till the tip fits under it");
+    Check(g.cy == 38 + (117 - (76 + 34 + 6)) / 2 + 76, "2x2: the arc in the middle of the field");
+    Check(g.ex == 52 && g.ly == g.cy + 34 + 4, "2x2: min / max beside the band's ends");
     Check(g.big == 36, "\"7 000\": as big as fits the chord");
-    Check(g.uw == PwChord(59, g.base - g.cy + 18), "the unit's room: the chord at its bottom");
+    Check(g.uw == PwChord(58, g.base - g.cy + 18), "the unit's room: the chord at its bottom");
     PwGaugeLayout(0, 0, 250, 163, L"5", true, FakeWidth, 0, &g);
     Check(g.big == 43, "\"5\": bigger, down to min / max");
     Check(g.base - 30 == g.cy - (30 + 18) / 2 && g.ubase == g.base + 15, "the block (number + unit) centred");
     PwGaugeLayout(0, 0, 250, 300, L"5", false, FakeWidth, 0, &g);
-    Check(g.r == 116, "2x3: the radius by the width");
+    Check(g.r == 116 && g.bw == 14 && g.tip == 10, "2x3: the radius by the width, a wider band");
     Check(g.big == 64 && g.uw == 0, "the size's top; no unit: no room for it");
     Check(g.base == g.cy + 23, "no unit: the number alone in the middle");
-    int c = 106;
+    int c = 104;
     PwGaugeLayout(0, 0, 250, 163, L"x", true, Fixed, &c, &g);
     Check(g.big == 43, "as wide as the chord at its top: fits");
-    c = 107;
+    c = 105;
     PwGaugeLayout(0, 0, 250, 163, L"x", true, Fixed, &c, &g);
     Check(g.big == 41, "a pixel wider: smaller, to a wider chord");
     c = 46;
@@ -244,15 +255,34 @@ static void TestGauge()
     PwGaugeLayout(0, 0, 250, 300, L"x", false, Upto, &c, &g);
     Check(g.base == g.cy + 17, "46 alone: the block 33 from 16 over cy");
     PwGaugeLayout(0, 0, 250, 163, L"5", false, FakeWidth, 0, &g);
-    Check(g.big == 52, "2x2, no unit: from two thirds of r");
+    Check(g.big == 50, "2x2, no unit: from two thirds of r");
     PwGaugeLayout(0, 0, 250, 301, L"5", false, FakeWidth, 0, &g);
-    Check(g.cy == 38 + (255 - (117 + 53 + 3)) / 2 + 117, "2x3: the arc in the middle of the taller field");
+    Check(g.cy == 38 + (255 - (117 + 53 + 10)) / 2 + 117, "2x3: the arc in the middle of the taller field");
     PwGaugeLayout(0, 0, 250, 105, L"5", false, FakeWidth, 0, &g);
-    Check(g.r == 40 && g.ex == 25, "r 40: the ends 30 x 0.866 aside");
+    Check(g.r == 37 && g.bw == 6 && g.ex == 21, "r 37: the band's least, the ends 30 x 0.866 - 4 aside");
     PwGaugeLayout(0, 0, 250, 161, L"5", false, FakeWidth, 0, &g);
-    Check(g.r == 77 && g.ex == 58, "r 77: 67 x 0.866");
+    Check(g.r == 74 && g.ex == 51, "r 74: (68 - 4) x 0.866 - 4");
     PwGaugeLayout(0, 0, 250, 163, L"x", true, Wide, 0, &g);
     Check(g.big == 12 && g.base == g.cy - 13 + 8, "never fits: the smallest, laid out");
+    PwRing(60, &g);
+    Check(g.r == 60 && g.bw == 7 && g.tip == 5 && g.rt == 55, "«Скорость»'s r 60: a band of 7 (7.2) round 55");
+    PwRing(54, &g);
+    Check(g.bw == 6 && g.rt == 50, "r 54: 6.48 - the band 6, round 50");
+    PwRing(46, &g);
+    Check(g.bw == 6 && g.tip == 4, "r 46: 5.52 - the least, 6");
+    PwRing(63, &g);
+    Check(g.bw == 8, "r 63: 7.56 - rounded up");
+    PwGaugeLayout(0, 0, 250, 66, L"5", false, FakeWidth, 0, &g);
+    Check(g.r == 12, "a card too low: the arc not below r 12");
+    PwGaugeLayout(0, 0, 250, 162, L"5", false, FakeWidth, 0, &g);
+    Check(g.r == 75, "75 + 1 + 34 + 6 = 116: just fits a field of 116");
+    PwGaugeLayout(0, 0, 250, 300, L"5", false, FakeWidth, 0, &g);
+    Check(g.cy == 38 + (254 - (117 + 53 + 10)) / 2 + 117, "2x3, a field of 254: the arc in its middle");
+    PwGaugeLayout(0, 0, 138, 300, L"5", false, FakeWidth, 0, &g);
+    Check(g.r == 60 && g.ex == 41, "r 60: min / max (55 - 3) x 0.866 - 4 aside");
+    c = 180;
+    PwGaugeLayout(0, 0, 250, 300, L"x", false, Fixed, &c, &g);
+    Check(g.big == 64, "a band of 14: its inner edge 7 inside rt, the number as wide as the chord there");
 }
 
 static void TestSpan()

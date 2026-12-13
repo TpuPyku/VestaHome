@@ -21,12 +21,14 @@ void  PwMinMax(const float* p, int n, float* mn, float* mx);   // n > 0
 void  PwRange(const PwScale& s, const float* p, int n, float* lo, float* hi);
 int   PwY(float v, float lo, float hi, int top, int h);   // v's pixel row in top..top+h (hi at the top), clamped
 
-// The arc on a w x h card under its caption: radius r (the scale's dots; the track at r - 10), centre cx, cy; the
-// number's font big and baseline, the unit's baseline and widest; min / max under the arc's ends (ex from cx, baseline
-// ly). The number and the unit stay inside the track, kPwGap from its inner edge.
+// The arc on a w x h card under its caption: radius r (all of it inside), centre cx, cy; the band (as VestaTrip's
+// gauges: 12 px at r 100) bw wide round rt, the value's tip a disc of radius tip at its end (rt + tip = r); the
+// number's font big and baseline, the unit's baseline and widest; min / max beside the band's ends (their start ex
+// left of cx, baseline ly). The number and the unit stay inside the band, kPwGap from its inner edge.
 enum { kPwCaption = 38, kPwGap = 6 };
-struct PwGauge { int r, cx, cy, big, base, ubase, uw, ex, ly; };
+struct PwGauge { int r, cx, cy, big, base, ubase, uw, ex, ly, rt, bw, tip; };
 typedef int (*PwWidthFn)(void* ctx, const wchar_t* s, int size);   // s's width in pixels at that font size
+void PwRing(int r, PwGauge* g);                    // an arc of radius r: its r, bw, tip and rt
 int  PwChord(int ri, int dy);                      // the width of a circle of radius ri dy from its centre (0: past it)
 void PwGaugeLayout(int x, int y, int w, int h, const wchar_t* v, bool unit, PwWidthFn width, void* ctx, PwGauge* g);
 
