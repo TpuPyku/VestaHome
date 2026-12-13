@@ -18,11 +18,13 @@ struct PlugItem { wchar_t id[24], type[12], label[48], sub[128], value[48], opti
 struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols, page; HWND win; int n;
                     PlugItem it[kPlugItems]; };   // page: the one it was left on (plugscr.h)
 // An add-on's widget (4): key "p:<add-on>.<id>"; its size in cells (cw x ch, API 3; 0 - by the old size=: wide,
-// big), the kind (plugwg.h PW_*), the number for the arc (num), the chart's history (pts: kPwPoints, only a chart's).
-// About 800 bytes (a chart's 240 more), in the add-on's own array: as many as it declared (VestaTrip's dozens).
-struct PlugWidget { wchar_t key[40], title[40], shortT[16], screen[24], value[24], unit[24], text[2][96];
+// big), the kind (plugwg.h PW_*), the number for the arc (num), the chart's history (pts: kPwPoints, only a chart's);
+// src: its source's word on the lists (src=, "" - the add-on's name); locked: not to be switched on (locked=1: the
+// add-on's key missing), never drawn. About 800 bytes (a chart's 240 more), in the add-on's own array: as many as it
+// declared (VestaTrip's dozens). VestaHome's own OBD2 widgets are ones too (obdwg.h, s_obdWg: key "obd.").
+struct PlugWidget { wchar_t key[40], title[40], shortT[16], screen[24], value[24], unit[24], text[2][96], src[12];
                     Icon ic; int state, span, npts; float num; PwScale sc; float* pts;
-                    unsigned char kind, cw, ch; bool wide, big, image, shown, hidden, gone, hasNum;
+                    unsigned char kind, cw, ch; bool wide, big, image, shown, hidden, gone, hasNum, locked;
                     HANDLE map; BYTE* view; int iw, ih; };   // the picture (4.1): its shared memory and size
 struct Plugin {
     wchar_t    id[24], name[48], ver[16], dir[MAX_PATH];   // dir: its folder ("" - started from elsewhere)
@@ -383,10 +385,77 @@ static void OsmWidgetDraw(HDC dc, int x, int y, int ww, int hh)
 }
 
 // The add-ons' widgets on the main screen's list: s_pwRef[k] is the k-th (its id WG_COUNT + s_uwCount + k) - an
-// add-on and its widget there. Made again when one comes or goes (PlugWgRefs); between, a stale one is NULL.
+// add-on and its widget there (p kPwOwn: VestaHome's own OBD2 ones, first). Made again when one comes or goes
+// (PlugWgRefs); between, a stale one is NULL.
 struct PwRef { unsigned char p, k; };
-static PwRef s_pwRef[kWgPlug];
+enum { kPwOwn = 255 };
+static PwRef s_pwRef[kWgOwn + kWgPlug];
 static bool  s_pwDirty;   // declared / taken away: the list made again within a second (PlugScreenWatch)
+
+// VestaHome's own OBD2 widgets (free, the user 2026-12-13: from its own poll, obdwg.h): drawn as an add-on's, their
+// values each second (ObdWgTick); hidden until switched on. ~17 KB with the air flow chart's history.
+static PlugWidget s_obdWg[kObdWgMax];
+static ObdHist    s_obdHist[kObdCharts];
+static int        s_obdWgN;   // made: ObdWgCount() (ObdWgMake)
+
+static void ObdWgMake()   // once: their keys, titles, units, looks, sizes
+{
+    for (int k = 0, c = 0; k < ObdWgCount() && !s_obdWgN; k++) {
+        PlugWidget& g = s_obdWg[k];
+        int v;
+        PwKind kind;
+        ObdWgOf(k, &v, &kind);
+        const ObdLook& l = ObdLookOf(v);
+        ObdWgKey(k, g.key, 40);
+        wcscpy(g.title, l.title);
+        wcscpy(g.shortT, l.shortT);
+        wcscpy(g.unit, l.unit);
+        wcscpy(g.src, L"OBD2");
+        wcscpy(g.value, L"—");
+        g.ic = IC_CAR;
+        g.kind = (unsigned char)kind;
+        g.cw = g.ch = (unsigned char)(kind == PW_TEXT ? 1 : 2);
+        g.sc = l.sc;
+        g.span = l.span;
+        g.hidden = true;
+        g.pts = kind == PW_CHART ? s_obdHist[c++].pts : NULL;
+    }
+    s_obdWgN = ObdWgCount();
+}
+
+static void PwRedraw(const PlugWidget* g);   // (below)
+
+// Each second: the adapter's values into them (the charts' history too); a changed one drawn again
+static void ObdWgTick()
+{
+    ObdInfo o;
+    ObdGet(&o);
+#ifndef UNDER_CE
+    DemoObd(&o);   // (the PC build's demo head unit, vh_demo.inc)
+#endif
+    for (int k = 0, c = 0; k < s_obdWgN; k++) {
+        PlugWidget& g = s_obdWg[k];
+        int v;
+        PwKind kind;
+        ObdWgOf(k, &v, &kind);
+        wchar_t t[24];
+        bool alarm, was = g.hasNum;
+        float num = 0;
+        g.hasNum = ObdValue(o, v, t, 24, &num, &alarm);
+        int npts = g.npts;
+        if (kind == PW_CHART) {
+            ObdHistTick(&s_obdHist[c], g.span, g.hasNum, num);
+            g.npts = s_obdHist[c++].n;
+        }
+        if (!wcscmp(t, g.value) && g.hasNum == was && (!g.hasNum || num == g.num) && g.npts == npts &&
+            (g.state == 3) == alarm)
+            continue;
+        wcscpy(g.value, t);
+        g.num = num;
+        g.state = alarm ? 3 : 0;
+        PwRedraw(&g);
+    }
+}
 
 static const wchar_t* PwIdOf(const PlugWidget& g)   // the widget's own id: its key after "p:<add-on>."
 {
@@ -394,8 +463,12 @@ static const wchar_t* PwIdOf(const PlugWidget& g)   // the widget's own id: its 
     return dot ? dot + 1 : g.key;
 }
 
-static PlugWidget* PwAt(int k, Plugin** pp = NULL)
+static PlugWidget* PwAt(int k, Plugin** pp = NULL)   // *pp: its add-on, NULL - VestaHome's own
 {
+    if (pp)
+        *pp = NULL;
+    if (k >= 0 && k < s_pwCount && s_pwRef[k].p == kPwOwn)
+        return s_pwRef[k].k < s_obdWgN ? &s_obdWg[s_pwRef[k].k] : NULL;
     if (k < 0 || k >= s_pwCount || s_pwRef[k].p >= s_plugN || s_pwRef[k].k >= s_plug[s_pwRef[k].p].nw)
         return NULL;
     if (pp)
@@ -448,11 +521,15 @@ static Icon PlugWgIcon(int k)
     return g ? g->ic : IC_APPS;
 }
 
-static void PlugWgRefs()   // the connected add-ons' widgets onto the list, in their order
+static void PlugWgRefs()   // VestaHome's own OBD2 widgets, then the connected add-ons' onto the list, in their order
 {
-    s_pwCount = 0;
+    ObdWgMake();
+    for (s_pwCount = 0; s_pwCount < s_obdWgN; s_pwCount++) {
+        s_pwRef[s_pwCount].p = kPwOwn;
+        s_pwRef[s_pwCount].k = (unsigned char)s_pwCount;
+    }
     for (int i = 0; i < s_plugN; i++)
-        for (int k = 0; s_plug[i].hwnd && k < s_plug[i].nw && s_pwCount < kWgPlug; k++) {
+        for (int k = 0; s_plug[i].hwnd && k < s_plug[i].nw && s_pwCount < s_obdWgN + kWgPlug; k++) {
             s_pwRef[s_pwCount].p = (unsigned char)i;
             s_pwRef[s_pwCount++].k = (unsigned char)k;
         }
@@ -543,11 +620,38 @@ static bool PlugWidgetTap(const UserWg& u)   // OSMapsCE's map widget tapped (it
     return !wcsncmp(u.key, L"p:", 2) && PlugWgTapKey(u.key);
 }
 
-static void PlugWgTap(int k)   // an add-on's widget on the list tapped
+static void PlugWgTap(int k)   // an add-on's widget on the list tapped (VestaHome's own OBD2 one: the car's screen)
+{
+    Plugin* p;
+    const PlugWidget* g = PwAt(k, &p);
+    if (g && !p)
+        Go(S_CAR, true);
+    else if (g)
+        PlugWgTapKey(g->key);
+}
+
+static bool PlugWgLocked(int k)   // locked=1: its add-on's key missing - not drawn, not to be switched on
 {
     const PlugWidget* g = PwAt(k);
-    if (g)
-        PlugWgTapKey(g->key);
+    return g && g->locked;
+}
+
+// A locked one tapped on the lists (its switch stays off): what it needs, its add-on named; on "Добавить" and below
+static void PlugWgLockedSay(int k)
+{
+    static wchar_t s[80];
+    Plugin* p;
+    PwAt(k, &p);
+    _snwprintf(s, 80, L"нужен ключ Соавтора (%s)", p ? p->name : L"");
+    s[79] = 0;
+    wcscpy(s_status, s_edMsg = s);
+}
+
+static const wchar_t* PlugWgSrc(int k)   // its source's word on the lists: src=, else its add-on's name
+{
+    Plugin* p;
+    const PlugWidget* g = PwAt(k, &p);
+    return !g ? L"" : g->src[0] || !p ? g->src : p->name;
 }
 
 static bool PlugWgTapKey(const wchar_t* key)   // an add-on's widget tapped: its screen, or the event
@@ -853,7 +957,7 @@ static const struct { const wchar_t* key; int at, cap; } kPwTexts[] = {
     { L"title", offsetof(PlugWidget, title), 40 }, { L"short", offsetof(PlugWidget, shortT), 16 },
     { L"screen", offsetof(PlugWidget, screen), 24 }, { L"value", offsetof(PlugWidget, value), 24 },
     { L"unit", offsetof(PlugWidget, unit), 24 }, { L"text", offsetof(PlugWidget, text), 96 },
-    { L"text2", offsetof(PlugWidget, text) + 96 * sizeof(wchar_t), 96 } };
+    { L"text2", offsetof(PlugWidget, text) + 96 * sizeof(wchar_t), 96 }, { L"src", offsetof(PlugWidget, src), 12 } };
 static const struct { const wchar_t* key; int num, has; } kPwScale[] = {
     { L"min", offsetof(PwScale, lo), offsetof(PwScale, hasLo) }, { L"max", offsetof(PwScale, hi), offsetof(PwScale, hasHi) },
     { L"warn", offsetof(PwScale, warn), offsetof(PwScale, hasWarn) },
@@ -905,6 +1009,8 @@ static void PlugWidgetSet(PlugWidget& g, const wchar_t* cmd)
         g.span = _wtoi(v);
     if (VhapField(cmd, L"hidden", v, 4))
         g.hidden = v[0] == L'1';
+    if (VhapField(cmd, L"locked", v, 4))
+        g.locked = v[0] == L'1';
     if (VhapField(cmd, L"image", v, 8))
         g.image = v[0] == L'1';
     PlugWidgetNums(g, cmd);
@@ -1378,6 +1484,7 @@ static void PlugScreenWatch()
         s_plugOwnP = s_plugOwnS = -1;   // VestaHome in front again without "back" (a key, the camera): just forgotten
     if (s_pwDirty)
         PlugWgRebuild();
+    ObdWgTick();
     for (int k = 0; k < s_pwCount; k++) {
         Plugin* pp = NULL;
         PlugWidget* g = PwAt(k, &pp);

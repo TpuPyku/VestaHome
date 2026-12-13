@@ -8,7 +8,8 @@
 //    out by a thread, as the proxy's; the PC's key C - an incoming call (again - its end, DemoRing);
 //  - GPS: GpsSim's Moscow drive (route.inc) unless gps.port plays a .nmea recording (DemoGpsSource);
 //  - OSMapsCE's favourites: favorites.pc.txt beside VestaHome, seeded once (DemoFavsPath; OSMapsCE's own file is
-//    never read or written by the PC build).
+//    never read or written by the PC build);
+//  - the OBD adapter's values for VestaHome's own OBD2 widgets, while no adapter is connected (DemoObd).
 #ifndef UNDER_CE
 #include "../../GpsSim/native/simnmea.h"
 #include "../../GpsSim/native/route.inc"   // kRoute: GpsSim's drive, 27 km of Moscow
@@ -704,6 +705,27 @@ static void DemoFavsPath(wchar_t* path)
         VFavsSetAddr(&f, k, kDmFavs[i].addr);
     }
     VFavsSave(&f, path);
+}
+
+// The OBD2 widgets' values (vh_plugins.inc ObdWgTick) while no adapter is on: a car driving in town, its revolutions
+// and air flow going up and down (a 40 s round), the voltage charging
+static void DemoObd(ObdInfo* o)
+{
+    if (o->state == OBD_ON)
+        return;
+    int t = (int)(GetTickCount() / 1000 % 40), up = t < 20 ? t : 40 - t;   // 0..20..0
+    o->rpm = 1600 + up * 130;
+    o->speed = 38 + up * 2;
+    o->coolant = 92;
+    o->load = 24 + up;
+    o->throttle = 12 + up;
+    o->intake = 21;
+    o->ambient = -3;
+    o->fuel = 46;
+    o->maf100 = 520 + up * 70;
+    o->mil = 1;
+    o->dtcs = 1;
+    wcscpy(o->volt, L"14.2V");
 }
 
 static void DemoStart()   // WM_CREATE, before the MCU's and GPS's threads

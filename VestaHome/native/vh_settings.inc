@@ -20,8 +20,10 @@ static const int kWgNew = 1 << WG_MEDIA2 | 1 << WG_MEDIA3 | 1 << WG_SPEED2 | 1 <
 // The user's widgets (VHContent\VHWidgets\*.ini, UserWidgetsScan): ids after the built-in ones, keys
 // "u.<file name>". A script (MortScript) writes the data file, VestaHome only reads and draws it.
 // The add-ons' widgets (vh_plugins.inc, API 3: VestaTrip's sensors - dozens) after them: kWgPlug ids in all, each
-// id costs only its place and order here (its data: the add-on's own array, as many as it declared).
-enum { kWgUser = 8, kWgPlug = 160, kWgMax = WG_COUNT + kWgUser + kWgPlug };
+// id costs only its place and order here (its data: the add-on's own array, as many as it declared); before them
+// VestaHome's own OBD2 widgets, drawn as theirs (obdwg.h: kWgOwn).
+#include "obdwg.h"
+enum { kWgUser = 8, kWgOwn = kObdWgMax, kWgPlug = 160, kWgMax = WG_COUNT + kWgUser + kWgOwn + kWgPlug };
 enum { kHomeRaw = 1200, kHomeGrid = 2400 };   // home.widgets / home.grid kept (characters)
 struct UserWg {
     wchar_t  key[40], title[40], dir[MAX_PATH], data[MAX_PATH], tap[MAX_PATH], start[MAX_PATH];

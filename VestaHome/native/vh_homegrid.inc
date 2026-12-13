@@ -20,7 +20,7 @@ static void HomeGridApply()
     if (!s_cfg.homeGrid[0]) {
         int shapes[kWgMax];
         for (int i = 0; i < n; i++)
-            shapes[i] = WgShown(s_cfg.homeOrder[i]) ? WgShapeOf(s_cfg.homeOrder[i]) : WS_HIDDEN;
+            shapes[i] = WgOn(s_cfg.homeOrder[i]) ? WgShapeOf(s_cfg.homeOrder[i]) : WS_HIDDEN;
         WgFromShapes(shapes, n, kWgPages, box);
     }
     for (int i = 0; i < n; i++) {
@@ -31,7 +31,7 @@ static void HomeGridApply()
             box[i] = b;
             HomeGridFind(WgKey(id), &box[i]);
         }
-        if (!WgShown(id))
+        if (!WgOn(id))   // (a locked one keeps its place: its cells stay taken)
             box[i].page = WG_OFF;
     }
     WgSettle(box, n, mw, mh, kWgPages);
@@ -49,7 +49,7 @@ static void HomeGridText()
     out[0] = 0;
     for (int i = 0; i < WgCount(); i++) {
         int id = s_cfg.homeOrder[i];
-        if (WgShown(id) && s_cfg.homeBox[id].page >= 0)
+        if (WgOn(id) && s_cfg.homeBox[id].page >= 0)
             WgGridAppend(out, kHomeGrid, WgKey(id), s_cfg.homeBox[id]);
     }
     WgGridKeep(s_cfg.homeGrid, WgKnownKey, out, kHomeGrid);
@@ -306,26 +306,29 @@ static void HomeEditGrid(HDC dc)
         EditCarried(dc, at, carried);
 }
 
-// A widget's row in "Добавить": its icon, name ("новый" for the mockup's), size and page; the switch.
+// A widget's row in "Добавить": its icon, name and its source's pill (the user 2026-12-13: where its data comes from,
+// not "новый"), size and page; the switch - a locked add-on widget's dimmed under a lock (it does not turn on).
 static void EditListRow(HDC dc, int id, int x, int y, int rw)
 {
-    bool on = WgShown(id), d = Zone(x, y, rw, 56, A_WGVIS, id);
+    bool on = WgShown(id), locked = WgLocked(id), d = Zone(x, y, rw, 56, A_WGVIS, id);
     R(dc, x, y, rw, 56, 14, d ? kOrange : kPanel2);
     COLORREF fg = d ? kInk : on ? kText : kDim;
     Ico(dc, WgIcon(id), x + 14, y + 16, 24, d ? kInk : on ? kOrange : kDim);
-    int end = T(dc, x + 50, y + 26, WgName(id), 16, fg, 700, AL_START, rw - 140);
-    if (id < WG_COUNT && id >= WG_SPEED2) {   // the Dusk mockup's new ones
-        R(dc, end + 8, y + 11, 50, 20, 10, Mix(kOrange, kPanel2, 90));
-        T(dc, end + 33, y + 26, L"новый", 11, d ? kInk : kOrange, 700, AL_MID);
-    }
+    const wchar_t* src = WgSrc(id);
+    int pw = TextWidth(dc, src, 11, 700) + 16, room = rw - 140 - (locked ? 30 : 0);
+    int end = T(dc, x + 50, y + 26, WgName(id), 16, fg, 700, AL_START, room - pw - 8);
+    R(dc, end + 8, y + 11, pw, 20, 10, d ? Mix(kInk, kOrange, 60) : Mix(kText, kPanel2, 28));
+    T(dc, end + 8 + pw / 2, y + 26, src, 11, d ? kInk : locked ? kDim : kMuted, 700, AL_MID);
     wchar_t s[32];
     WgPlaceText(id, s, 32);
     T(dc, x + 50, y + 46, s, 12, d ? kInk : kMuted, 400, AL_START, rw - 140);
-    R(dc, x + rw - 68, y + 14, 52, 28, 14, on ? kOrange : kPanel);   // the switch
-    Disc(dc, on ? x + rw - 30 : x + rw - 54, y + 28, 10, on ? kInk : kMuted);
+    if (locked)   // (its add-on's key missing: "нужен ключ" on a tap)
+        Ico(dc, IC_LOCK, x + rw - 100, y + 16, 24, d ? kInk : kDim);
+    R(dc, x + rw - 68, y + 14, 52, 28, 14, on ? kOrange : locked ? Mix(kPanel, kPanel2, 128) : kPanel);   // the switch
+    Disc(dc, on ? x + rw - 30 : x + rw - 54, y + 28, 10, on ? kInk : locked ? kDim : kMuted);
 }
 
-// "Добавить": every widget (the new ones marked) with its size and page and a switch; switched on it takes the first
+// "Добавить": every widget (its source on it) with its size and page and a switch; switched on it takes the first
 // free place from the page being arranged.
 static void HomeEditList(HDC dc)
 {

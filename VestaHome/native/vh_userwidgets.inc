@@ -718,21 +718,47 @@ static void PlugWgSizes(int k, int* w, int* h);
 static const wchar_t* PlugWgName(int k);
 static Icon PlugWgIcon(int k);
 static void WPlug(HDC dc, int x, int y, int w, int h, int k);
+static bool PlugWgLocked(int k);
+static const wchar_t* PlugWgSrc(int k);
 
 // Each widget's size in the grid's cells (wggrid.h, 6 x 4 a page): as it comes and its least; it draws itself in any
 // rectangle not below that (the old ones: their old shape - a single 2 x 2, a double 4 x 2, a big one 4 x 4, a tall
-// one 2 x 4; the new ones smaller, a simpler look there).
-struct WidgetDef { const wchar_t* name; Icon ic; void (*draw)(HDC dc, int x, int y, int w, int h); int w, h, minW, minH; };
+// one 2 x 4; the new ones smaller, a simpler look there). src: where its data comes from, a word on "Добавить"'s
+// rows (the user 2026-12-13): the player and the radio's sources, the MCU (the radio, the climate), GPS, the internet,
+// Bluetooth, the car's CAN module / OBD adapter (the trip: their speed, else GPS's), the unit itself, OSMapsCE.
+struct WidgetDef { const wchar_t* name; Icon ic; const wchar_t* src; void (*draw)(HDC dc, int x, int y, int w, int h);
+                   int w, h, minW, minH; };
 static const WidgetDef kWidgets[WG_COUNT] = {
-    { L"Сейчас играет", IC_MUSIC, WMedia, 4, 4, 4, 4 }, { L"Скорость · GPS", IC_NAV, WSpeed, 2, 2, 2, 2 },
-    { L"Радио", IC_RADIO, WRadio, 2, 2, 2, 2 }, { L"Погода", IC_CLOUD, WWeather, 2, 2, 2, 2 },
-    { L"Приложения", IC_APPS, WFavorites, 2, 2, 2, 2 }, { L"Поездка", IC_CLOCK, WTrip, 4, 4, 4, 4 },
-    { L"Климат", IC_CAR, WClimate, 2, 2, 2, 2 }, { L"Календарь", IC_CLOCK, WDate, 2, 2, 2, 2 },
-    { L"Телефон", IC_PHONE, WPhone, 2, 2, 2, 2 }, { L"Автомобиль", IC_CAR, WCar, 2, 2, 2, 2 },
-    { L"Навигация", IC_NAV, WNavi, 2, 2, 2, 2 }, { L"Сейчас играет · компактный", IC_MUSIC, WMedia, 4, 2, 4, 2 },
-    { L"Сейчас играет · вертикальный", IC_MUSIC, WMedia, 2, 4, 2, 4 },
-    { L"Скорость", IC_NAV, WSpeedArc, 2, 2, 1, 1 }, { L"Погода · плашка", IC_CLOUD, WWeatherPill, 2, 1, 2, 1 },
-    { L"Поездка · плашка", IC_CAR, WTripPill, 1, 1, 1, 1 }, { L"Пробки · плашка", IC_WARN, WTrafficPill, 1, 1, 1, 1 } };
+    { L"Сейчас играет", IC_MUSIC, L"Медиа", WMedia, 4, 4, 4, 4 }, { L"Скорость · GPS", IC_NAV, L"GPS", WSpeed, 2, 2, 2, 2 },
+    { L"Радио", IC_RADIO, L"MCU", WRadio, 2, 2, 2, 2 }, { L"Погода", IC_CLOUD, L"Сеть", WWeather, 2, 2, 2, 2 },
+    { L"Приложения", IC_APPS, L"Система", WFavorites, 2, 2, 2, 2 },
+    { L"Поездка", IC_CLOCK, L"GPS/CAN/OBD", WTrip, 4, 4, 4, 4 }, { L"Климат", IC_CAR, L"MCU", WClimate, 2, 2, 2, 2 },
+    { L"Календарь", IC_CLOCK, L"Система", WDate, 2, 2, 2, 2 }, { L"Телефон", IC_PHONE, L"BT", WPhone, 2, 2, 2, 2 },
+    { L"Автомобиль", IC_CAR, L"CAN/OBD", WCar, 2, 2, 2, 2 }, { L"Навигация", IC_NAV, L"OSMapsCE", WNavi, 2, 2, 2, 2 },
+    { L"Сейчас играет · компактный", IC_MUSIC, L"Медиа", WMedia, 4, 2, 4, 2 },
+    { L"Сейчас играет · вертикальный", IC_MUSIC, L"Медиа", WMedia, 2, 4, 2, 4 },
+    { L"Скорость", IC_NAV, L"GPS", WSpeedArc, 2, 2, 1, 1 }, { L"Погода · плашка", IC_CLOUD, L"Сеть", WWeatherPill, 2, 1, 2, 1 },
+    { L"Поездка · плашка", IC_CAR, L"GPS/CAN/OBD", WTripPill, 1, 1, 1, 1 },
+    { L"Пробки · плашка", IC_WARN, L"Сеть", WTrafficPill, 1, 1, 1, 1 } };
+
+// Where a widget's data comes from (its word on "Добавить"): a built-in one's, an add-on's (src=, else its name;
+// VestaHome's own OBD2 ones "OBD2"), the user's own "Свой" (one kept by an add-on, "p:<add-on>.<id>" - OSMapsCE's
+// map: its add-on)
+static const wchar_t* WgSrc(int id)
+{
+    static wchar_t addon[24];
+    if (id < WG_COUNT)
+        return kWidgets[id].src;
+    if (WgPlugOf(id) >= 0)
+        return PlugWgSrc(WgPlugOf(id));
+    const wchar_t* k = s_uw[id - WG_COUNT].key;
+    if (wcsncmp(k, L"p:", 2))
+        return L"Свой";
+    int n = (int)wcscspn(k + 2, L".");
+    wcsncpy(addon, k + 2, n < 23 ? n : 23);
+    addon[n < 23 ? n : 23] = 0;
+    return addon;
+}
 
 // A widget by its id (built-in or the user's): the only way to it for the layout, the settings and the screen.
 // Its size as it comes (w, h) and its least (mw, mh), in cells; the user's: a single, wide= or an add-on's big one.
@@ -804,9 +830,19 @@ static bool WeatherWanted()   // its widget (or plate) shown, or the screen save
     return WgShown(WG_WEATHER) || WgShown(WG_WXPILL) || s_cfg.saverMin > 0;
 }
 
-static bool WgShown(int id)
+static bool WgLocked(int id)   // an add-on's widget declared locked=1 (its key missing): kept, never shown
+{
+    return WgPlugOf(id) >= 0 && PlugWgLocked(WgPlugOf(id));
+}
+
+static bool WgOn(int id)   // switched on (a locked one too: its place kept in home.grid for when its key comes)
 {
     return !s_cfg.homeHide[id] && id != WG_CLIMATE;   // the climate: off for now (no data from the car)
+}
+
+static bool WgShown(int id)   // on the main screen: on, not locked
+{
+    return WgOn(id) && !WgLocked(id);
 }
 
 // The traffic plate's data: the user widget u.probki (its example probki.ini), -1 none.
@@ -968,12 +1004,14 @@ static void ScrSetHome(HDC dc)
     Frame(dc, L"Главная · Виджеты");
     for (int i = s_setHomePage * kSetHomePer; i < n && i < s_setHomePage * kSetHomePer + kSetHomePer; i++) {
         int id = ids[i], j = i % kSetHomePer, x = 16 + j / 5 * 388, y = 68 + j % 5 * kRowStep;
-        bool shown = !s_cfg.homeHide[id];
+        bool shown = !s_cfg.homeHide[id] && !WgLocked(id);   // (a locked one: its eye crossed out, its place kept)
         R(dc, x, y, 380, kRowH, 14, kPanel);   // a plate, as every list's row
         Ico(dc, WgIcon(id), x + 8, y + 11, 26, shown ? kOrange : kDim);
         wchar_t sub[64], place[32];
         WgPlaceText(id, place, 32);
-        if (id >= WG_COUNT && !wcsncmp(WgKey(id), L"p:", 2)) {   // an add-on's: nothing to edit
+        if (WgPlugOf(id) >= 0) {   // an add-on's (or VestaHome's own OBD2 one): nothing to edit, its source
+            _snwprintf(sub, 64, L"%s · %s", PlugWgSrc(WgPlugOf(id)), place);
+        } else if (id >= WG_COUNT && !wcsncmp(WgKey(id), L"p:", 2)) {   // OSMapsCE's map (a user widget's place)
             _snwprintf(sub, 64, L"дополнение · %s", place);
         } else if (id >= WG_COUNT) {
             _snwprintf(sub, 64, L"%s.ini · изменить · %s", s_uw[id - WG_COUNT].key + 2, place);

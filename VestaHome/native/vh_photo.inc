@@ -619,6 +619,10 @@ static void DoActionOn(const Btn& b)
         break;
     case A_WGVIS:
     case A_WGHIDE:
+        if (b.action == A_WGVIS && WgLocked(b.arg)) {   // its add-on's key missing: not switched (kept as it was)
+            PlugWgLockedSay(WgPlugOf(b.arg));
+            break;
+        }
         WgShow(b.arg, b.action == A_WGVIS && s_cfg.homeHide[b.arg]);
         if (WgShown(b.arg)) {   // shown again: to work now (a hidden one does nothing)
             if (b.arg >= WG_COUNT)
