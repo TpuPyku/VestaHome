@@ -1117,55 +1117,82 @@ static void WNavi(HDC dc, int x, int y, int w, int h)
 
 #include "plugwg.h"   // (the gauge's sizes: PwGauge, PwRing)
 
-static POINT ArcAt(int cx, int cy, int r, int a)   // degrees a round cx, cy (0 to the right, on clockwise - y goes down)
+#include "vring.h"    // VestaCore: smooth rings (the user 2026-12-13: "a vector doughnut", not GDI's jagged polygons)
+
+static Pix PixOver(Pix d, Pix s, int a)   // s over d at a of 255
 {
-    double t = a * 3.14159265 / 180;
-    POINT p = { cx + (int)floor(r * cos(t) + 0.5), cy + (int)floor(r * sin(t) + 0.5) };
-    return p;
+    a += a >> 7;
+    return PIX(PR(d) + ((PR(s) - PR(d)) * a >> 8), PG(d) + ((PG(s) - PG(d)) * a >> 8),
+               PB(d) + ((PB(s) - PB(d)) * a >> 8));
 }
 
-// A solid band along an arc (as VestaTrip's gauges, the user 2026-12-13: not dots): rt its middle, bw wide, degrees
-// a0 to a1 (240 at most); one polygon - the outer edge there, the inner one back, points 3 degrees apart.
-static void ArcBand(HDC dc, int cx, int cy, int rt, int bw, int a0, int a1, COLORREF c)
+// c over the back buffer's pixels x0..x1, y0..y1 as much as the ring r covers them, or (r NULL) a disc of radius
+// disc - both round ox, oy (1/16 px); dimmed at night (Px), cut by s_clip.
+static void CovFill(int x0, int y0, int x1, int y1, int ox, int oy, const VRing* r, int disc, COLORREF c)
 {
-    a1 = a1 > a0 + 240 ? a0 + 240 : a1;
-    if (a1 <= a0)
-        return;
-    POINT p[2 * (240 / 3 + 2)];
-    int n = 0;
-    for (int a = a0;; a += 3) {
-        p[n++] = ArcAt(cx, cy, rt + bw - bw / 2, a < a1 ? a : a1);
-        if (a >= a1)
-            break;
+#ifndef UNDER_CE
+    GdiFlush();   // desktop GDI batches drawing: finish it before touching the pixels
+#endif
+    Pix k = Px(c);
+    x0 = x0 < s_clip.left ? s_clip.left : x0;
+    x1 = x1 >= s_clip.right ? s_clip.right - 1 : x1;
+    y0 = y0 < s_clip.top ? s_clip.top : y0;
+    y1 = y1 >= s_clip.bottom ? s_clip.bottom - 1 : y1;
+    for (int y = y0; y <= y1; y++) {
+        Pix* row = s_backBits + (479 - y) * 800;
+        int dy = y * kVRingSub + kVRingSub / 2 - oy;
+        for (int x = x0; x <= x1; x++) {
+            int dx = x * kVRingSub + kVRingSub / 2 - ox, a = r ? VRingCov(r, dx, dy) : VDiscCov(dx, dy, disc);
+            if (a)
+                row[x] = PixOver(row[x], k, a);
+        }
     }
-    for (int i = n - 1; i >= 0; i--)
-        p[2 * n - 1 - i] = ArcAt(cx, cy, rt - bw / 2, a0 + 3 * i < a1 ? a0 + 3 * i : a1);
-    HGDIOBJ ob = SelectObject(dc, SolidBrush(C(c))), op = SelectObject(dc, SolidPen(0, 0));
-    Polygon(dc, p, 2 * n);
-    SelectObject(dc, ob);
-    SelectObject(dc, op);
 }
 
-static int ArcDeg(float share) { return 150 + (int)(240 * share + 0.5f); }   // the arc: 150..390 degrees
+// A band along an arc round pixel cx, cy's centre: rt its middle, bw wide, a0 to a1 (tenths of a degree, on
+// clockwise from the right), ends round as caps (VRING_CAP0 | VRING_CAP1) says.
+static void RingFill(int cx, int cy, int rt, int bw, int a0, int a1, int caps, COLORREF c)
+{
+    VRing r;
+    VRingSet(&r, rt * kVRingSub + bw * kVRingSub / 2, rt * kVRingSub - bw * kVRingSub / 2, a0, a1, caps);
+    int e = rt + bw / 2 + 2;
+    CovFill(cx - e, cy - e, cx + e, cy + e, cx * kVRingSub + kVRingSub / 2, cy * kVRingSub + kVRingSub / 2, &r, 0, c);
+}
+
+static void DotFill(int ox, int oy, int rad, COLORREF c)   // a smooth disc round ox, oy (1/16 px), rad px
+{
+    int e = rad + 2;
+    CovFill(ox / kVRingSub - e, oy / kVRingSub - e, ox / kVRingSub + e, oy / kVRingSub + e, ox, oy, NULL,
+            rad * kVRingSub, c);
+}
+
+static int ArcDeg(float share)   // the arc: 150..390 degrees, in tenths
+{
+    return 1500 + (int)(2400 * (share < 0 ? 0 : share > 1 ? 1 : share) + 0.5f);
+}
 
 // A gauge's arc (a's band and tip, 150..390 degrees): the track, its warning parts reddish (from hiFrom up, up to
 // loTo; shares of the arc, none: past 1 / below 0), the value's part lit up to lit (none: below 0) - in "stop" when
 // alarmed - with the tip at its end (a text-coloured disc, the accent inside); d: pressed (the card in the accent).
-static void GaugeArc(HDC dc, int cx, int cy, const PwGauge& a, float lit, float hiFrom, float loTo, bool alarm, bool d)
+// Smooth (vring): the band's ends round, the lit part the track's mask turned to the value.
+static void GaugeArc(int cx, int cy, const PwGauge& a, float lit, float hiFrom, float loTo, bool alarm, bool d)
 {
-    ArcBand(dc, cx, cy, a.rt, a.bw, 150, 390, d ? Mix(kInk, kOrange, 90) : kLine);
+    const int both = VRING_CAP0 | VRING_CAP1;
+    RingFill(cx, cy, a.rt, a.bw, 1500, 3900, both, d ? Mix(kInk, kOrange, 90) : kLine);
     COLORREF zone = Mix(kStop, kLine, 110);
     if (!d && hiFrom <= 1)
-        ArcBand(dc, cx, cy, a.rt, a.bw, ArcDeg(hiFrom), 390, zone);
+        RingFill(cx, cy, a.rt, a.bw, ArcDeg(hiFrom), 3900, VRING_CAP1, zone);
     if (!d && loTo >= 0)
-        ArcBand(dc, cx, cy, a.rt, a.bw, 150, ArcDeg(loTo), zone);
+        RingFill(cx, cy, a.rt, a.bw, 1500, ArcDeg(loTo), VRING_CAP0, zone);
     if (lit < 0)
         return;
     COLORREF lc = d ? kInk : alarm ? kStop : kOrange;
-    ArcBand(dc, cx, cy, a.rt, a.bw, 150, ArcDeg(lit), lc);
-    POINT t = ArcAt(cx, cy, a.rt, ArcDeg(lit));
-    Disc(dc, t.x, t.y, a.tip, d ? kInk : kText);
-    Disc(dc, t.x, t.y, a.bw * 5 / 12, d ? kOrange : lc);
+    int t = ArcDeg(lit), ox = cx * kVRingSub + kVRingSub / 2, oy = cy * kVRingSub + kVRingSub / 2;
+    RingFill(cx, cy, a.rt, a.bw, 1500, t, both, lc);
+    ox += (a.rt * kVRingSub * VRingCos(t) + 8192) >> 14;
+    oy += (a.rt * kVRingSub * VRingSin(t) + 8192) >> 14;
+    DotFill(ox, oy, a.tip, d ? kInk : kText);
+    DotFill(ox, oy, a.bw * 5 / 12, d ? kOrange : lc);
 }
 
 // «Скорость»: the number in the middle of an arc of 0..180 km/h (red when over a camera's limit), under it the course
@@ -1188,7 +1215,7 @@ static void WSpeedArc(HDC dc, int x, int y, int w, int h)
     int cy = y + 98 + (h - 162) / 2, k = kmh > 180 ? 180 : kmh;
     PwGauge a;
     PwRing(60, &a);
-    GaugeArc(dc, cx, cy, a, kmh >= 0 ? k / 180.0f : -1, 2, -1, CamOver(), false);   // the speed's part lit
+    GaugeArc(cx, cy, a, kmh >= 0 ? k / 180.0f : -1, 2, -1, CamOver(), false);   // the speed's part lit
     T(dc, cx, cy + 12, v, 40, fg, 700, AL_MID);
     T(dc, cx, cy + 32, L"км/ч", 12, kMuted, 400, AL_MID);
     if (GpsFresh(g, 5000))

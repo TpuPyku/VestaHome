@@ -1115,7 +1115,7 @@ static void PlugGaugeDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int 
     PwScale s = g.sc;
     s.lo = s.hasLo ? s.lo : 0;
     s.hi = s.hasHi ? s.hi : 100;
-    GaugeArc(dc, cx, cy, a, g.hasNum ? PwGaugeShare(s, g.num) : -1, g.sc.hasWarn ? PwGaugeShare(s, g.sc.warn) : 2,
+    GaugeArc(cx, cy, a, g.hasNum ? PwGaugeShare(s, g.num) : -1, g.sc.hasWarn ? PwGaugeShare(s, g.sc.warn) : 2,
              g.sc.hasWarnLow ? PwGaugeShare(s, g.sc.warnLow) : -1, PwAlarm(g), d);
     T(dc, cx, a.base, v, a.big, d ? kInk : g.hasNum ? kText : kDim, 700, AL_MID);
     if (g.unit[0])
