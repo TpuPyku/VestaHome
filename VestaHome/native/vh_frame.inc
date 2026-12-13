@@ -484,7 +484,8 @@ static void SlideBand(HDC hdc, const Pix* a, const Pix* b, int x, const unsigned
 #ifndef UNDER_CE
     GdiFlush();
 #endif
-    static Pix bg[800];
+    static Pix bg[800], glass[800];
+    bool frost = CardFrost();   // (the glass over the blurred picture, CardPic)
     int top = SlideTop(), bottom = SlideBottom(), l = SlideLeft();
     HDC sdc = CreateCompatibleDC(hdc);
     HGDIOBJ os = SelectObject(sdc, s_strip);
@@ -497,8 +498,10 @@ static void SlideBand(HDC hdc, const Pix* a, const Pix* b, int x, const unsigned
                 row = s_slideBg + (y - s_slideBgTop) * 800;
             else
                 BgRow(bg, y);
+            if (frost)
+                Bg565Row(glass, s_bgAll + y * 800, l, 800, s_night);
             SlideRow(s_stripBits + (kStripH - 1 - i) * 800, a + (479 - y) * 800, b ? b + (479 - y) * 800 : NULL, row, l,
-                     800, x, ma ? ma + y * 800 : NULL, mb ? mb + y * 800 : NULL);
+                     800, x, ma ? ma + y * 800 : NULL, mb ? mb + y * 800 : NULL, frost ? glass : NULL);
         }
         BitBlt(hdc, l, y0, 800 - l, n, sdc, l, 0, SRCCOPY);
     }

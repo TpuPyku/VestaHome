@@ -105,6 +105,17 @@ int main()
     SlideRow(gout, g, nb, gbg, 0, 8, 2, gm, nm);
     Check(gout[1] == GlassMove(0x00777777, gbg[7], gbg[1], 200), "glass row: the neighbour's glass by its own mask");
 
+    // frosted glass (the user 2026-12-13: the Dusk cards' blur came along with them while a page slid): the glass seen
+    // over the glass's own background (gb, the blurred picture) where it lands, not over the still one
+    DWORD fb[8];
+    for (int i = 0; i < 8; i++)
+        fb[i] = 0x00030303 * (i + 1);
+    g[2] = GlassMove(0x00404040, 0, fb[2], 128);
+    SlideRow(gout, g, nb, gbg, 0, 8, 2, gm, nm, fb);
+    Check(gout[4] == GlassMove(g[2], fb[2], fb[4], 128), "frost row: the glass over the blur where it lands");
+    Check(gout[1] == GlassMove(0x00777777, fb[7], fb[1], 200), "frost row: the neighbour's glass over the blur too");
+    Check(gout[5] == 0x00ABCDEF && gout[0] == gbg[0], "frost row: opaque and the still background as without it");
+
     // dragged past the band's width (the user 2026-12-09: VestaHomePC fell, the mouse taken two screens away): the
     // neighbour whole, nothing read past the pages
     DWORD far1[8], far2[8];

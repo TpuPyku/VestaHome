@@ -810,8 +810,9 @@ static void CardMaskClear()
 }
 
 // The main screen's cards are frosted glass when the skin gives background_all (the Dusk mockup, the user 2026-12-12):
-// under each its piece of that blurred picture, then the card picture, a hairline edge; while a page slides such a card
-// moves whole (its mask full: the blur under it its own).
+// under each its piece of that blurred picture, then the card picture, a hairline edge; while a page slides the blur
+// under it is the piece where it is (the user 2026-12-13: it came along - its mask the picture's alpha, at least 1,
+// SlideBand gives SlideRow the blurred picture).
 static bool CardFrost()
 {
     return s_bgAll && (s_screen == S_HOME || s_screen == S_WGEDIT);
@@ -848,7 +849,7 @@ static bool CardPic(int x, int y, int w, int h, int rx)
             if (frost && band && CardRim(dx, dy, w, h, rx))
                 dst[px] = CardRimPix(dst[px]);
             if (s_cardA)
-                s_cardA[py * 800 + px] = frost ? 255 : (unsigned char)s[3];
+                s_cardA[py * 800 + px] = (unsigned char)(frost && !s[3] ? 1 : s[3]);
         }
     }
     return true;

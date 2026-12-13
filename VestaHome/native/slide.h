@@ -26,11 +26,13 @@ inline int SlideClamp(int x, int w)
 // One row of the band [l, r) with the page a shifted by x (right > 0) and its neighbour b beside it (the one before
 // when x > 0, after when x < 0; NULL - none, an end): out[l..r). A page's pixel that is the background where it
 // stands (bg, the same row of the still background) is not the page's - the background where it lands shows instead;
-// a glass one (its page's card mask ma / mb above 0; NULL: none) is seen over the background where it lands.
+// a glass one (its page's card mask ma / mb above 0; NULL: none) is seen over the background where it lands - the
+// glass's own, gb (the frosted cards' blurred picture, the user 2026-12-13: it came along with them), or the still one.
 inline void SlideRow(DWORD* out, const DWORD* a, const DWORD* b, const DWORD* bg, int l, int r, int x,
-                     const unsigned char* ma, const unsigned char* mb)
+                     const unsigned char* ma, const unsigned char* mb, const DWORD* gb = NULL)
 {
     int w = r - l;
+    const DWORD* under = gb ? gb : bg;
     x = SlideClamp(x, w);
     for (int px = l; px < r; px++) {
         int p = px - l - x;   // the column in the band of the page that lands here
@@ -47,7 +49,7 @@ inline void SlideRow(DWORD* out, const DWORD* a, const DWORD* b, const DWORD* bg
         }
         int col = l + p;
         if (src && m && m[col])
-            out[px] = GlassMove(src[col], bg[col], bg[px], m[col]);
+            out[px] = GlassMove(src[col], under[col], under[px], m[col]);
         else
             out[px] = src && src[col] != bg[col] ? src[col] : bg[px];
     }
