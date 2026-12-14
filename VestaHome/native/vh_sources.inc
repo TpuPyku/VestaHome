@@ -80,6 +80,35 @@ static void OursQuiet()   // the radio or Bluetooth takes over: our players stop
     VidPauseForAudio();
 }
 
+// Our sound under a call (callwin.h CallHoldStep; VL11 2026-12-12: the flash's music played on through the ring at
+// the phone's volume - loud): paused as it starts, back on as it ends (the radio chosen meanwhile - left so).
+static void CallSoundHold(bool started, bool over)
+{
+    static int s_held;
+    int playing = (PlayerPlaying() ? CH_MUSIC : 0) | (s_netOn ? CH_NET : 0) | (s_vidState == VID_PLAYING ? CH_VIDEO : 0);
+    CallHold h = CallHoldStep(s_held, started, over, playing);
+    s_held = h.held;
+    if (h.pause) {
+        if (h.pause & CH_NET)
+            NetStop();
+        if (h.pause & CH_MUSIC)
+            s_bass.pause(s_chan);
+        VidPauseForAudio();
+        VLog(L"звонок: наш звук на паузу (%d)", h.pause);
+    }
+    if (!h.resume || s_src == 0)
+        return;
+    if ((h.resume & CH_MUSIC) && s_chan)
+        s_bass.play(s_chan, FALSE);
+    if (h.resume & CH_NET)
+        NetPlayNow();
+    if ((h.resume & CH_VIDEO) && s_vidState == VID_PAUSED) {
+        VideoPause(false);
+        s_vidState = VID_PLAYING;
+    }
+    VLog(L"звонок окончен: наш звук дальше (%d)", h.resume);
+}
+
 static void BtQuiet()   // the phone's music paused (inaudible under another source, it would still stream)
 {
     BtState bt;

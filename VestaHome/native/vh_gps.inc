@@ -1280,6 +1280,9 @@ static int   s_panMiss;
 // the BT modem's stack stuck (netmode.h PanStuck): connects left unanswered 20 s and refusals after them, this boot
 // (the stack keeps it over the phone's comings and goings and Bluetooth's off / on)
 static int   s_panNoAnswer, s_panRefused;
+// ... and the user's taps on it then (PanStuckHint): one waiting for its answer, those refused
+static bool  s_panTapStuck;
+static int   s_panTapRefused;
 // ... and its rescue (netmode.h PanRescueStep): the link to the phone dropped, the phone and the BT modem again
 static PanRescue s_panRescue;          // (zero: PRS_IDLE)
 static bool      s_panUnanswered;      // PanAuto: a connect left unanswered 20 s this second
@@ -1293,8 +1296,9 @@ static void NetPanLabel(const BtState& bt, bool phone, wchar_t* s, int cap)   //
         wcsncpy(s, L"нет ответа: переподключаю телефон…", cap);
     else if (!phone)
         wcsncpy(s, L"телефон не подключён по Bluetooth", cap);
-    else if (bt.pan != BT_PAN_ONLINE && PanStuck(s_panNoAnswer, s_panRefused))
-        wcsncpy(s, L"завис стек Bluetooth: перезагрузите ГУ", cap);
+    else if (bt.pan != BT_PAN_ONLINE && PanStuck(s_panNoAnswer, s_panRefused))   // (by steps: netmode.h PanStuckHint)
+        wcsncpy(s, PanStuckHint(true, s_panTapRefused) == PSH_REBOOT ? L"всё равно отказ: перезагрузите ГУ"
+                                                                     : L"на телефоне включите «Bluetooth-модем»", cap);
     else if (bt.pan == BT_PAN_ONLINE && s_panIp[0])
         _snwprintf(s, cap, L"в сети · %S", s_panIp);
     else if (bt.pan == BT_PAN_ONLINE)
@@ -1342,6 +1346,7 @@ static void NetPanTap()
     s_panHeld = on;
     s_panWait = 60000;
     s_panMiss = 0;
+    s_panTapStuck = !on && PanStuck(s_panNoAnswer, s_panRefused);
     PanSend(bt, !on);
 }
 
@@ -1573,6 +1578,10 @@ static void NetPanWatch()
     if (bt.pan != s_last || refused) {   // (each refusal: they come
         static const wchar_t* kNames[4] = { L"нет", L"подключение", L"в сети", L"не вышло" };     //  one after another)
         VLog(L"BT-модем: %s", bt.pan >= 0 && bt.pan < 4 ? kNames[bt.pan] : L"?");
+        if (refused && s_panTapStuck) {
+            s_panTapStuck = false;
+            s_panTapRefused++;
+        }
         if (bt.pan == BT_PAN_FAILED && s_panNoAnswer && !s_panRefused++)
             VLog(L"BT-модем: после подключения без ответа стек Bluetooth отказывает сразу - поможет только "
                  L"перезагрузка ГУ (выкл./вкл. Bluetooth не помогает)");

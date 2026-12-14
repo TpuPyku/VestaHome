@@ -33,3 +33,10 @@ bool CallVirtual(const char* number);
 
 // While a call lasts the panel's and the wheel's buttons are VestaHome's (answer, hang up), not an add-on's.
 bool CallKeysOurs(int call);
+
+// Our sound under a call (VL11 2026-12-12: the flash's music played on through the ring at the phone's volume -
+// loud): a call starting pauses our players sounding (CH_*), its end lets those go on. held: the ones paused for it;
+// started: the call's first state seen; over: it ended; playing: ours sounding now.
+enum { CH_MUSIC = 1, CH_NET = 2, CH_VIDEO = 4 };
+struct CallHold { int pause, resume, held; };
+CallHold CallHoldStep(int held, bool started, bool over, int playing);

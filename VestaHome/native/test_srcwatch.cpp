@@ -24,6 +24,13 @@ int main()
     Check(SrcOurs(3000, 1000, kSrcAny, 3), "any asked (AUX: its number unknown) - ours");
     Check(!SrcOurs(3000, 0, radio, 0), "nothing asked yet - not ours");
     Check(SrcBit(-1) == 0 && SrcBit(40) == 0, "a source out of range - no bit");
+    // MODE from one media to the other (the SD card 6 <-> the USB disk 7) while our player plays both: nothing heard
+    // changes - passed on (the user 2026-12-14, VL11: from the USB music to Bluetooth on the second press)
+    Check(SrcMediaHop(6, 7, false, true) && SrcMediaHop(7, 6, false, true), "media to media by MODE, ours playing - hop");
+    Check(!SrcMediaHop(6, 7, true, true), "asked by us - no hop");
+    Check(!SrcMediaHop(6, 7, false, false), "our player not playing - no hop (the shell's own player may be meant)");
+    Check(!SrcMediaHop(6, 9, false, true) && !SrcMediaHop(0, 6, false, true) && !SrcMediaHop(7, 7, false, true) &&
+          !SrcMediaHop(-2, 7, false, true), "not media to the other media - no hop");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

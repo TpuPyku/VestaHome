@@ -38,3 +38,16 @@ bool CallVirtual(const char* number)
 {
     return number && !strcmp(number, "10000000");
 }
+
+CallHold CallHoldStep(int held, bool started, bool over, int playing)
+{
+    CallHold h = { 0, 0, held };
+    if (over) {
+        h.resume = held;
+        h.held = 0;
+    } else if (started) {
+        h.pause = playing;
+        h.held = playing;
+    }
+    return h;
+}

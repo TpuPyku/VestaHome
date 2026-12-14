@@ -24,9 +24,27 @@ static void TestUnstack()   // (the user 2026-11-27: hung up on the other end - 
     Check(CallUnstack(f, 2, 30, 31) == 0, "unstack: only theirs - empty");
 }
 
+static void TestHold()   // (VL11 2026-12-12: the flash's music on through the ring, at the phone's volume - loud)
+{
+    CallHold h = CallHoldStep(0, true, false, CH_MUSIC | CH_VIDEO);
+    Check(h.pause == (CH_MUSIC | CH_VIDEO) && h.resume == 0 && h.held == (CH_MUSIC | CH_VIDEO),
+          "hold: a call starts - what plays paused and kept");
+    h = CallHoldStep(CH_NET, false, false, 0);
+    Check(h.pause == 0 && h.resume == 0 && h.held == CH_NET, "hold: the call goes on - nothing, still kept");
+    h = CallHoldStep(CH_NET, false, true, 0);
+    Check(h.pause == 0 && h.resume == CH_NET && h.held == 0, "hold: the call over - what was paused goes on");
+    h = CallHoldStep(0, true, false, 0);
+    Check(h.pause == 0 && h.held == 0, "hold: nothing played - nothing to pause");
+    h = CallHoldStep(0, false, true, 0);
+    Check(h.resume == 0 && h.held == 0, "hold: over, nothing kept - nothing resumed");
+    h = CallHoldStep(CH_MUSIC, true, true, 0);
+    Check(h.pause == 0 && h.resume == CH_MUSIC && h.held == 0, "hold: over wins (started and ended at once)");
+}
+
 int main()
 {
     TestUnstack();
+    TestHold();
     // Android's virtual call (an app taking the car's microphone - Alice; WhatsApp's, Telegram's calls too): put
     // down only when "Settings -> Bluetooth" asks so (the user 2026-11-24)
     Check(CallVirtual("10000000"), "virtual: Android's made-up number");

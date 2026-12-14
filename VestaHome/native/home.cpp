@@ -799,6 +799,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 int c = virt ? BT_CALL_NONE : line;                    // number came - closed)
                 bool fresh = s_lastCall == BT_CALL_NONE;
                 s_lastCall = c;
+                CallSoundHold(fresh && c != BT_CALL_NONE, c == BT_CALL_NONE);
                 if (fresh || c == BT_CALL_NONE)
                     ToneReset();   // (the tones of the call before it: not this one's)
                 if (c == BT_CALL_ACTIVE)
@@ -986,6 +987,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 bool ours = SrcOurs(now, s_srcByUs, s_srcWant, src);
                 if (s_srcSeen != -2 && !ours)
                     s_srcTurnTick = now;
+                bool hop = s_srcSeen != -2 && McuHostOn() &&
+                           SrcMediaHop(s_srcSeen, src, ours, PlayerPlaying() || s_netOn || s_vidState == VID_PLAYING);
+                if (hop) {   // (srcwatch.h: the SD card's media to the USB disk's - ours plays both - MODE's next step)
+                    BtState bt;
+                    bool phone = BtGet(&bt, NULL) && bt.av >= 1;
+                    VLog(L"источник: MODE %d -> %d (медиа -> медиа, наш плеер играет) - дальше %s", s_srcSeen, src,
+                         phone ? L"Bluetooth" : L"радио");
+                    MainMenuKey(phone ? 0x84 : 0x7F);
+                }
                 if (s_srcSeen != -2 && (src == 0 || src == 9) && !ours) {
                     VLog(L"источник: %s - наши плееры на паузу", src ? L"Bluetooth" : L"радио");
                     OursQuiet();
@@ -997,7 +1007,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     VLog(L"источник: медиа (MODE) - наша музыка");
                     PlayerToggle(false);   // (nothing chosen yet: no list popping up - the music screen says so)
                 }
-                if (s_srcSeen != -2 && !ours)
+                if (s_srcSeen != -2 && !ours && !hop)
                     FollowSource(src);
                 if (src == 0 && s_srcSeen > 0 && !s_radioSrcAsk && McuHostOn())
                     s_radioSrcAsk = now - 1000;  // back to the radio under our host: silent until a preset (next tick)

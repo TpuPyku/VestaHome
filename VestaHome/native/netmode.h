@@ -82,6 +82,14 @@ inline bool PanStuck(int unanswered, int refusedAfter)
     return unanswered > 0 && refusedAfter > 0;
 }
 
+// The settings' row when stuck, by steps (the user 2026-12-14, VL11: "the stack hung" said nothing to do): first the
+// phone's "Bluetooth-modem" switch (often gone off by itself), a tap refused after that - the reboot.
+enum { PSH_NONE, PSH_PHONE, PSH_REBOOT };
+inline int PanStuckHint(bool stuck, int tapRefused)
+{
+    return !stuck ? PSH_NONE : tapRefused > 0 ? PSH_REBOOT : PSH_PHONE;
+}
+
 // The rescue (Ghidra 2026-12-03, PROJECT.md "the BT modem's hang"): the PAN flag lives in the kernel driver
 // xbtprot.dll and comes back only when the link to the phone goes - so the link is dropped (the proxy's
 // BT_CMD_LINKDROP: HCI Disconnect; music and calls fall for seconds - never in a call), the phone connected again and
