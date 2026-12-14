@@ -11,4 +11,12 @@ EXPORTS
     AOA_Write
     AOA_Seek
     AOA_IOControl
+    CPB_Init
+    CPB_Deinit
+    CPB_Open
+    CPB_Close
+    CPB_Read
+    CPB_Write
+    CPB_Seek
+    CPB_IOControl
     DriverEntry

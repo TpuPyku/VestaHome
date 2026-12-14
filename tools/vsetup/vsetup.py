@@ -21,7 +21,7 @@ import maps_app   # noqa: E402
 import vbundle    # noqa: E402
 
 APP = 'VestaHome-Setup'
-RELEASE = '1.1'
+RELEASE = '2.0'
 TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Логотипы радиостанций',
           'vestaauto': 'Android Auto (VestaAuto)', 'vestatrip': 'Бортовой компьютер (VestaTrip)',
           'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)'}

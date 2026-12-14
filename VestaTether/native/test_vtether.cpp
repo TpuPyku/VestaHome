@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "vtether.cpp"
+#include "tetherreg.h"
 #include "bearssl.h"
 
 static int s_checks, s_failed;
@@ -1078,6 +1079,10 @@ static void TestAoaLater()
     Phone();
     Itf(0, 3, 1, 1, 1);   // a keyboard-like device: not a phone
     Check(Attach((USB_HANDLE)42, NULL) == FALSE, "aoa later: not a phone - not held");
+    vestaAuto = CreateMutex(NULL, FALSE, L"VestaAuto_AA");
+    Sleep(100);
+    Check(s_aoaStarts == 0, "aoa later: a device not held is not watched (VestaAuto opened after it: not switched)");
+    CloseHandle(vestaAuto);
     AoaReset();
     Phone();
     Itf(0, 0xFF, 0xFF, 0xFF, 1);   // a 3G modem's vendor interface (Huawei: its maker's key brings it here too)
@@ -1094,6 +1099,76 @@ static void TestAoaLater()
     Gone();
     Check(GetTickCount() - t0 < 6000 && s_aoaStarts == 0, "aoa later: the phone gone - the watch ends, nothing sent");
     s_waitMs = 500;
+}
+
+// ---- the Carlinkit adapter (CPC200-CCPA, 2026-12-14): 1314:1520/1521, its vendor interface FF/F0 (a bulk pair) is the
+// stream device CPB1: - first a composite (+ a flash drive), after its set-up the vendor interface alone
+
+static void Adapter(int pid, bool composite)
+{
+    Phone();
+    Itf(0, 0xFF, 0xF0, 0, 1);
+    if (composite)
+        Itf(1, 0x08, 0x06, 0x50, 1);   // its flash drive (BoxHelper.apk)
+    s_devd.Descriptor.idVendor = 0x1314;
+    s_devd.Descriptor.idProduct = (USHORT)pid;
+    s_aoaPhone = true;   // (the same made-up bulk pair)
+    AoaReset();
+}
+
+static void TestCpbStream()
+{
+    HANDLE vestaAuto = CreateMutex(NULL, FALSE, L"VestaAuto_AA");   // (open: still never asked the accessory's question)
+    Adapter(0x1521, true);
+    Check(Attach((USB_HANDLE)50, NULL) == TRUE && s_cpb != NULL && s_aoa == NULL, "cpb: the composite adapter taken whole");
+    Check(s_aoaAsks == 0 && s_aoaStarts == 0, "cpb: no accessory mode asked of it, VestaAuto open or not");
+    Check(s_pipes == 2 && s_pipeAddr[0] == 0x81 && s_pipeAddr[1] == 0x01 && s_cpb->stream, "cpb: its pipes open, CPB1: made");
+    DWORD h = CPB_Open(1, GENERIC_READ | GENERIC_WRITE, 0);
+    Check(h != 0 && AOA_Open(1, GENERIC_READ, 0) == 0, "cpb: CPB1: opens, AOA1: does not (no phone)");
+    Check(CPB_Write(h, "\xAA\x55\xAA\x55", 4) == 4 && s_aoaGotLen == 4 && !memcmp(s_aoaGot, "\xAA\x55\xAA\x55", 4),
+          "cpb: a write goes to the adapter");
+    AoaPhoneSends("box", 3);
+    char buf[16];
+    Check(CPB_Read(h, buf, sizeof(buf)) == 3 && !memcmp(buf, "box", 3), "cpb: the adapter's bytes read");
+    s_aoaReadMs = 300;
+    Check(CPB_Read(h, buf, sizeof(buf)) == 0, "cpb: nothing from the adapter - 0 after a while");
+    Check(AOA_Read(1, buf, sizeof(buf)) == (DWORD)-1, "cpb: AOA1: reads nothing of the adapter's");
+    BOOL again = TRUE;
+    USBDeviceAttach((USB_HANDLE)50, &s_funcs, (LPCUSB_INTERFACE)&s_itfs[1], L"x", &again, NULL, 0);
+    Check(!again, "cpb: its flash drive left alone");
+    Gone();
+    Check(s_cpb == NULL && s_pipes == 0, "cpb: gone - closed, free");
+    Check(CPB_Read(h, buf, sizeof(buf)) == (DWORD)-1 && CPB_Write(h, "x", 1) == (DWORD)-1 && CPB_Open(1, GENERIC_READ, 0) == 0,
+          "cpb: gone - reads, writes and opens fail");
+    Check(CPB_Seek(h, 0, 0) == (DWORD)-1 && !CPB_IOControl(h, 0, NULL, 0, NULL, 0, NULL), "cpb: no seeking, no controls");
+    CPB_Close(h);
+    s_aoaReadMs = 1000;
+    Adapter(0x1520, false);
+    Check(Attach((USB_HANDLE)51, (LPCUSB_INTERFACE)&s_itfs[0]) == TRUE && s_cpb != NULL, "cpb: 1314:1520 set up, its interface given - taken");
+    Gone();
+    Adapter(0x1521, true);
+    Check(Attach((USB_HANDLE)52, (LPCUSB_INTERFACE)&s_itfs[1]) == FALSE && s_cpb == NULL, "cpb: only its flash drive given - not taken");
+    Adapter(0x1521, false);
+    Itf(0, 0xFF, 0xFF, 0, 1);   // (not its FF/F0)
+    Check(Attach((USB_HANDLE)53, NULL) == FALSE && s_cpb == NULL && s_aoaAsks == 0, "cpb: no FF/F0 interface - not taken, not asked");
+    Adapter(0x1522, false);
+    s_aoaVer = -1;   // (not Android either)
+    Check(s_cpb == NULL && Attach((USB_HANDLE)54, NULL) == FALSE && s_cpb == NULL, "cpb: 1314:1522 is not the adapter");
+    Adapter(0x1521, false);
+    s_failPipe = 2;
+    Check(Attach((USB_HANDLE)55, NULL) == TRUE && s_cpb && !s_cpb->stream, "cpb: a pipe not opened - no CPB1:");
+    Gone();
+    s_failPipe = 0;
+    CloseHandle(vestaAuto);
+}
+
+static void TestCpbKeys()
+{
+    int found = 0;
+    for (int i = 0; i < kTetherKeyCount; i++)
+        found += !wcscmp(kTetherKeys[i], L"Drivers\\USB\\LoadClients\\4884_5408\\Default\\Default\\VestaTether") ||
+                 !wcscmp(kTetherKeys[i], L"Drivers\\USB\\LoadClients\\4884_5409\\Default\\Default\\VestaTether");
+    Check(found == 2, "cpb: VestaHome writes the adapter's keys (1314:1520, 1314:1521)");
 }
 
 int main()
@@ -1128,6 +1203,8 @@ int main()
     TestAoaSwitch();
     TestAoaStream();
     TestAoaLater();
+    TestCpbStream();
+    TestCpbKeys();
     DllMain(NULL, DLL_PROCESS_DETACH, NULL);
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;

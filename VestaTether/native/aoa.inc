@@ -19,23 +19,32 @@ static bool AaWanted()   // VestaAuto is open
     return open;
 }
 
+static bool IsId(LPCUSB_DEVICE dev, int vid, int pidFrom, int pidTo)   // its VID, its PID within those
+{
+    return dev->Descriptor.idVendor == vid && dev->Descriptor.idProduct >= pidFrom && dev->Descriptor.idProduct <= pidTo;
+}
+
 static bool IsAccessory(LPCUSB_DEVICE dev)
 {
-    return dev->Descriptor.idVendor == 0x18D1 && dev->Descriptor.idProduct >= 0x2D00 && dev->Descriptor.idProduct <= 0x2D05;
+    return IsId(dev, 0x18D1, 0x2D00, 0x2D05);
 }
 
 static bool IsAoaItf(LPCUSB_INTERFACE itf)
 {
-    const USB_INTERFACE_DESCRIPTOR& d = itf->Descriptor;
-    return d.bInterfaceClass == 0xFF && d.bInterfaceSubClass == 0xFF && d.bInterfaceProtocol == 0 && HasBulkPair(itf);
+    return IsBulkItf(itf, 0xFF, 0xFF, 0);
 }
 
-static LPCUSB_INTERFACE FindAoa(LPCUSB_CONFIGURATION cfg)
+// The Carlinkit adapter (CPC200-CCPA / Autokit, 2026-12-14: VestaAuto/tools/cpc_probe.py on the PC): 1314:1520/1521,
+// first a composite (its vendor interface FF/F0 + a flash drive), after its set-up the vendor interface alone; that
+// interface's bulk pair is the stream device CPB1: (the same as AOA1:), the adapter's frames are VestaAuto's.
+static bool IsCarlinkit(LPCUSB_DEVICE dev)
 {
-    for (DWORD i = 0; cfg && i < cfg->dwNumInterfaces; i++)
-        if (IsAoaItf(ItfAt(cfg, i)))
-            return ItfAt(cfg, i);
-    return NULL;
+    return IsId(dev, 0x1314, 0x1520, 0x1521);
+}
+
+static bool IsCpbItf(LPCUSB_INTERFACE itf)   // (its protocol not looked at)
+{
+    return IsBulkItf(itf, 0xFF, 0xF0, -1);
 }
 
 // The phone asked to come again as an accessory: false - it has no accessory mode (or refused)
@@ -139,7 +148,16 @@ static void HoldIdle(USB_HANDLE h, LPCUSB_FUNCS f, LPBOOL accept)   // held only
 // aborted while the phone is here, and puts what comes into a ring; AOA1:'s reads take from there.
 enum { kAoaChunk = 16384, kAoaRing = 262144 };   // (a transfer: whole packets of 512; the ring: a video frame and more)
 
+struct AoaDev;
+struct StreamKind {   // a device whose bulk pair is a stream device of ours: AOA1: (a phone), CPB1: (the Carlinkit adapter)
+    AoaDev* volatile* slot;              // the one of that kind here (one at a time)
+    bool (*is)(LPCUSB_INTERFACE);        // its interface
+    const wchar_t *key, *prefix;         // the stream device's: Drivers\<key>, <prefix>1:
+    const wchar_t *ready, *none, *gone;  // the log's lines
+};
+
 struct AoaDev {
+    const StreamKind* kind;
     USB_HANDLE       h;
     LPCUSB_FUNCS     f;
     volatile bool    gone;
@@ -200,6 +218,11 @@ static DWORD WINAPI AoaReader(LPVOID param)
 }
 
 static AoaDev* volatile s_aoa;   // one phone at a time
+static AoaDev* volatile s_cpb;   // one adapter
+static const StreamKind kAoaKind = { &s_aoa, IsAoaItf, L"VestaAOA", L"AOA", L"AOA: аксессуар Android Auto - AOA1: готов",
+                                     L"AOA: аксессуар есть, AOA1: не создан", L"AOA: телефон отключён" };
+static const StreamKind kCpbKind = { &s_cpb, IsCpbItf, L"VestaCPB", L"CPB", L"Carlinkit: адаптер - CPB1: готов",
+                                     L"Carlinkit: адаптер есть, CPB1: не создан", L"Carlinkit: адаптер отключён" };
 static CRITICAL_SECTION s_aoaCs;
 static volatile LONG s_aoaCsOn;
 
@@ -211,17 +234,19 @@ static void AoaLock()
 }
 
 #ifdef UNDER_CE
-static HANDLE StreamOn()   // AOA1: of this same DLL (the key: the unit's registry is new at each start)
+static HANDLE StreamOn(const StreamKind& sk)   // AOA1: / CPB1: of this same DLL (the key: the unit's registry is new at each start)
 {
     HKEY k;
     DWORD disp, index = 1;
-    if (RegCreateKeyEx(HKEY_LOCAL_MACHINE, L"Drivers\\VestaAOA", 0, NULL, 0, 0, NULL, &k, &disp) != ERROR_SUCCESS)
+    wchar_t key[40];
+    _snwprintf(key, 40, L"Drivers\\%s", sk.key);
+    if (RegCreateKeyEx(HKEY_LOCAL_MACHINE, key, 0, NULL, 0, 0, NULL, &k, &disp) != ERROR_SUCCESS)
         return NULL;
     RegSetValueEx(k, L"Dll", 0, REG_SZ, (const BYTE*)L"VestaTether.dll", sizeof(L"VestaTether.dll"));
-    RegSetValueEx(k, L"Prefix", 0, REG_SZ, (const BYTE*)L"AOA", sizeof(L"AOA"));
+    RegSetValueEx(k, L"Prefix", 0, REG_SZ, (const BYTE*)sk.prefix, (DWORD)(wcslen(sk.prefix) + 1) * sizeof(wchar_t));
     RegSetValueEx(k, L"Index", 0, REG_DWORD, (const BYTE*)&index, sizeof(index));
     RegCloseKey(k);
-    return ActivateDeviceEx(L"Drivers\\VestaAOA", NULL, 0, NULL);
+    return ActivateDeviceEx(key, NULL, 0, NULL);
 }
 
 static void StreamOff(HANDLE s)
@@ -230,7 +255,7 @@ static void StreamOff(HANDLE s)
         DeactivateDevice(s);
 }
 #else
-static HANDLE StreamOn() { return (HANDLE)1; }   // (the PC's tests call AOA_* themselves)
+static HANDLE StreamOn(const StreamKind&) { return (HANDLE)1; }   // (the PC's tests call AOA_* / CPB_* themselves)
 static void StreamOff(HANDLE) {}
 #endif
 
@@ -241,7 +266,7 @@ static BOOL WINAPI AoaNotify(LPVOID param, DWORD code, LPDWORD*, LPDWORD*, LPDWO
     AoaDev* d = (AoaDev*)param;
     AoaLock();
     d->gone = true;
-    s_aoa = NULL;
+    *d->kind->slot = NULL;
     LeaveCriticalSection(&s_aoaCs);
     if (d->came)
         SetEvent(d->came);   // (a read waiting ends)
@@ -259,16 +284,17 @@ static BOOL WINAPI AoaNotify(LPVOID param, DWORD code, LPDWORD*, LPDWORD*, LPDWO
         d->f->lpClosePipe(d->in);
     if (d->out)
         d->f->lpClosePipe(d->out);
+    Log(L"%s", d->kind->gone);
     free(d);
-    Log(L"AOA: телефон отключён");
     return TRUE;
 }
 
-static void StartAoa(USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE itf, LPBOOL accept)
+static void StartStream(const StreamKind& kind, USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE itf, LPBOOL accept)
 {
     AoaDev* d = (AoaDev*)calloc(1, sizeof(AoaDev));
     if (!d)
         return;
+    d->kind = &kind;
     d->h = h;
     d->f = f;
     InitializeCriticalSection(&d->ringCs);
@@ -278,29 +304,39 @@ static void StartAoa(USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE itf, LPBOOL 
     f->lpRegisterNotificationRoutine(h, AoaNotify, d);
     *accept = TRUE;
     AoaLock();
-    s_aoa = d;
+    *kind.slot = d;
     LeaveCriticalSection(&s_aoaCs);
-    d->stream = d->in && d->out && d->came ? StreamOn() : NULL;
+    d->stream = d->in && d->out && d->came ? StreamOn(kind) : NULL;
     d->reader = d->stream ? CreateThread(NULL, 0, AoaReader, d, 0, NULL) : NULL;
-    Log(d->stream ? L"AOA: аксессуар Android Auto - AOA1: готов" : L"AOA: аксессуар есть, AOA1: не создан");
+    Log(L"%s", d->stream ? kind.ready : kind.none);
 }
 
-// ---- AOA1: (a stream driver's entry points; the device manager loads this DLL once more - the same module, the same s_aoa)
+// A device of that kind: its interface (given, or found in the whole device) taken when none of its kind is here
+static BOOL TakeStream(const StreamKind& kind, USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE itf, LPCUSB_DEVICE dev, LPBOOL accept)
+{
+    LPCUSB_INTERFACE mine = PickItf(itf, dev->lpActiveConfig, kind.is);
+    if (mine && !*kind.slot)
+        StartStream(kind, h, f, mine, accept);
+    return TRUE;
+}
 
-static AoaDev* AoaTake()   // the phone, held for one transfer; NULL - gone
+// ---- AOA1:, CPB1: (a stream driver's entry points; the device manager loads this DLL once more - the same module, the
+// same s_aoa, s_cpb)
+
+static AoaDev* AoaTake(AoaDev* volatile* slot)   // the device, held for one transfer; NULL - gone
 {
     AoaLock();
-    AoaDev* d = s_aoa;
+    AoaDev* d = *slot;
     if (d)
         InterlockedIncrement((LONG*)&d->busy);
     LeaveCriticalSection(&s_aoaCs);
     return d;
 }
 
-// What the reading thread has, waited for at most s_aoaReadMs: 0 - nothing in time, -1 - the phone gone
-static DWORD AoaRead(u8* buf, DWORD len)
+// What the reading thread has, waited for at most s_aoaReadMs: 0 - nothing in time, -1 - the device gone
+static DWORD AoaRead(AoaDev* volatile* slot, u8* buf, DWORD len)
 {
-    AoaDev* d = AoaTake();
+    AoaDev* d = AoaTake(slot);
     if (!d)
         return (DWORD)-1;
     int n = 0;
@@ -315,9 +351,9 @@ static DWORD AoaRead(u8* buf, DWORD len)
     return n ? (DWORD)n : gone ? (DWORD)-1 : 0;
 }
 
-static DWORD AoaWrite(const void* buf, DWORD len)
+static DWORD AoaWrite(AoaDev* volatile* slot, const void* buf, DWORD len)
 {
-    AoaDev* d = AoaTake();
+    AoaDev* d = AoaTake(slot);
     if (!d)
         return (DWORD)-1;
     DWORD got = 0;
@@ -331,7 +367,16 @@ extern "C" DWORD AOA_Init(DWORD) { return 1; }
 extern "C" BOOL AOA_Deinit(DWORD) { return TRUE; }
 extern "C" DWORD AOA_Open(DWORD, DWORD, DWORD) { return s_aoa ? 1 : 0; }
 extern "C" BOOL AOA_Close(DWORD) { return TRUE; }
-extern "C" DWORD AOA_Read(DWORD, LPVOID buf, DWORD len) { return AoaRead((u8*)buf, len); }
-extern "C" DWORD AOA_Write(DWORD, LPCVOID buf, DWORD len) { return AoaWrite(buf, len); }
+extern "C" DWORD AOA_Read(DWORD, LPVOID buf, DWORD len) { return AoaRead(&s_aoa, (u8*)buf, len); }
+extern "C" DWORD AOA_Write(DWORD, LPCVOID buf, DWORD len) { return AoaWrite(&s_aoa, buf, len); }
 extern "C" DWORD AOA_Seek(DWORD, long, DWORD) { return (DWORD)-1; }
 extern "C" BOOL AOA_IOControl(DWORD, DWORD, PBYTE, DWORD, PBYTE, DWORD, PDWORD) { return FALSE; }
+
+extern "C" DWORD CPB_Init(DWORD) { return 1; }
+extern "C" BOOL CPB_Deinit(DWORD) { return TRUE; }
+extern "C" DWORD CPB_Open(DWORD, DWORD, DWORD) { return s_cpb ? 1 : 0; }
+extern "C" BOOL CPB_Close(DWORD) { return TRUE; }
+extern "C" DWORD CPB_Read(DWORD, LPVOID buf, DWORD len) { return AoaRead(&s_cpb, (u8*)buf, len); }
+extern "C" DWORD CPB_Write(DWORD, LPCVOID buf, DWORD len) { return AoaWrite(&s_cpb, buf, len); }
+extern "C" DWORD CPB_Seek(DWORD, long, DWORD) { return (DWORD)-1; }
+extern "C" BOOL CPB_IOControl(DWORD, DWORD, PBYTE, DWORD, PBYTE, DWORD, PDWORD) { return FALSE; }
