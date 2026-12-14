@@ -286,8 +286,17 @@ static void ScrSetVolume(HDC dc)
         Stepper(dc, 560, 70 + i * kSetH, 200, v, 44, 20, A_SNDVOL, i * 4 + 2);   // (row * 4 + 1 down, + 3 up)
     }
     s_on[T_NAVI_MIX] = s_cfg.naviMix;   // Navitel's voice over the radio (navimix.h, NaviMixTick)
-    SetRow(dc, 64 + 2 * kSetH, L"Голос Навитела поверх радио", L"пока Навител запущен (без штатной оболочки)", true);
+    SetRow(dc, 64 + 2 * kSetH, L"Голос Навитела поверх радио", L"пока Навител запущен (без штатной оболочки)");
     Toggle(dc, 688, 74 + 2 * kSetH, T_NAVI_MIX);
+    s_on[T_NAVI_VOLFIX] = s_cfg.naviVolFix;   // the navigator's voice volume fixed (NaviVolSend)
+    SetRow(dc, 64 + 3 * kSetH, L"Голос навигатора", s_cfg.naviVolFix ? L"фиксированная громкость, 0..10" :
+           L"не задана — как решит ГУ", true);
+    if (s_cfg.naviVolFix) {
+        wchar_t v[8];
+        _snwprintf(v, 8, L"%d", s_cfg.naviVol);
+        Stepper(dc, 456, 70 + 3 * kSetH, 200, v, 44, 20, A_SNDVOL, 3 * 4 + 2);
+    }
+    Toggle(dc, 688, 74 + 3 * kSetH, T_NAVI_VOLFIX);
 }
 
 // The stream monitor ("Diagnostics -> CAN / UART", "Car -> Data stream"): the port, bytes, the car's values and

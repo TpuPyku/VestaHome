@@ -336,9 +336,12 @@ static short    s_beep[11025 / 2];   // 2 x 120 ms at 1.2 kHz with a gap, 11 kHz
 static short*   s_glass;             // breaking glass (a new OBD trouble code), 1.2 s, made on its first play
 static int      s_glassN;
 static bool     s_beepGlass;         // the next BeepPlay: the glass, not the beep
+static char*    s_wavFile;          // an add-on's WAV file ("play", ClipPlay): its bytes while it is played
+static WavClip  s_wav;               // its samples (in s_wavFile; data NULL - none: the next BeepPlay the beep)
 static int      s_beepDevNow = -1;   // the next BeepPlay's device (BeepRoute; -1: WAVE_MAPPER)
 
 static void BeepPlay();
+static void BeepClose(bool clipToo);
 
 // Breaking glass, made here (no file): a crack - a burst of rough noise falling in 60 ms - then splinters: short
 // high pings (2.2..5 kHz, 20..70 ms each) scattered over a second, quieter and sparser towards its end. 11 kHz mono.
@@ -409,7 +412,8 @@ static void VoiceTimer()
     KillTimer(s_wnd, TIMER_VOICE);
     if (s_voice == 1) {
         s_voice = 2;
-        SetTimer(s_wnd, TIMER_VOICE, kVoiceMaxMs, NULL);   // the guard (BeepPlay may end it at once: VoiceDone)
+        int guard = s_wav.data ? WavClipMs(&s_wav) + kVoiceMaxMs : kVoiceMaxMs;   // (a clip: its length more)
+        SetTimer(s_wnd, TIMER_VOICE, guard, NULL);   // the guard (BeepPlay may end it at once: VoiceDone)
         BeepPlay();
     } else if (s_voice == 2) {   // no "done" from the device
         if (s_beepOut)
@@ -418,9 +422,36 @@ static void VoiceTimer()
         SetTimer(s_wnd, TIMER_VOICE, kVoiceTailMs, NULL);
     } else if (s_voice == 3) {
         s_voice = 0;
+        BeepClose(true);   // (the clip's file: given back)
         if (!s_plugVoice)
             NaviVoice(false);
     }
+}
+
+// An add-on's WAV file ("play", vh_plugins.inc; the user 2026-12-14: VestaTrip's event sounds) over the radio as the
+// beep (the same way: the MCU's navigation voice, or our own output on the media); one at a time (one on its way -
+// dropped); no file, not PCM 16 bit, too big - the beep instead.
+static void ClipPlay(const wchar_t* path, int vol)
+{
+    if (s_voice) {
+        VLog(L"звук дополнения: другой ещё звучит - пропущен");
+        return;
+    }
+    BeepClose(true);
+    HANDLE f = path[0] ? CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL)
+                       : INVALID_HANDLE_VALUE;
+    DWORD size = f != INVALID_HANDLE_VALUE ? GetFileSize(f, NULL) : 0, got = 0;
+    if (size && size <= kWavClipMax)
+        s_wavFile = (char*)malloc(size);
+    bool ok = s_wavFile && ReadFile(f, s_wavFile, size, &got, NULL) && WavClipParse(s_wavFile, (int)got, &s_wav);
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    if (ok)
+        WavClipScale(&s_wav, vol < 0 ? 0 : vol > 100 ? 100 : vol);
+    else
+        BeepClose(true);
+    VLog(L"звук дополнения: %s%s", path, ok ? L"" : L" - нет такого WAV (PCM 16 бит), сигнал");
+    Beep2();
 }
 
 // MM_WOM_DONE: the sound has been played.
@@ -429,10 +460,12 @@ static void VoiceDone()
     if (s_voice == 2) {
         s_voice = 3;
         SetTimer(s_wnd, TIMER_VOICE, kVoiceTailMs, NULL);
+    } else if (!s_voice && s_wav.data) {   // (played straight, on the media: the clip's file given back)
+        BeepClose(true);
     }
 }
 
-static void BeepPlay()
+static void BeepClose(bool clipToo)   // the output let go (clipToo: the clip's file too - not played any more)
 {
     if (s_beepOut) {
         if (!(s_beepHdr.dwFlags & WHDR_DONE))
@@ -441,14 +474,25 @@ static void BeepPlay()
         waveOutClose(s_beepOut);
         s_beepOut = NULL;
     }
+    if (clipToo) {
+        free(s_wavFile);
+        s_wavFile = NULL;
+        s_wav.data = NULL;
+    }
+}
+
+static void BeepPlay()
+{
+    BeepClose(false);
+    bool clip = s_wav.data != NULL;
     WAVEFORMATEX wf;
     memset(&wf, 0, sizeof(wf));
     wf.wFormatTag = WAVE_FORMAT_PCM;
-    wf.nChannels = 1;
-    wf.nSamplesPerSec = 11025;
+    wf.nChannels = (WORD)(clip ? s_wav.ch : 1);
+    wf.nSamplesPerSec = clip ? s_wav.rate : 11025;
     wf.wBitsPerSample = 16;
-    wf.nBlockAlign = 2;
-    wf.nAvgBytesPerSec = 22050;
+    wf.nBlockAlign = (WORD)(2 * wf.nChannels);
+    wf.nAvgBytesPerSec = wf.nSamplesPerSec * wf.nBlockAlign;
     UINT dev = s_beepDevNow < 0 ? WAVE_MAPPER : (UINT)s_beepDevNow;
     if (waveOutOpen(&s_beepOut, dev, &wf, (DWORD)s_wnd, 0, CALLBACK_WINDOW) != MMSYSERR_NOERROR) {
         s_beepOut = NULL;
@@ -464,8 +508,8 @@ static void BeepPlay()
     bool glass = s_beepGlass && s_glass;
     s_beepGlass = false;
     memset(&s_beepHdr, 0, sizeof(s_beepHdr));
-    s_beepHdr.lpData = glass ? (LPSTR)s_glass : (LPSTR)s_beep;
-    s_beepHdr.dwBufferLength = glass ? s_glassN * sizeof(short) : sizeof(s_beep);
+    s_beepHdr.lpData = clip ? s_wav.data : glass ? (LPSTR)s_glass : (LPSTR)s_beep;
+    s_beepHdr.dwBufferLength = clip ? s_wav.bytes : glass ? s_glassN * sizeof(short) : sizeof(s_beep);
     waveOutPrepareHeader(s_beepOut, &s_beepHdr, sizeof(s_beepHdr));
     waveOutWrite(s_beepOut, &s_beepHdr, sizeof(s_beepHdr));
 }

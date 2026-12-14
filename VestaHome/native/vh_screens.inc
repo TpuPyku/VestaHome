@@ -173,6 +173,7 @@ static void RadioPreset(int i);
 static bool  s_listOpened;   // the list was open: back on the radio page the MCU tells its presets again (0x30)
 static bool McuSend2(const char* name, int a, int b);
 static bool McuSend3(const char* name, int a, int b, int c);
+static void NaviVolSend(const wchar_t* why);
 static bool VolGet(int* vol, int* mute, int* src);
 static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line);
 

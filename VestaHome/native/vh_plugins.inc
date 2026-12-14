@@ -11,7 +11,7 @@
 #include "plugvol.h"   // the volumes add-ons start from
 #include "plugwg.h"    // an add-on widget's fields and drawing numbers (API 3)
 // (api 2: type=text; 3: the widgets' cells=, kind= gauge / chart, short=, hidden=, widget.del)
-enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 3 };
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 4 };
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[128], value[48], options[64], link[24]; bool secret; };
 // (sub: 127 characters - a trouble code's meaning, VestaTrip; cut in its row, whole in the full text's window)
@@ -1301,7 +1301,11 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         p = PlugById(id);
     if (!p)
         return;   // not said hello
-    if (!wcscmp(verb, L"voice")) {   // an add-on's voice prompt: the radio down while it speaks (as the beep's)
+    if (!wcscmp(verb, L"play")) {   // an add-on's WAV file over the radio (api 4)
+        wchar_t path[MAX_PATH];
+        VhapField(cmd, L"file", path, MAX_PATH);
+        ClipPlay(path, VhapField(cmd, L"vol", v, 4) ? _wtoi(v) : 100);
+    } else if (!wcscmp(verb, L"voice")) {   // an add-on's voice prompt: the radio down while it speaks (as the beep's)
         VhapField(cmd, L"on", v, 4);
         s_plugVoice = v[0] == L'1';
         if (s_plugVoice || !s_voice)

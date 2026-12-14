@@ -682,6 +682,11 @@ static void DoActionOn(const Btn& b)
             s_cfg.naviMix = s_on[T_NAVI_MIX];
             SaveCfg();
         }
+        if (b.arg == T_NAVI_VOLFIX) {   // the navigator's voice volume fixed: sent now
+            s_cfg.naviVolFix = s_on[T_NAVI_VOLFIX];
+            NaviVolSend(L"включена в настройках");
+            SaveCfg();
+        }
         if (b.arg == T_OBD_WIFI)
             ObdWifiSet(s_on[T_OBD_WIFI]);
         if (b.arg == T_PB_AUTO) {   // the phone book at each connect (the user 2026-11-12: off by default)
@@ -712,6 +717,11 @@ static void DoActionOn(const Btn& b)
         if (b.arg / 16 == G_BAR) {   // Settings -> Screen -> "Панель"
             s_cfg.barLeft = b.arg % 16 == 1;
             SaveCfg();
+        }
+        if (b.arg / 16 == G_NIGHTBY) {   // Settings -> Screen -> "Авто по": the sun, the side lights, the low beam
+            s_cfg.nightBy = b.arg % 16 < kNightBys ? b.arg % 16 : NB_SUN;
+            SaveCfg();
+            NightAuto(true);
         }
         if (b.arg / 16 == G_WPROV || b.arg / 16 == G_WMAIN || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_CAMSND)
             ControlsToCfg();
@@ -1149,6 +1159,11 @@ static void DoActionOn(const Btn& b)
             s_cfg.keyVol = v < 0 ? 0 : v > 30 ? 30 : v;
             McuSend3("SPApi_SendRadioKeyVolData", s_cfg.keyVol, 0, 0);
             McuKey(0x9E, true);
+            SaveCfg();
+        } else if (row == 3) {   // the navigator's voice: 0..10
+            int v = s_cfg.naviVol + (up ? 1 : -1);
+            s_cfg.naviVol = v < 0 ? 0 : v > 10 ? 10 : v;
+            NaviVolSend(L"изменена в настройках");
             SaveCfg();
         } else {   // the start's cap: 0 (off), 5..30
             int v = s_cfg.startMax + (up ? 1 : -1);

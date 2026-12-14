@@ -108,6 +108,7 @@ static void StartVolumeTick()
     int vol, mute, src;
     if (s_step == 0 && el >= 10000) {
         s_step = 2;
+        NaviVolSend(L"запуск");
         if (s_cfg.startMax > 0 && VolGet(&vol, &mute, &src) && vol > s_cfg.startMax) {   // (Sound -> Volume)
             McuSend3("SPApi_SendRadioAudioVolData", 0, s_cfg.startMax, 0);
             VLog(L"запуск: громкость %d > %d - SendRadioAudioVolData(0, %d)", vol, s_cfg.startMax, s_cfg.startMax);
@@ -753,14 +754,25 @@ static bool SunNight(int* rise, int* set)
 // Applies the theme's and the backlight's modes. "By the sun" switches when the sun's answer changes (a switch by
 // hand - the bar, the shell, OSMapsCE - holds until the next sunrise / sunset); force: apply all now (the start,
 // a choice in the settings).
+// The lights' answer (lightnight.h: "Авто по габаритам / ближнему", the CAN module's state; -1 none - the sun's)
+static int NightByLights()
+{
+    VCan3 c;
+    DWORD age;
+    bool fresh = s_cfg.nightBy != NB_SUN && VCan3ShmGet(&c, &age) && age < kVCan3FreshMs;
+    return LightNight(s_cfg.nightBy, fresh, fresh && c.hasLight, fresh ? c.light : 0);
+}
+
 static void NightAuto(bool force)
 {
     static int s_last = -1;
     int a, b;
-    int n = SunNight(&a, &b) ? 1 : 0;
+    int n = SunNight(&a, &b) ? 1 : 0, l = NightByLights();
+    if (l >= 0)
+        n = l;
     bool edge = n != s_last || force;
     if (n != s_last)
-        VLog(L"экран: по солнцу %s", n ? L"ночь" : L"день");
+        VLog(L"экран: по %s %s", l >= 0 ? L"фарам" : L"солнцу", n ? L"ночь" : L"день");
     s_last = n;
     if (s_cfg.themeMode == 0 ? edge : force)
         SetTheme(s_cfg.themeMode == 0 ? n != 0 : s_cfg.themeMode == 2);
@@ -774,6 +786,7 @@ static void NightAuto(bool force)
 static void ScrSetScreen(HDC dc)
 {
     static const wchar_t* bar[2] = { L"Внизу", L"Слева" };
+    static const wchar_t* by[kNightBys] = { L"Солнцу", L"Габаритам", L"Ближнему" };
     Settings(dc, S_SET_SCREEN);
     wchar_t sub[48];
     int a, b;
@@ -783,33 +796,41 @@ static void ScrSetScreen(HDC dc)
     else
         wcscpy(sub, a == -1 ? L"полярная ночь" : L"полярный день");
     int light = s_mcuNight;
+    // (7 rows, scrolled: "Авто по" - the user 2026-12-14, the CAN panel's NightMode)
+    int y = SetScrollBegin(dc, 7) - kSetHS, d = 6 + kSetPad;
     for (int row = 0; row < 2; row++) {   // the theme, the backlight: АВТО / ДЕНЬ / НОЧЬ
-        int y = 64 + row * 56, mode = row ? s_cfg.lightMode : s_cfg.themeMode;
+        int mode = row ? s_cfg.lightMode : s_cfg.themeMode;
         Action act = row ? A_LIGHT : A_THEME;
-        SetRow(dc, y, row ? L"Подсветка" : L"День и ночь",
-               row ? (light < 0 ? L"нет данных от MCU" : light ? L"сейчас ночная" : L"сейчас дневная") : sub);
-        Button(dc, 456, y + 6, 96, 44, L"Авто", mode == 0 ? B_SEL : B_N, IC_NONE, 15, 0, act, 0);
-        Button(dc, 560, y + 6, 96, 44, L"День", mode == 1 ? B_SEL : B_N, IC_SUN, 15, 22, act, 1);
-        Button(dc, 664, y + 6, 104, 44, L"Ночь", mode == 2 ? B_SEL : B_N, IC_MOON, 15, 22, act, 2);
+        SetRowS(dc, y += kSetHS, row ? L"Подсветка" : L"День и ночь",
+                row ? (light < 0 ? L"нет данных от MCU" : light ? L"сейчас ночная" : L"сейчас дневная") : sub);
+        Button(dc, 408, y + d, 96, 44, L"Авто", mode == 0 ? B_SEL : B_N, IC_NONE, 15, 0, act, 0);
+        Button(dc, 512, y + d, 96, 44, L"День", mode == 1 ? B_SEL : B_N, IC_SUN, 15, 22, act, 1);
+        Button(dc, 616, y + d, 96, 44, L"Ночь", mode == 2 ? B_SEL : B_N, IC_MOON, 15, 22, act, 2);
     }
+    int l = NightByLights();
+    SetRowS(dc, y += kSetHS, L"Авто по", s_cfg.nightBy == NB_SUN ? L"восходу и закату" : l < 0 ?
+            L"нет данных CAN о фарах — по солнцу" : l ? L"фары включены — ночь" : L"фары выключены — день");
+    s_seg[G_NIGHTBY] = s_cfg.nightBy;
+    Seg(dc, 408, y + d, 304, 44, by, kNightBys, G_NIGHTBY, 15);
     // (the user 2026-12-11: in 2.0 "Слева" is the main screen's and the widgets' placing only; the settings keep theirs)
-    SetRow(dc, 176, L"Панель", L"главная и расстановка виджетов");
+    SetRowS(dc, y += kSetHS, L"Панель", L"главная и расстановка виджетов");
     s_seg[G_BAR] = s_cfg.barLeft ? 1 : 0;
-    Seg(dc, 456, 182, 312, 44, bar, 2, G_BAR, 15);
+    Seg(dc, 408, y + d, 304, 44, bar, 2, G_BAR, 15);
     wchar_t sv[64];
     if (s_cfg.saverMin > 0)
         _snwprintf(sv, 64, L"через %d мин · часы %s", s_cfg.saverMin, SaverPlaceName(s_cfg.saverPlace));
     else
         wcscpy(sv, L"выключена");
     sv[63] = 0;
-    SetRow(dc, 232, L"Заставка", sv, false, A_SCREEN, S_SET_SAVER);
-    Chevron(dc, 736, 244);
-    SetRow(dc, 288, L"Калибровка экрана", L"системные перекрестья", false, A_CALIBRATE);
-    Chevron(dc, 736, 300);
+    SetRowS(dc, y += kSetHS, L"Заставка", sv, false, A_SCREEN, S_SET_SAVER);
+    Chevron(dc, 680, y + 12 + kSetPad);
+    SetRowS(dc, y += kSetHS, L"Калибровка экрана", L"системные перекрестья", false, A_CALIBRATE);
+    Chevron(dc, 680, y + 12 + kSetPad);
     wchar_t acc[128];   // the theme, the accent and the saver's background (moved here from "General" 2026-10-26)
     _snwprintf(acc, 128, L"%s · акцент: %s", ThemeTitle(s_cfg.theme), AccentName());
     acc[127] = 0;
-    SetRow(dc, 344, L"Тема", acc, true, A_SCREEN, S_SET_THEME);
-    Disc(dc, 700, 372, 9, kOrange);
-    Chevron(dc, 736, 356);
+    SetRowS(dc, y += kSetHS, L"Тема", acc, true, A_SCREEN, S_SET_THEME);
+    Disc(dc, 644, y + 28 + kSetPad, 9, kOrange);
+    Chevron(dc, 680, y + 12 + kSetPad);
+    SetScrollEnd(dc);
 }

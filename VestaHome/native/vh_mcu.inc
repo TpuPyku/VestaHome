@@ -365,6 +365,8 @@ static void McuTake(const McuMsg& m)
         volume = s_vol >= 0 && s_vol != p[2];
         if (s_vol != p[2])
             s_radioDirty = true;   // the cache in the ini
+        if (volume)
+            NaviVolSend(L"громкость сменилась");
         s_vol = p[2];
     } else if (m.id == 0x3109) {
         volume = s_mute >= 0 && s_mute != (p[1] != 0);
@@ -756,6 +758,19 @@ static bool McuSend2(const char* name, int a, int b)
     f((unsigned)a & 0xFF, (unsigned)b & 0xFF);
     VLog(L"mcu: %S(%d, %d)", name, a, b);
     return true;
+}
+
+static bool McuSend3(const char* name, int a, int b, int c);
+
+// The navigator's voice volume, when fixed (Sound -> Volume; the user 2026-12-14, item 9: as the CAN panel 1.3.6's
+// NaviVol / NaviVolFix): SPApi_SendRadioNaviVol(v) (0x3401) - at the start and after each change of the volume (the
+// MCU's 0x3101), as the panel does; not fixed - nothing sent (the MCU's own)
+static void NaviVolSend(const wchar_t* why)
+{
+    if (!s_cfg.naviVolFix)
+        return;
+    McuSend3("SPApi_SendRadioNaviVol", s_cfg.naviVol, 0, 0);
+    VLog(L"громкость навигатора: %d (%s)", s_cfg.naviVol, why);
 }
 
 static bool McuSend3(const char* name, int a, int b, int c)

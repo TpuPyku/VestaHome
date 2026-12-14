@@ -119,6 +119,9 @@ struct Cfg {
     bool    volAlgo;                   // the shell's "Алгоритм изменения громкости" as last set (the MCU tells not)
     bool    naviMix;                   // Navitel's voice over the radio (navimix.h): off by default
     int     keyVol;                    // the navigation's / the keys' volume (SendRadioKeyVolData), -1 not set yet
+    bool    naviVolFix;                // the navigator's voice volume fixed (SendRadioNaviVol, the CAN panel's NaviVolFix)
+    int     naviVol;                   // its value, 0..10
+    int     nightBy;                   // day and night's "Авто" by NB_* (lightnight.h): 0 the sun (default), the lights
     int     themeMode, lightMode;      // our colours and maps / the unit's backlight: 0 by the sun, 1 day, 2 night
     int     accent;                    // the accent: kVAccents' index, VTHEME_ACCENTS - the theme's own
     wchar_t theme[kThemeName];         // the theme: a folder in VHContent\Skin, "" the standard (shown from the start)
@@ -204,6 +207,7 @@ static void CfgDefaults()
     s_cfg.odoKm = -1;
     s_cfg.startMax = 10;
     s_cfg.keyVol = -1;
+    s_cfg.naviVol = 5;
     s_cfg.carSens[0] = 0;   // the speed (CAN), the trip, the unit's board
     s_cfg.carSens[1] = 2;
     s_cfg.carSens[2] = 10;
@@ -670,6 +674,20 @@ static void CfgNetMode()
         s_cfg.wifiOn = false;
 }
 
+// Keys past the long chain below (VS2005: "blocks nested too deeply" at 128): true - taken
+static bool CfgLoadMore(const wchar_t* k, const wchar_t* v)
+{
+    if (!wcscmp(k, L"screen.nightby"))
+        s_cfg.nightBy = _wtoi(v) > 0 && _wtoi(v) < kNightBys ? _wtoi(v) : NB_SUN;
+    else if (!wcscmp(k, L"sound.navivolfix"))
+        s_cfg.naviVolFix = CfgBool(v);
+    else if (!wcscmp(k, L"sound.navivol"))
+        s_cfg.naviVol = _wtoi(v) < 0 ? 0 : _wtoi(v) > 10 ? 10 : _wtoi(v);
+    else
+        return false;
+    return true;
+}
+
 static void LoadCfg()
 {
     CfgDefaults();
@@ -693,6 +711,8 @@ static void LoadCfg()
         wchar_t* v = eq + 1;
         Trim(k);
         Trim(v);
+        if (CfgLoadMore(k, v))
+            continue;
         if (!wcscmp(k, L"weather.provider")) {
             for (int i = 0; i < W_COUNT; i++) {
                 wchar_t w[16];
@@ -925,6 +945,7 @@ static void LoadCfg()
             s_cfg.accentRgb = ColorParse(v);
         } else if (!wcscmp(k, L"screen.bar")) {
             s_cfg.barLeft = _wtoi(v) == 1;
+
         } else if (!wcscmp(k, L"screen.saver.dimday")) {
             s_cfg.saverDimDay = SaverDimClamp(_wtoi(v));
         } else if (!wcscmp(k, L"screen.saver.dimnight")) {
@@ -1149,6 +1170,14 @@ static void SaveCfg()
         int k = _snwprintf(text + n, kCfgText - n, L"# home.grid: the main screen's widgets on its 6 x 4 grid, "
                            L"key@page.column.row.WIDTHxHEIGHT (from 0; arranged by holding a finger on the main screen)\r\n"
                            L"home.grid=%s\r\n", s_cfg.homeGrid);
+        n += k > 0 ? k : 0;
+    }
+    {
+        int k = _snwprintf(text + n, kCfgText - n, L"# screen.nightby: day and night's \"Авто\" by 0 the sun, 1 the side "
+                           L"lights, 2 the low beam (the CAN module's; no data - the sun)\r\nscreen.nightby=%d\r\n"
+                           L"# sound.navivolfix, sound.navivol: the navigator's voice volume fixed (1), 0..10 "
+                           L"(SendRadioNaviVol)\r\nsound.navivolfix=%d\r\nsound.navivol=%d\r\n", s_cfg.nightBy,
+                           s_cfg.naviVolFix ? 1 : 0, s_cfg.naviVol);
         n += k > 0 ? k : 0;
     }
     {

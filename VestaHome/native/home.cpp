@@ -49,6 +49,8 @@
 #include "vappwait.h"   // VestaCore: a started program's window: which, how long (vh_apps.inc)
 #include "obd.h"
 #include "obdmon.h"   // listening to one CAN ID through the adapter (OBD -> "Слушать ID")
+#include "lightnight.h"   // day and night by the car's lights (vh_resume.inc NightAuto)
+#include "wavclip.h"   // an add-on's WAV file over the radio ("play", vh_speedcam.inc)
 #include "carcan.h"   // the car's sensors: the CAN module's first, OBD's what it has not (vh_tasks.inc)
 #include "obdtcp.h"   // a Wi-Fi OBD adapter: its address, its step (Settings -> Car)
 #include "btrf.h"     // its direct channel: the link brought up by an SDP search
@@ -249,11 +251,11 @@ struct Btn {
 // in VestaHome.ini (T_GPS_TIME, T_W_GPS .. T_CAM_ALERT, G_WPROV, G_CAMDIST, G_CAMSND: see CfgToControls).
 enum { T_GPS_TIME, T_NOISE, T_MW, T_RDS, T_AF, T_CT, T_TA, T_BT, T_AUTOCONNECT, T_AUTOANSWER,
        T_WIFI, T_VIDEO_MOVING, T_SLIDES_OPEN, T_AUTOROTATE,
-       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_NAVI_MIX, T_COEX, T_CANPANEL, T_OBD_WIFI, T_GPS_GUARD, T_COUNT };
+       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_NAVI_MIX, T_COEX, T_CANPANEL, T_OBD_WIFI, T_GPS_GUARD, T_NAVI_VOLFIX, T_COUNT };
 static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, true, true, false,
                               true, false, false, true };
 enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
-       G_WMAIN, G_BAR, G_COUNT };
+       G_WMAIN, G_BAR, G_NIGHTBY, G_COUNT };
 static int s_seg[G_COUNT] = { 1, 2, 1, 0 };
 enum { K_DIAL, K_PASS, K_TONE };   // the number being dialled, the Wi-Fi password, the call's tones
 enum { K_WKEY, K_HOMENAME, K_HOMELAT, K_HOMELON, K_BTNAME, K_NETAPN, K_NETUSER, K_NETPASS, K_ODO, K_SVCKM, K_SVCDATE, K_SVCEVERY, K_OBDWIFI };   // typed settings (A_KEYS)
