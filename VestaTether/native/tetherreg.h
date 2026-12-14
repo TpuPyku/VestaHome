@@ -26,6 +26,9 @@ static const wchar_t* const kTetherKeys[] = {
     L"Drivers\\USB\\LoadClients\\10007_65344\\Default\\Default\\VestaTether", // 2717:FF40 - Xiaomi, MTP
     L"Drivers\\USB\\LoadClients\\6353_11520\\Default\\Default\\VestaTether",  // 18D1:2D00 - an accessory
     L"Drivers\\USB\\LoadClients\\6353_11521\\Default\\Default\\VestaTether",  // 18D1:2D01 - an accessory + ADB
+    // The Carlinkit adapter (CarPlay / Android Auto, 2026-12-14): its vendor interface FF/F0 - CPB1:
+    L"Drivers\\USB\\LoadClients\\4884_5408\\Default\\Default\\VestaTether",   // 1314:1520
+    L"Drivers\\USB\\LoadClients\\4884_5409\\Default\\Default\\VestaTether",   // 1314:1521
     // Every phone of the big makers, by the vendor alone (the user 2026-11-15: other phones without a list by hand). USBD
     // takes the most exact key first (VID_PID before VID: VestaModem's Huawei modems stay its), and a device the driver
     // does not accept goes on to its own driver: it holds only what answers the accessory mode's question - Android (a

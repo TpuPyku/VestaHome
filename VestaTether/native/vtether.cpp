@@ -390,18 +390,27 @@ struct AdbDev {
 
 static AdbDev* volatile s_adb;   // one at a time
 
-static bool IsAdb(LPCUSB_INTERFACE itf)
+// An interface of that class, subclass and protocol (-1: any) with a bulk pair
+static bool IsBulkItf(LPCUSB_INTERFACE itf, int cls, int sub, int proto)
 {
     const USB_INTERFACE_DESCRIPTOR& d = itf->Descriptor;
-    return d.bInterfaceClass == 0xFF && d.bInterfaceSubClass == 0x42 && d.bInterfaceProtocol == 1 && HasBulkPair(itf);
+    return d.bInterfaceClass == cls && d.bInterfaceSubClass == sub && (proto < 0 || d.bInterfaceProtocol == proto) &&
+           HasBulkPair(itf);
 }
 
-// The debugging interface of a device given whole (a VID_PID key, HU 2026-11-14: the class keys never brought the
-// phone to us) - NULL none
-static LPCUSB_INTERFACE FindAdb(LPCUSB_CONFIGURATION cfg)
+static bool IsAdb(LPCUSB_INTERFACE itf)
 {
+    return IsBulkItf(itf, 0xFF, 0x42, 1);
+}
+
+// The interface wanted (is) - the one given, or of a device given whole (a VID_PID key, HU 2026-11-14: the class keys
+// never brought the phone to us); NULL none
+static LPCUSB_INTERFACE PickItf(LPCUSB_INTERFACE itf, LPCUSB_CONFIGURATION cfg, bool (*is)(LPCUSB_INTERFACE))
+{
+    if (itf)
+        return is(itf) ? itf : NULL;
     for (DWORD i = 0; cfg && i < cfg->dwNumInterfaces; i++)
-        if (IsAdb(ItfAt(cfg, i)))
+        if (is(ItfAt(cfg, i)))
             return ItfAt(cfg, i);
     return NULL;
 }
@@ -585,8 +594,32 @@ static void StartRndis(USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE ctl, LPCUS
 
 #include "aoa.inc"
 
-// Each interface without a driver of its own comes here: a phone in accessory mode - AOA1:; any phone while VestaAuto
-// is open - switched into accessory mode; an RNDIS phone - the probe; else its debugging interface - ADB
+// A phone without an RNDIS interface: its debugging interface - ADB; else an Android one held to be switched later
+static void AttachNoRndis(USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE itf, LPCUSB_CONFIGURATION cfg, bool first, LPBOOL accept)
+{
+    LPCUSB_INTERFACE adb = PickItf(itf, cfg, IsAdb);
+    if (adb && !s_adb)
+        StartAdb(h, f, adb, accept);
+    else if (first)
+        Log(L"RNDIS нет: %s", OtherKind(cfg));
+    if (!*accept && first && !itf && IsPhoneLike(cfg) && AoaVersion(h, f))   // (Android only)
+        HoldIdle(h, f, accept);
+}
+
+// A phone not switched into accessory mode: an RNDIS phone - the probe; else AttachNoRndis
+static void AttachPhone(USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE itf, LPCUSB_CONFIGURATION cfg, bool first, LPBOOL accept)
+{
+    LPCUSB_INTERFACE ctl, data;
+    if (!FindRndis(cfg, &ctl, &data))
+        AttachNoRndis(h, f, itf, cfg, first, accept);
+    else if (!s_dev)   // (the second interface of the same phone comes here too)
+        StartRndis(h, f, ctl, data, accept);
+    if (*accept && first)
+        WaiterStart(h, f);
+}
+
+// Each interface without a driver of its own comes here: a phone in accessory mode - AOA1:; the Carlinkit adapter -
+// CPB1:; any phone while VestaAuto is open - switched into accessory mode; else AttachPhone
 extern "C" BOOL USBDeviceAttach(USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE itf, LPCWSTR, LPBOOL accept, LPCUSB_DRIVER_SETTINGS, DWORD)
 {
     static USB_HANDLE s_seen;   // (a device logged once, not for each of its interfaces)
@@ -600,28 +633,12 @@ extern "C" BOOL USBDeviceAttach(USB_HANDLE h, LPCUSB_FUNCS f, LPCUSB_INTERFACE i
         LogDevice(dev);
         LogPower(dev->lpActiveConfig);
     }
-    if (IsAccessory(dev)) {
-        LPCUSB_INTERFACE aoa = itf ? (IsAoaItf(itf) ? itf : NULL) : FindAoa(dev->lpActiveConfig);
-        if (aoa && !s_aoa)
-            StartAoa(h, f, aoa, accept);
-        return TRUE;
-    }
-    if (first && AaWanted() && SwitchToAccessory(h, f))
-        return TRUE;
-    LPCUSB_INTERFACE ctl, data;
-    if (!FindRndis(dev->lpActiveConfig, &ctl, &data)) {
-        LPCUSB_INTERFACE adb = itf ? (IsAdb(itf) ? itf : NULL) : FindAdb(dev->lpActiveConfig);
-        if (adb && !s_adb)
-            StartAdb(h, f, adb, accept);
-        else if (first)
-            Log(L"RNDIS нет: %s", OtherKind(dev->lpActiveConfig));
-        if (!*accept && first && !itf && IsPhoneLike(dev->lpActiveConfig) && AoaVersion(h, f))   // (Android only)
-            HoldIdle(h, f, accept);
-    } else if (!s_dev) {   // (the second interface of the same phone comes here too)
-        StartRndis(h, f, ctl, data, accept);
-    }
-    if (*accept && first)
-        WaiterStart(h, f);
+    if (IsAccessory(dev))
+        return TakeStream(kAoaKind, h, f, itf, dev, accept);
+    if (IsCarlinkit(dev))   // (before the accessory's question: the adapter is no phone)
+        return TakeStream(kCpbKind, h, f, itf, dev, accept);
+    if (!(first && AaWanted() && SwitchToAccessory(h, f)))
+        AttachPhone(h, f, itf, dev->lpActiveConfig, first, accept);
     return TRUE;
 }
 
