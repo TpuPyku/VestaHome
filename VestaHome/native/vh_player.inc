@@ -428,8 +428,10 @@ static void PlayerStep(int dir, bool automatic)
     if (!s_plCount)
         return;
     int k = PlayStepOf(s_plPos, s_plCount, dir, automatic, s_cfg.repeat);
-    if (k == STEP_STOP)
+    if (k == STEP_STOP) {   // (logged: VL11 2026-12-14 - the BT modem seemed to drop as the music ended)
+        VLog(L"плеер: конец списка (повтор выкл.) - стоп, трек %d из %d", s_plPos + 1, s_plCount);
         PlayerStopStream();
+    }
     else if (k < 0)
         PlayerOtherDir(k == STEP_NEXT_DIR ? 1 : -1);
     else
