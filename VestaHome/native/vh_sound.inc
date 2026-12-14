@@ -61,6 +61,8 @@ static void SoundStep()   // TIMER_SOUND, every 100 ms
         s_sndWant = next;
         s_sndPhase = s_sndTries = 0;
     }
+    if (!SoundMenuFree(s_mkKey, 0x13))
+        return;   // a source key on its way first (srcwatch.h SoundMenuFree): the page after it
     if (s_sndPageNow == s_sndWant) {   // there: the values, thinned
         if (s_sndPhase != 3 || now - s_sndT >= 500) {
             s_sndPhase = 3;

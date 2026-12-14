@@ -26,4 +26,12 @@ static bool SrcMediaHop(int from, int to, bool ours, bool playing)
     return !ours && playing && ((from == 6 && to == 7) || (from == 7 && to == 6));
 }
 
+// The sound pages' way to the MCU (EQ, balance: "back"s, "settings" 0x13, the page) and a source key (radio 0x7F,
+// Bluetooth 0x84) share one key waiting (MainMenuKey): the sound's way starts only when none is waiting but its own
+// (the user 2026-12-14: from a settings page straight to another screen - the radio's key was overwritten).
+static bool SoundMenuFree(int waiting, int own)
+{
+    return !waiting || waiting == own;
+}
+
 #endif

@@ -16,6 +16,11 @@ static void Check(bool ok, const char* what)
 int main()
 {
     const unsigned radio = SrcBit(0), media = SrcBit(6) | SrcBit(7);
+    // the sound pages' way (EQ, balance) waits for another main-menu key on its way (the user 2026-12-14: from a
+    // settings page straight to the radio - its key must not be overwritten by the settings' one)
+    Check(SoundMenuFree(0, 0x13), "sound: no key on its way - may go");
+    Check(SoundMenuFree(0x13, 0x13), "sound: its own settings key on its way - goes on");
+    Check(!SoundMenuFree(0x7F, 0x13) && !SoundMenuFree(0x84, 0x13), "sound: the radio's / BT's key on its way - waits");
     Check(SrcOurs(1000, 1000 - 3000, radio, 0), "the radio asked 3 s ago, the radio came - ours");
     Check(!SrcOurs(1000 + 7000, 1000, radio, 0), "after the window - not ours");
     Check(!SrcOurs(5000, 1000, radio, 7), "the radio asked 4 s ago, the media came - MODE (HU 2026-11-14-3)");
