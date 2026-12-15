@@ -1280,6 +1280,7 @@ static void NetOpStep(int d)   // the operator stepped: its preset's APN, login,
 // PAN through our proxy (btshm.h BT_CMD_PAN) - the connected phone as its NAP; the network adapter BTCENDIS1 (the
 // firmware's registry) gets its address from the phone by DHCP
 static char s_panIp[16];   // BTCENDIS1's address while online
+static char s_panGw[16];   // and its gateway - the phone ("" not told)
 
 static bool NetPhone(BtState* bt)   // a phone connected by Bluetooth (calls or music): its address in bt
 {
@@ -1329,10 +1330,11 @@ static void NetPanLabel(const BtState& bt, bool phone, wchar_t* s, int cap)   //
 // HU 2026-10-31: connected only by hand; under load (traffic, internet radio) the link stood still with no event -
 // off and on again brought it back in 0.2 s. So: by itself (Автоподключение) 10 s after the phone is there, no other
 // internet, not in a call, not after the user's "Отключить" (till the phone goes); "подключение" at most 20 s; while
-// online a check every minute (a TCP handshake) - two failed: off, and on again in 3 s; Wi-Fi hands no networks meanwhile.
+// online a check every minute (the phone's ping, else a TCP handshake) - two failed: off, and on again in 3 s; Wi-Fi hands no networks meanwhile.
 static bool  s_panHeld;               // switched off by hand
 static DWORD s_panPhone, s_panNext, s_panWait = 60000, s_panConn, s_panCheck;
-static volatile LONG s_panProbe;      // the check: 0 running / none, 1 ok, -1 failed
+static volatile LONG s_panProbe;      // the check: 0 running / none, 2 the phone answered, 1 the internet, -1 failed
+static LONG s_panWay;                 // the last good one's way (2 / 1: logged when it changes)
 static PanHealth s_panHealth;
 
 static bool PlugRunning(const wchar_t* id);   // (vh_plugins.inc: the add-on connected)
@@ -1414,13 +1416,56 @@ static bool PanReachName(const char* host, int port)
     return PanReach(inet_ntoa(a), port);
 }
 
-// The link through the phone - any one answer is enough (it is the BT link and the phone's net that are checked, not
-// a site). First the MAX messenger's server (the user 2026-12-15: the mobile net is jammed at times - the network
+// The phone itself (the user 2026-12-15): off / on again mends only the Bluetooth link, not the phone's own internet
+// (no coverage, jammers) - so the phone answering the ping means the link is up, whatever the internet does. An echo
+// to the gateway, twice, 2 s each; iphlpapi.dll's Icmp* at run time (only COREDLL and WS2 imported).
+static bool PanPing(const char* ip)
+{
+#ifdef UNDER_CE
+    typedef HANDLE (WINAPI* IcmpOpenFn)(void);
+    typedef DWORD (WINAPI* IcmpEchoFn)(HANDLE, IPAddr, LPVOID, WORD, PIP_OPTION_INFORMATION, LPVOID, DWORD, DWORD);
+    typedef BOOL (WINAPI* IcmpCloseFn)(HANDLE);
+    static IcmpOpenFn open;
+    static IcmpEchoFn echo;
+    static IcmpCloseFn close;
+    if (!open) {
+        HMODULE m = LoadLibrary(L"iphlpapi.dll");
+        if (!m)
+            return false;
+        echo = (IcmpEchoFn)GetProcAddress(m, L"IcmpSendEcho");
+        close = (IcmpCloseFn)GetProcAddress(m, L"IcmpCloseHandle");
+        open = echo && close ? (IcmpOpenFn)GetProcAddress(m, L"IcmpCreateFile") : NULL;
+    }
+    IPAddr to = inet_addr(ip);
+    if (!open || !ip[0] || to == INADDR_NONE)
+        return false;
+    HANDLE h = open();
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    char data[32] = "VestaHome";
+    BYTE reply[sizeof(ICMP_ECHO_REPLY) + sizeof(data) + 8];
+    bool ok = false;
+    for (int i = 0; i < 2 && !ok; i++)
+        ok = echo(h, to, data, sizeof(data), NULL, reply, sizeof(reply), 2000) > 0
+             && ((ICMP_ECHO_REPLY*)reply)->Status == IP_SUCCESS && ((ICMP_ECHO_REPLY*)reply)->Address == to;
+    close(h);
+    return ok;
+#else
+    (void)ip;
+    return false;
+#endif
+}
+
+// When the phone does not answer the ping (some ignore it, or no gateway told): the link through the phone - any one
+// answer is enough (it is the BT link and the phone's net that are checked, not a site). First the MAX messenger's server (the user 2026-12-15: the mobile net is jammed at times - the network
 // there, the internet not, but MAX is let through: it is on the white lists), then Yandex's DNS, then Cisco's OpenDNS
 // on 443 (the user 2026-11-06: 1.1.1.1 is blocked in Russia).
 static DWORD WINAPI PanProbeThread(LPVOID)
 {
-    s_panProbe = PanReachName("api.oneme.ru", 443) || PanReach("77.88.8.8", 53) || PanReach("208.67.222.222", 443)
+    char gw[16];
+    memcpy(gw, s_panGw, sizeof(gw));
+    gw[15] = 0;
+    s_panProbe = PanPing(gw) ? 2 : PanReachName("api.oneme.ru", 443) || PanReach("77.88.8.8", 53) || PanReach("208.67.222.222", 443)
                  ? 1 : -1;
     return 0;
 }
@@ -1434,8 +1479,11 @@ static void PanCheck(const BtState& bt)   // online: the check every minute; fai
         bool again = PanHealthStep(&s_panHealth, ok);
         if (!ok)
             VLog(L"BT-модем: нет связи (%d)%s", n, again ? L" - выключаю и включаю" : L"");
-        else if (was)
-            VLog(L"BT-модем: связь есть");
+        else if (was || s_panProbe != s_panWay)
+            VLog(s_panProbe == 2 ? L"BT-модем: связь есть (телефон отвечает)"
+                                 : L"BT-модем: связь есть (телефон не отвечает на ping, интернет через него есть)");
+        if (ok)
+            s_panWay = s_panProbe;
         s_panProbe = 0;
         if (again) {
             PanSend(bt, false);
@@ -1619,16 +1667,17 @@ static void NetPanWatch()
                  L"перезагрузка ГУ (выкл./вкл. Bluetooth не помогает)");
         s_last = bt.pan;
         s_lastTick = bt.panTick;
-        s_panIp[0] = 0;
+        s_panIp[0] = s_panGw[0] = 0;
+        s_panWay = 0;
         if (bt.pan == BT_PAN_ONLINE) {   // the route comes up after "в сети": the first check a minute later (HU
             s_panCheck = GetTickCount(); //  2026-11-29: 1 s after - a false "нет связи (1)"), the old misses gone
             s_panHealth.fails = 0;   // (the misses kept: did the off / on help - panhealth.h)
         }
     }
     if (bt.pan == BT_PAN_ONLINE && !s_panIp[0]) {
-        AdapterIp("BTCENDIS1", s_panIp);
+        AdapterIp("BTCENDIS1", s_panIp, s_panGw);
         if (s_panIp[0])
-            VLog(L"BT-модем: адрес %S", s_panIp);
+            VLog(L"BT-модем: адрес %S, телефон %S", s_panIp, s_panGw[0] ? s_panGw : "?");
     }
     WifiQuiet(bt.pan == BT_PAN_ONLINE);
     if (NetPhone(&bt)) {

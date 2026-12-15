@@ -19,6 +19,7 @@
 #ifdef UNDER_CE
 #include <ras.h>        // the USB modem's dial-up (vh_gps.inc ModemNet)
 #include <raserror.h>   // (its results: ERROR_PORT_DISCONNECTED, 619)
+#include <ipexport.h>   // the ping's answer (vh_gps.inc PanPing; iphlpapi.dll's Icmp* loaded at run time)
 #ifdef UNDER_CE
 #include <tapi.h>       // its dialling location (ModemCarLocation)
 #endif

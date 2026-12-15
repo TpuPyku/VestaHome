@@ -92,6 +92,7 @@ struct AdapterInfo {
     UINT         dhcp;
     IpAddrString* current;
     IpAddrString ipList;
+    IpAddrString gateway;   // (the BT modem's: the phone - its check pings it)
 };
 typedef DWORD (WINAPI *AdaptersFn)(AdapterInfo*, ULONG*);
 
@@ -454,9 +455,11 @@ static bool SetPrefs(const IntfEntry& cur, const WlanConfig* add, int addCount, 
     return r == 0;
 }
 
-static void IpOf(const char* name, char* ip)   // the adapter's address by its name ("" none yet)
-{
+static void IpOf(const char* name, char* ip, char* gw = NULL)   // the adapter's address by its name ("" none yet)
+{                                                                // and its gateway (gw, if wanted)
     ip[0] = 0;
+    if (gw)
+        gw[0] = 0;
     if (!s_adapters)
         return;
     ULONG size = 0;
@@ -469,6 +472,10 @@ static void IpOf(const char* name, char* ip)   // the adapter's address by its n
             if (!_stricmp(p->name, name) && strcmp(p->ipList.ip, "0.0.0.0")) {
                 strncpy(ip, p->ipList.ip, 15);
                 ip[15] = 0;
+                if (gw && strcmp(p->gateway.ip, "0.0.0.0")) {
+                    strncpy(gw, p->gateway.ip, 15);
+                    gw[15] = 0;
+                }
             }
     }
     free(a);
@@ -487,16 +494,18 @@ void WifiQuiet(bool on)
     s_quiet = on;
 }
 
-void AdapterIp(const char* name, char* ip)
+void AdapterIp(const char* name, char* ip, char* gw)
 {
     ip[0] = 0;
+    if (gw)
+        gw[0] = 0;
 #ifdef UNDER_CE
     if (!s_adapters) {
         HMODULE m = LoadLibrary(L"iphlpapi.dll");
         if (m)
             s_adapters = (AdaptersFn)PROC(m, "GetAdaptersInfo");
     }
-    IpOf(name, ip);
+    IpOf(name, ip, gw);
 #else
     (void)name;
 #endif

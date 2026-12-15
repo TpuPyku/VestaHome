@@ -65,6 +65,6 @@ void WifiApManual(bool on);   // by hand: the access point until switched off
 // 0..4 bars from dBm
 int  WifiBars(int rssi);
 // An adapter's IPv4 address by its name (e.g. "BTCENDIS1", Bluetooth PAN); "" none yet (ip: 16 chars)
-void AdapterIp(const char* name, char* ip);
+void AdapterIp(const char* name, char* ip, char* gw = NULL);   // gw: its gateway ("" none)
 
 #endif
