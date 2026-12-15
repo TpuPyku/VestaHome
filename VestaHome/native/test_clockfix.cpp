@@ -299,6 +299,83 @@ static void TestGpsGuard()
           "below the saved time: raised to it (none saved - never)");
 }
 
+// The date by hand ("General", the user 2026-12-15: a unit without GPS and net showed 2 January after each start):
+// day, month, year stepped; the day kept within its month; a year before the build's - the build's at once.
+static bool DateIs(const SYSTEMTIME& t, int y, int mo, int d)
+{
+    return t.wYear == y && t.wMonth == mo && t.wDay == d;
+}
+
+static SYSTEMTIME Day(int y, int mo, int d)
+{
+    SYSTEMTIME t;
+    memset(&t, 0, sizeof(t));
+    t.wYear = (WORD)y;
+    t.wMonth = (WORD)mo;
+    t.wDay = (WORD)d;
+    t.wHour = 11;
+    t.wMinute = 43;
+    return t;
+}
+
+static void TestDateStep()
+{
+    SYSTEMTIME t = Day(2026, 12, 15);
+    DateStep(&t, DSTEP_DAY, 1, 2026);
+    Check(DateIs(t, 2026, 12, 16) && t.wHour == 11 && t.wMinute == 43, "day +1, the time kept");
+    t = Day(2026, 12, 31);
+    DateStep(&t, DSTEP_DAY, 1, 2026);
+    Check(DateIs(t, 2026, 12, 1), "day past the month's last - to the 1st (the month stays)");
+    t = Day(2026, 2, 1);
+    DateStep(&t, DSTEP_DAY, -1, 2026);
+    Check(DateIs(t, 2026, 2, 28), "day before the 1st - to February's last");
+    t = Day(2028, 2, 1);
+    DateStep(&t, DSTEP_DAY, -1, 2026);
+    Check(DateIs(t, 2028, 2, 29), "a leap year's February: 29 days");
+    t = Day(2026, 1, 31);
+    DateStep(&t, DSTEP_MONTH, 1, 2026);
+    Check(DateIs(t, 2026, 2, 28), "month +1 from 31.01 - the day cut to February's");
+    t = Day(2026, 12, 5);
+    DateStep(&t, DSTEP_MONTH, 1, 2026);
+    Check(DateIs(t, 2026, 1, 5), "month past December - January (the year stays)");
+    t = Day(2026, 1, 5);
+    DateStep(&t, DSTEP_MONTH, -1, 2026);
+    Check(DateIs(t, 2026, 12, 5), "month before January - December");
+    t = Day(2026, 4, 30);
+    DateStep(&t, DSTEP_MONTH, 1, 2026);
+    Check(DateIs(t, 2026, 5, 30), "month +1 - the day kept when it fits");
+    t = Day(2005, 1, 2);
+    DateStep(&t, DSTEP_YEAR, -1, 2026);
+    Check(DateIs(t, 2026, 1, 2), "a year before the build's (the MCU's 2005) - the build's year by any arrow");
+    t = Day(2026, 6, 1);
+    DateStep(&t, DSTEP_YEAR, 1, 2026);
+    Check(DateIs(t, 2027, 6, 1), "year +1");
+    DateStep(&t, DSTEP_YEAR, -1, 2026);
+    DateStep(&t, DSTEP_YEAR, -1, 2026);
+    Check(DateIs(t, 2026, 6, 1), "year not below the build's");
+    t = Day(2099, 6, 1);
+    DateStep(&t, DSTEP_YEAR, 1, 2026);
+    Check(DateIs(t, 2099, 6, 1), "year not past 2099");
+    t = Day(2028, 2, 29);
+    DateStep(&t, DSTEP_YEAR, 1, 2026);
+    Check(DateIs(t, 2029, 2, 28), "29.02 a year on - 28.02");
+    t = Day(2026, 3, 3);
+    DateStep(&t, 7, 1, 2026);
+    Check(DateIs(t, 2026, 3, 3), "an unknown field - nothing");
+    static const int kLast[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    for (int mo = 1; mo <= 12; mo++) {
+        t = Day(2026, mo, 1);
+        DateStep(&t, DSTEP_DAY, -1, 2026);
+        char what[48];
+        sprintf(what, "month %d: %d days", mo, kLast[mo - 1]);
+        Check(DateIs(t, 2026, mo, kLast[mo - 1]), what);
+    }
+    t = Day(2027, 2, 1);
+    DateStep(&t, DSTEP_DAY, -1, 2026);
+    Check(DateIs(t, 2027, 2, 28), "2027 not a leap year");
+    Check(BuildYear("Dec 15 2026") == 2026 && BuildYear("Jan  2 2031") == 2031, "the build's year from __DATE__");
+}
+
 int main()
 {
     TestGpsGuard();
@@ -310,6 +387,7 @@ int main()
     TestGpsMoved();
     TestGpsCheck();
     TestGpsEdges();
+    TestDateStep();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

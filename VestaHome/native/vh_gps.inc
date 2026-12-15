@@ -1225,6 +1225,18 @@ static void ClockStep(bool hour, int dir)
     VLog(L"часы вручную: %02u:%02u", t.wHour, t.wMinute);
 }
 
+// The date by hand ("General", the user 2026-12-15: a unit without GPS and net showed 2 January after each start):
+// arg = the field (DSTEP_*, clockfix.h) * 4 + (0 back, 2 on): a row's Stepper base field * 4 + 1, its arrows -1, +1.
+static void DateStepBy(int arg)
+{
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    DateStep(&t, arg / 4, arg % 4 ? 1 : -1, BuildYear(__DATE__));
+    s_clockTrusted = true;
+    ClockSet(t);
+    VLog(L"дата вручную: %02u.%02u.%04u", t.wDay, t.wMonth, t.wYear);
+}
+
 // ---------------------------------------------------------------- Settings -> Network
 
 // "Network" (the user 2026-10-30): the USB modem - its state and the button, the operator's preset (by the SIM,

@@ -806,6 +806,7 @@ static void DoActionOn(const Btn& b)
     case A_GPSBAUD:  GpsBaudStep(b.arg); break;
     case A_HOUR:     ClockStep(true, b.arg); break;
     case A_MINUTE:   ClockStep(false, b.arg); break;
+    case A_DATE:     DateStepBy(b.arg); break;
     case A_CANLOG:   CanLogToggle(); break;
     case A_CANMARK:  MarkLogs(); break;
     case A_CANREC:   CanRecToggle(); Redraw(); break;

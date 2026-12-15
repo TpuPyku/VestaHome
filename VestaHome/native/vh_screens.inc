@@ -1637,7 +1637,7 @@ static void GpsPortText(wchar_t* s, int n);
 static void GpsBaudText(wchar_t* s, int n);
 static void GpsStatusText(wchar_t* s, int n, bool brief = false);
 
-// Eight rows (kSetH, scrolled): the zone, the clock by hand (hours, minutes), its sync from GPS and its guard, the
+// Eleven rows (kSetH, scrolled): the zone, the clock by hand (hours, minutes; day, month, year), its sync from GPS and its guard, the
 // format, the main screen's widgets, the add-ons. The GPS port went to "Car" (it is the CAN module's port), "Factory settings" to
 // "About the system".
 static const wchar_t* AccentName();   // (with the settings' data)
@@ -1662,7 +1662,7 @@ static void ScrSetGeneral(HDC dc)
     static const wchar_t* fmt[2] = { L"12", L"24" };
     SYSTEMTIME t;
     GetLocalTime(&t);
-    wchar_t now[40], time[8], tz[16], hh[8], mm[8];
+    wchar_t now[40], time[8], tz[16], hh[8], mm[8], dd[8], mo[8], yy[8];
     Now(time, 8);
     _snwprintf(now, 40, L"сейчас %02d.%02d.%04d  %s", t.wDay, t.wMonth, t.wYear, time);
     int m = TzMinutes();
@@ -1672,14 +1672,24 @@ static void ScrSetGeneral(HDC dc)
         _snwprintf(tz, 16, L"UTC%c%d", m < 0 ? L'-' : L'+', abs(m) / 60);
     _snwprintf(hh, 8, L"%02d", t.wHour);
     _snwprintf(mm, 8, L"%02d", t.wMinute);
+    _snwprintf(dd, 8, L"%02d", t.wDay);
+    _snwprintf(mo, 8, L"%02d", t.wMonth);
+    _snwprintf(yy, 8, L"%04d", t.wYear);
     Settings(dc, S_SET_GENERAL);
-    int y = SetScrollBegin(dc, 8);
+    int y = SetScrollBegin(dc, 11);
     SetRowS(dc, y, L"Часовой пояс", now);
     Stepper(dc, 464, y + 6 + kSetPad, 248, tz, 44, 19, A_TZ);
     SetRowS(dc, y += kSetHS, L"Часы");
     Stepper(dc, 512, y + 6 + kSetPad, 200, hh, 44, 19, A_HOUR);
     SetRowS(dc, y += kSetHS, L"Минуты");
     Stepper(dc, 512, y + 6 + kSetPad, 200, mm, 44, 19, A_MINUTE);
+    // the date by hand (the user 2026-12-15: no GPS, no net - the MCU's 2 January after each start); base = DateStepBy's
+    SetRowS(dc, y += kSetHS, L"День");
+    Stepper(dc, 512, y + 6 + kSetPad, 200, dd, 44, 19, A_DATE, DSTEP_DAY * 4 + 1);
+    SetRowS(dc, y += kSetHS, L"Месяц");
+    Stepper(dc, 512, y + 6 + kSetPad, 200, mo, 44, 19, A_DATE, DSTEP_MONTH * 4 + 1);
+    SetRowS(dc, y += kSetHS, L"Год");
+    Stepper(dc, 512, y + 6 + kSetPad, 200, yy, 44, 19, A_DATE, DSTEP_YEAR * 4 + 1);
     SetRowS(dc, y += kSetHS, L"Синхронизация по GPS");
     Toggle(dc, 640, y + 10 + kSetPad, T_GPS_TIME);
     SetRowS(dc, y += kSetHS, L"Защита от ложного GPS", L"GPS поправляет часы не больше чем на 10 мин");

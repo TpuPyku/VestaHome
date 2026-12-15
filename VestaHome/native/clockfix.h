@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 enum { MCLK_NONE, MCLK_TIME, MCLK_FULL };
 
@@ -179,6 +180,39 @@ static int GpsClockCheck(GpsClock* c, int date, int time, int tzMin, DWORD fix, 
         return GCLK_WAIT;
     *diff = (a - b) / 10000000;
     return GpsClockStep(c, a / 10000000, fix, *diff);
+}
+
+// The date by hand ("General", the user 2026-12-15: a unit without GPS and net - 2 January after each start):
+// field DSTEP_* stepped by dir, the day kept within its month, the time untouched; the year within minYear (the
+// build's: no real date is older) .. 2099, a year before it (the MCU's 2005) - minYear by either arrow.
+enum { DSTEP_DAY, DSTEP_MONTH, DSTEP_YEAR };
+
+static int MonthDays(int y, int mo)   // (years 2001 .. 2099 only: every 4th a leap one)
+{
+    static const int kDays[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    return mo == 2 && y % 4 == 0 ? 29 : kDays[mo - 1];
+}
+
+static void DateStep(SYSTEMTIME* t, int field, int dir, int minYear)
+{
+    int y = t->wYear, mo = t->wMonth, d = t->wDay;
+    if (field == DSTEP_DAY)
+        d = (d - 1 + dir + MonthDays(y, mo)) % MonthDays(y, mo) + 1;
+    else if (field == DSTEP_MONTH)
+        mo = (mo - 1 + dir + 12) % 12 + 1;
+    else if (field == DSTEP_YEAR)
+        y = y < minYear ? minYear : y + dir < minYear ? minYear : y + dir > 2099 ? 2099 : y + dir;
+    else
+        return;
+    t->wYear = (WORD)y;
+    t->wMonth = (WORD)mo;
+    t->wDay = (WORD)(d > MonthDays(y, mo) ? MonthDays(y, mo) : d);
+}
+
+// The year of __DATE__ ("Dec 15 2026": always that form).
+static int BuildYear(const char* date)
+{
+    return atoi(date + 7);
 }
 
 #endif
