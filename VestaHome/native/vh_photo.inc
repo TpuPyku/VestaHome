@@ -1397,16 +1397,14 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
 {
     int vol, mute, src;
     VolGet(&vol, &mute, &src);
-    if (s_netOn)
-        NetStep(dir);
-    else if (PlayerPlaying())
-        dir > 0 ? PlayerStep(1, false) : PlayerPrev();
-    else if (s_vidState == VID_PLAYING || s_vidState == VID_PAUSED)
-        VidStep(dir);   // the next / previous video (the user 2026-12-09: a short press switches; no hold on the HU)
-    else if (src == 9)
-        BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV);
-    else if (src == 0)
-        RadioPresetStep(dir);
+    switch (MediaStepWhat(s_netOn, PlayerPlaying(), s_vidState == VID_PLAYING || s_vidState == VID_PAUSED, src,
+                          s_plCount > 0)) {
+    case MS_NET:   NetStep(dir); break;
+    case MS_MUSIC: dir > 0 ? PlayerStep(1, false) : PlayerPrev(); break;   // (stopped at the list's end: round)
+    case MS_VIDEO: VidStep(dir); break;   // the next / previous video (the user 2026-12-09: a short press; no hold)
+    case MS_BT:    BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV); break;
+    case MS_RADIO: RadioPresetStep(dir); break;
+    }
 }
 
 // MUTE (the panel's or the wheel's, the MCU's own - 0x3109) as a pause (mutepause.h): muted - the music, the video or

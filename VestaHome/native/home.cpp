@@ -139,6 +139,8 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "accentsel.h" // the accent tiles: the theme's own colour after the paints
 #include "musicpos.h"  // the music's place in its track over a restart (music.pos)
 #include "mutepause.h" // MUTE as a pause of the music, the video, the phone's music
+#include "mediastep.h" // what the wheel's up / down switch
+#include "panhealth.h" // the BT modem's check: when off and on again
 #include "wxmain.h"    // the weather widget's two numbers: the main one by the setting
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string

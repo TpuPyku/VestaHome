@@ -1333,7 +1333,7 @@ static void NetPanLabel(const BtState& bt, bool phone, wchar_t* s, int cap)   //
 static bool  s_panHeld;               // switched off by hand
 static DWORD s_panPhone, s_panNext, s_panWait = 60000, s_panConn, s_panCheck;
 static volatile LONG s_panProbe;      // the check: 0 running / none, 1 ok, -1 failed
-static int   s_panFails;
+static PanHealth s_panHealth;
 
 static bool PlugRunning(const wchar_t* id);   // (vh_plugins.inc: the add-on connected)
 
@@ -1366,7 +1366,7 @@ static void NetPanTap()
 // through (28 min "online" with no data). Now a TCP handshake to a number, no resolver in the way: the phone's
 // internet works if the SYN gets an ACK. Two places: an operator or a VPN may close one port, and a false "dead" means
 // taking the link down for nothing.
-#define PAN_PROBE_SEC  4
+#define PAN_PROBE_SEC  8   // (was 4: on the move one lost SYN - CE sends it again after 3 s - made a false miss)
 
 static bool PanReach(const char* ip, int port)   // a TCP handshake to a number, PAN_PROBE_SEC at most
 {
@@ -1408,16 +1408,19 @@ static DWORD WINAPI PanProbeThread(LPVOID)   // the link through the phone: Yand
     return 0;
 }
 
-static void PanHealth(const BtState& bt)   // online: the check every minute; two failed - off, on again in 3 s
+static void PanCheck(const BtState& bt)   // online: the check every minute; failed ones - off, on again in 3 s (panhealth.h)
 {
     DWORD now = GetTickCount();
     if (s_panProbe) {
-        s_panFails = s_panProbe > 0 ? 0 : s_panFails + 1;
-        if (s_panProbe < 0)
-            VLog(L"BT-модем: нет связи (%d)", s_panFails);
+        bool ok = s_panProbe > 0, was = s_panHealth.fails > 0 || s_panHealth.misses > 0;
+        int n = s_panHealth.fails + 1;
+        bool again = PanHealthStep(&s_panHealth, ok);
+        if (!ok)
+            VLog(L"BT-модем: нет связи (%d)%s", n, again ? L" - выключаю и включаю" : L"");
+        else if (was)
+            VLog(L"BT-модем: связь есть");
         s_panProbe = 0;
-        if (s_panFails >= 2) {
-            s_panFails = 0;
+        if (again) {
             PanSend(bt, false);
             s_panNext = now + 3000;
             s_panWait = 60000;
@@ -1458,7 +1461,7 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
         s_panWait = 60000;
         s_panMiss = 0;
         s_panNext = now + 10000;   // dropped by the phone: not again at once (HU 05.11: 0.27 s after - no answer)
-        PanHealth(bt);
+        PanCheck(bt);
         return;
     }
     // (not before the phone's music link is up - the user 2026-11-25: VestaLogs(6), the first try with A2DP and AVRCP
@@ -1602,7 +1605,7 @@ static void NetPanWatch()
         s_panIp[0] = 0;
         if (bt.pan == BT_PAN_ONLINE) {   // the route comes up after "в сети": the first check a minute later (HU
             s_panCheck = GetTickCount(); //  2026-11-29: 1 s after - a false "нет связи (1)"), the old misses gone
-            s_panFails = 0;
+            s_panHealth.fails = 0;   // (the misses kept: did the off / on help - panhealth.h)
         }
     }
     if (bt.pan == BT_PAN_ONLINE && !s_panIp[0]) {
