@@ -61,6 +61,7 @@ static struct {
     void (*parseQosStats)(void*, int*, unsigned __int64*, unsigned __int64*);
     void (*parseQosValues)(void*, __int64*, double*, int*);
     char* (*objectName)(void*);
+    void* (*pluginLoadFile)(const char*, void**);
 } G;
 
 static int        s_loaded;          // 0 not tried, 1 ready, -1 can't be
@@ -91,6 +92,30 @@ static void LogU8(const wchar_t* what, const char* s)
         wcscpy(w, L"(null)");
     w[299] = 0;
     s_log(L"видео: %s: %s", what, w);
+}
+
+// The hardware decoder's element registered? If not, its plugin file loaded by hand (gst_plugin_load_file runs its
+// plugin_init again, the core loaded now; VestaAuto's gstfeed.cpp) - logged either way: without it playbin2 takes
+// the software ffdec_h264 without a word (the processor at 100 %, the picture jerks).
+static void OmxElement()
+{
+    void* f = G.factoryFind("omxdecoder");
+    bool loaded = false;
+    if (!f && G.pluginLoadFile) {
+        char file[MAX_PATH];
+        WideCharToMultiByte(CP_ACP, 0, kGstDir, -1, file, MAX_PATH - 32, NULL, NULL);
+        strcat(file, "libgstomxdecoder.dll");
+        void* plugin = G.pluginLoadFile(file, NULL);
+        loaded = plugin != NULL;
+        if (plugin)
+            G.unref(plugin);
+        f = G.factoryFind("omxdecoder");
+    }
+    if (s_log)
+        s_log(L"видео: элемент omxdecoder %s", f ? (loaded ? L"есть (файл загружен вручную)" : L"есть")
+              : L"нет - видео программное (ЦП до 100 %)");
+    if (f)
+        G.unref(f);
 }
 
 #define GETP(mod, field, name) \
@@ -145,6 +170,7 @@ bool VideoLoad(VideoLogFn log, wchar_t* why, int whyCap)
     *(FARPROC*)&G.parseQosStats = PROC(mods[kGst], "gst_message_parse_qos_stats");
     *(FARPROC*)&G.parseQosValues = PROC(mods[kGst], "gst_message_parse_qos_values");
     *(FARPROC*)&G.objectName = PROC(mods[kGst], "gst_object_get_name");
+    *(FARPROC*)&G.pluginLoadFile = PROC(mods[kGst], "gst_plugin_load_file");   // (OmxElement)
     *(FARPROC*)&G.fileToUri = PROC(mods[kGlib], "g_filename_to_uri_utf8");   // the CE build's name, as CSRMedia
     if (!G.fileToUri)
         *(FARPROC*)&G.fileToUri = PROC(mods[kGlib], "g_filename_to_uri");
@@ -160,14 +186,20 @@ bool VideoLoad(VideoLogFn log, wchar_t* why, int whyCap)
     *(FARPROC*)&G.sliceConfig = PROC(mods[kGlib], "g_slice_set_config");
     if (G.sliceConfig)
         G.sliceConfig(1, 1, 0);   // G_SLICE_CONFIG_ALWAYS_MALLOC = TRUE
-    G.init(NULL, NULL);
     {
         wchar_t path[MAX_PATH];
         // the plugin opens the OMX core by its bare name (g_module_open("omx_core.dll")): CE finds it only beside
-        // the exe or in \Windows - loaded first by its path, the name finds it (VestaAuto, HU 2026-11-13)
+        // the exe or in \Windows - loaded first by its path, the name finds it (VestaAuto, HU 2026-11-13). Before
+        // gst_init: its registry scan runs the plugin's plugin_init, which needs the core - without it the element
+        // omxdecoder is not registered and every video goes the software ffdec_h264 (VestaAuto 0.3; HU 2026-12-15,
+        // a tester's unit: all files ffdec, gst_init 3 s)
         _snwprintf(path, MAX_PATH, L"%somx_core.dll", kGstDir);
         if (!LoadLibrary(path) && s_log)
             s_log(L"видео: LoadLibrary %s: ошибка %u", path, (unsigned)GetLastError());
+    }
+    G.init(NULL, NULL);
+    {
+        wchar_t path[MAX_PATH];
         _snwprintf(path, MAX_PATH, L"%slibgstomxdecoder.dll", kGstDir);
         HMODULE omx = LoadLibrary(path);
         typedef int (*OmxInit)(void);
@@ -177,6 +209,7 @@ bool VideoLoad(VideoLogFn log, wchar_t* why, int whyCap)
             s_log(L"видео: OMX (аппаратный декодер) %s", s_omx > 0 ? L"готов" : s_omx == 0 ? L"не поднялся" :
                   L"нет plugin_init_omx");
     }
+    OmxElement();
     static const char* kNeed[3] = { "playbin2", "ddrawsink", "waveoutsink" };
     for (int i = 0; i < 3; i++) {
         void* f = G.factoryFind(kNeed[i]);
