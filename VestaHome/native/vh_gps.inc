@@ -1402,9 +1402,26 @@ static bool PanReach(const char* ip, int port)   // a TCP handshake to a number,
     return ok;
 }
 
-static DWORD WINAPI PanProbeThread(LPVOID)   // the link through the phone: Yandex's DNS, else Cisco's OpenDNS on 443 (the user 2026-11-06: 1.1.1.1 is blocked in Russia)
+// A name's address (the resolver's cache may answer it with no net: the handshake after it is the check), then a TCP
+// handshake to it.
+static bool PanReachName(const char* host, int port)
 {
-    s_panProbe = PanReach("77.88.8.8", 53) || PanReach("208.67.222.222", 443) ? 1 : -1;
+    hostent* he = gethostbyname(host);
+    if (!he || he->h_addrtype != AF_INET || !he->h_addr_list[0])
+        return false;
+    in_addr a;
+    memcpy(&a, he->h_addr_list[0], sizeof(a));
+    return PanReach(inet_ntoa(a), port);
+}
+
+// The link through the phone - any one answer is enough (it is the BT link and the phone's net that are checked, not
+// a site). First the MAX messenger's server (the user 2026-12-15: the mobile net is jammed at times - the network
+// there, the internet not, but MAX is let through: it is on the white lists), then Yandex's DNS, then Cisco's OpenDNS
+// on 443 (the user 2026-11-06: 1.1.1.1 is blocked in Russia).
+static DWORD WINAPI PanProbeThread(LPVOID)
+{
+    s_panProbe = PanReachName("api.oneme.ru", 443) || PanReach("77.88.8.8", 53) || PanReach("208.67.222.222", 443)
+                 ? 1 : -1;
     return 0;
 }
 
