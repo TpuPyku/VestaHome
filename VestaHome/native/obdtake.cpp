@@ -86,3 +86,9 @@ bool ObdTake(ObdInfo* o, const char* cmd, const char* r)
         }
     return false;
 }
+
+bool ObdQuiet(int* run, const char* r)
+{
+    *run = r[0] ? 0 : *run + 1;
+    return *run >= kObdQuietMax;
+}

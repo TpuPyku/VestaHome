@@ -16,4 +16,11 @@ bool ObdTake(ObdInfo* o, const char* cmd, const char* r);
 // The bytes after want ("410C") in r, the spaces off: their count (at most maxN) into v
 int  ObdPidBytes(const char* r, const char* want, int* v, int maxN);
 
+// The adapter silent: that many empty answers in a row (each waited up to 3 s) - the link taken as lost, connected anew
+// (the HU 2026-12-16: the phone pushed in by Android Auto, the adapter mute; 4 min of empty answers until the port closed,
+// VestaTrip's source blinking every 10 s)
+enum { kObdQuietMax = 6 };
+// One answer r counted: run - the empty ones in a row so far (any text, "NO DATA" too, starts it anew); true - silent
+bool ObdQuiet(int* run, const char* r);
+
 #endif

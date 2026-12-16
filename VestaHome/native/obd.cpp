@@ -34,6 +34,7 @@ static volatile int   s_dtcWant;         // 1 read the trouble codes, 2 clear th
 static ObdSppAddrFn   s_sppAddr;
 static bool           s_rf;              // the adapter on the direct RFCOMM channel, not the stack's serial port
 static bool           s_tcp;             // the adapter on Wi-Fi: its socket (obdtcp.h)
+static int            s_quiet;           // the empty answers in a row (obdtake.h ObdQuiet; the session starts it at 0)
 static volatile LONG  s_monWant = -1;    // the CAN ID to listen to (ObdMonStart), -1 none
 static wchar_t        s_monPath[MAX_PATH];
 static DWORD          s_monT0;
@@ -210,6 +211,10 @@ static bool Elm(HANDLE h, const char* cmd, int waitMs, char* out, int cap, bool 
     while (len > 0 && (out[len - 1] == ' ' || out[len - 1] == '\n'))
         len--;
     out[len] = 0;
+    if (ObdQuiet(&s_quiet, out)) {   // (the poll's and the add-on's questions alike: lost, connected anew)
+        Say(L"адаптер молчит: %d ответов подряд пустые - переподключаю", s_quiet);
+        return false;
+    }
     return true;
 }
 
@@ -676,6 +681,7 @@ static void ObdSession(HANDLE h)
     enum { kInits = 9, kSearch = 5 };
     static const char* kInit[kInits] = { "ATZ", "ATE0", "ATL0", "ATI", "ATSP0", "0100", "ATH1", "0100", "ATH0" };
     char r[160];
+    s_quiet = 0;
     for (int i = 0; i < kInits && !s_stop; i++) {
         if (!Elm(h, kInit[i], i == kSearch ? 12000 : 4000, r, sizeof(r))) {
             Say(L"%S: порт отказал (%lu)", kInit[i], GetLastError());

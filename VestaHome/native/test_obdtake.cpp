@@ -84,12 +84,28 @@ static void Others()
         Check(ObdTake(&o, kObdPoll[i], "NO DATA"), "each poll's question taken");
 }
 
+static void Quiet()   // the adapter silent (HU 2026-12-16: 4 min of empty answers until the port closed)
+{
+    int run = 0;
+    bool silent = false;
+    for (int i = 1; i < kObdQuietMax; i++)
+        silent = silent || ObdQuiet(&run, "");
+    Check(!silent && run == kObdQuietMax - 1, "fewer empty answers in a row: not silent yet");
+    Check(ObdQuiet(&run, ""), "kObdQuietMax empty answers in a row: silent");
+    run = kObdQuietMax - 1;
+    Check(!ObdQuiet(&run, "NO DATA") && run == 0, "any answer (NO DATA too): alive, the run anew");
+    run = kObdQuietMax - 1;
+    Check(!ObdQuiet(&run, "?") && run == 0, "\"?\" is an answer");
+    Check(kObdQuietMax >= 4 && kObdQuietMax <= 8, "a few questions (3 s each), not minutes");
+}
+
 int main()
 {
     Values();
     Headers();
     NoAnswer();
     Others();
+    Quiet();
     printf("test_obdtake: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }
