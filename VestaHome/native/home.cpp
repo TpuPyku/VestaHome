@@ -625,6 +625,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
+        if (wp == TIMER_PLUGDRAW) {   // an add-on's rows: one frame (vh_plugins.inc)
+            PlugDrawDue();
+            return 0;
+        }
         if (wp == TIMER_CANREC) {   // can.log after the COM3 recording: enough (vh_canrec.inc)
             CanRecLogEnd();
             return 0;

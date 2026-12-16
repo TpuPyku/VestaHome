@@ -6,6 +6,7 @@
 // Done: hello / bye, widgets (through the user widgets' list; pictures in shared memory), described screens and
 // screens of the add-on's own window, the add-ons page (its button in the bottom bar, plugpage.h), the data subscriptions (gps, car, media,
 // night), notify, open, media; "Settings -> General -> Add-ons". Not yet: volume (no way to it but the knob).
+enum { TIMER_PLUGDRAW = 49, kPlugDrawMs = 40 };   // (its rows' frame: PlugDrawDue)
 
 // (the protocol's send and fields: VestaCore vhap.h)
 #include "plugvol.h"   // the volumes add-ons start from
@@ -1462,7 +1463,7 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         }
         PlugItemSet(s->it[k], cmd);
         if (s_screen == S_PLUGIN && s_plugCur == (int)(p - s_plug) && IsWindowVisible(s_wnd))
-            Redraw();
+            SetTimer(s_wnd, TIMER_PLUGDRAW, kPlugDrawMs, NULL);   // (one frame for a burst: a screen's rows sent anew)
     } else if (!wcscmp(verb, L"notify")) {
         VhapField(cmd, L"text", v, 96);
         _snwprintf(s_status, 96, L"%s", v);
@@ -1478,6 +1479,15 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
             PlugOpen(*p, s);
         }
     }
+}
+
+// An add-on's rows came: one frame for them all (HU 2026-12-16: VestaTrip sends its settings' rows anew on each
+// change - a frame for each of them, ~20 in a row, the screen drawn over and over)
+static void PlugDrawDue()
+{
+    KillTimer(s_wnd, TIMER_PLUGDRAW);
+    if (s_screen == S_PLUGIN && IsWindowVisible(s_wnd))
+        Redraw();
 }
 
 // Each second (and on leaving the screen): "screen.open" / "screen.close" to the add-on whose screen came / went;
