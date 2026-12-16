@@ -1372,6 +1372,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         VhapField(cmd, L"id", id, 24);
         PlugWidget* g = PlugWgFind(*p, id, false);
         if (g) {
+            if (!wcscmp(verb, L"widget"))   // declared anew: locked only if it says so (HU 2026-12-15: VestaTrip's
+                g->locked = false;           //  sensors declared locked before the unit's ID, then again with no field)
             PlugWidgetSet(*g, cmd);
             PwRedraw(g);
         } else if (!wcscmp(verb, L"widget") && (g = PlugWgNew(*p, id)) != NULL) {
