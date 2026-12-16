@@ -892,6 +892,8 @@ static void PlugData()
         s_btAsked = GetTickCount();
         McuSend0("SPApi_SendRadioRequestBTAddress");
     }
+    if (s_cfg.btOwner == BTO_OBD)   // Bluetooth is the adapter's: no address - Android Auto offers the phone no Bluetooth
+        unit[0] = 0;                // (vhcan20 2026-12-16: it turned the phone's BT on again and again, took the calls)
     if (hf >= 1 && st.devAddr[0])
         BtText(st.devAddr, phone, 18);
     _snwprintf(bt, 80, L"bt\tunit=%s\tphone=%s\thf=%d", unit, phone, hf);
