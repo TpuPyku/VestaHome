@@ -99,6 +99,23 @@ static void Quiet()   // the adapter silent (HU 2026-12-16: 4 min of empty answe
     Check(kObdQuietMax >= 4 && kObdQuietMax <= 8, "a few questions (3 s each), not minutes");
 }
 
+static void Spoke()   // the ECU awake: a mode-01 question answered with its value (the ignition off: none)
+{
+    Check(ObdSpoke("010C", "41 0C 0D 44"), "spoke: the revs");
+    Check(ObdSpoke("0100", "SEARCHING... 41 00 BE 3F A8 13"), "spoke: after SEARCHING");
+    Check(ObdSpoke("010D", "7E8 03 41 0D 32"), "spoke: with the headers");
+    Check(!ObdSpoke("010C", "SEARCHING... UNABLE TO CONNECT"), "asleep: UNABLE TO CONNECT");
+    Check(!ObdSpoke("010D", "STOPPED"), "asleep: STOPPED");
+    Check(!ObdSpoke("010C", "NO DATA"), "asleep: NO DATA");
+    Check(!ObdSpoke("010C", ""), "asleep: nothing");
+    Check(!ObdSpoke("010C", "41 0D 32"), "another PID's answer is not this one's");
+    Check(!ObdSpoke("ATRV", "12.1V"), "the adapter's voltage is not the ECU");
+    Check(!ObdSpoke("0902", "49 02 01 58"), "only mode 01");
+    Check(!ObdSpoke("0902", "41 02 33"), "only mode 01: not its look-alike");
+    Check(!ObdSpoke("01", "41"), "a cut question");
+    Check(kObdSleepProbeMs >= 10000 && kObdSleepWaitMs > 5000, "asleep: rare, and the search (4-5 s) waited out");
+}
+
 int main()
 {
     Values();
@@ -106,6 +123,7 @@ int main()
     NoAnswer();
     Others();
     Quiet();
+    Spoke();
     printf("test_obdtake: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

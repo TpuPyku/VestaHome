@@ -23,4 +23,11 @@ enum { kObdQuietMax = 6 };
 // One answer r counted: run - the empty ones in a row so far (any text, "NO DATA" too, starts it anew); true - silent
 bool ObdQuiet(int* run, const char* r);
 
+// The ECU asleep (the ignition off; vhcan21 2026-12-16: each question "SEARCHING... UNABLE TO CONNECT" for 4-5 s, the
+// adapter lent to VestaTrip and taken back every 10 s, the user 2026-12-17: "сделай"): a whole round of the poll with no value
+// answered. Then not lent; one question every kObdSleepProbeMs, waited kObdSleepWaitMs (the search ends by itself)
+enum { kObdSleepProbeMs = 20000, kObdSleepWaitMs = 10000 };
+// r answers the mode-01 question cmd ("010C") with its value ("41 0C ...", the headers on or off)
+bool ObdSpoke(const char* cmd, const char* r);
+
 #endif

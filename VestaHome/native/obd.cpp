@@ -652,6 +652,21 @@ static bool TcpLink(unsigned long ip, int port)
 
 static void ObdSession(HANDLE h);
 
+// The ECU asleep (obdtake.h kObdSleepProbeMs): the adapter's voltage and one question, waited out; false: the link lost
+static bool SleepProbe(HANDLE h, bool* asleep)
+{
+    char r[160];
+    if (!Elm(h, "ATRV", 3000, r, sizeof(r)) || !Elm(h, kObdPoll[0], kObdSleepWaitMs, r, sizeof(r)))
+        return false;
+    EnterCriticalSection(&s_cs);
+    ObdTake(&s_info, kObdPoll[0], r);
+    LeaveCriticalSection(&s_cs);
+    *asleep = !ObdSpoke(kObdPoll[0], r);
+    if (!*asleep)
+        Say(L"ЭБУ отвечает - опрос и вопросы дополнений снова");
+    return true;
+}
+
 static DWORD WINAPI ObdThread(LPVOID)
 {
     SetState(OBD_CONNECTING);
@@ -674,10 +689,10 @@ static DWORD WINAPI ObdThread(LPVOID)
 }
 
 // Connected: the ELM327's start, then the poll until stopped or the link lost (the link closed)
-static void ObdSession(HANDLE h)
+// The adapter's start: reset, protocol search; 0100 again with the headers: each block answering into the log with its CAN id (the user 2026-11-03: which
+// blocks the car has - the body's, the climate's may need their own start); then without, for the polls
+static void ElmStart(HANDLE h)
 {
-    // 0100 again with the headers: each block answering into the log with its CAN id (the user 2026-11-03: which
-    // blocks the car has - the body's, the climate's may need their own start); then without, for the polls
     enum { kInits = 9, kSearch = 5 };
     static const char* kInit[kInits] = { "ATZ", "ATE0", "ATL0", "ATI", "ATSP0", "0100", "ATH1", "0100", "ATH0" };
     char r[160];
@@ -691,15 +706,55 @@ static void ObdSession(HANDLE h)
         if (i == 0 && !r[0])
             Elm(h, "ATZ", 4000, r, sizeof(r));   // the first command may only wake it
     }
+}
+
+// One round of the poll's questions (stopped when an add-on asks); false: the link lost. *asleep: a whole round, no
+// value (obdtake.h kObdSleepProbeMs)
+static bool PollRound(HANDLE h, char (*last)[64], bool* asleep)
+{
+    char r[160];
+    int i = 0, spoke = 0;
+    for (; i < kObdPolls && !s_stop && !VObdGwWanted(); i++) {
+        VObdGwBeat();
+        if (!Elm(h, kObdPoll[i], 3000, r, sizeof(r))) {
+            Say(L"связь потеряна (%lu)", GetLastError());
+            return false;
+        }
+        Answer(kObdPoll[i], r, last[i], 64);
+        EnterCriticalSection(&s_cs);
+        ObdTake(&s_info, kObdPoll[i], r);
+        LeaveCriticalSection(&s_cs);
+        spoke += ObdSpoke(kObdPoll[i], r);
+    }
+    *asleep = i == kObdPolls && !spoke;
+    if (*asleep)
+        Say(L"ЭБУ не отвечает (зажигание выключено?) - адаптер дополнениям не отдаётся, проверка раз в %d с",
+            kObdSleepProbeMs / 1000);
+    return true;
+}
+
+static void ObdSession(HANDLE h)
+{
+    ElmStart(h);
     SetState(OBD_ON);
     char last[kObdPolls][64];   // (the poll's questions: obdtake.h)
     memset(last, 0, sizeof(last));
-    bool alive = true;
+    bool alive = true, asleep = false;
+    DWORD probeAt = 0;
     while (!s_stop && alive) {
         VObdGwBeat();   // (the add-ons see the adapter up)
         int mon = s_monWant;
         if (mon >= 0) {
             alive = Monitor(h, mon);
+            continue;
+        }
+        if (asleep) {   // (the ignition off: not lent, one question now and then)
+            if (GetTickCount() - probeAt >= kObdSleepProbeMs) {
+                alive = SleepProbe(h, &asleep);
+                probeAt = GetTickCount();
+                Changed();
+            }
+            Sleep(500);
             continue;
         }
         if (VObdGwWanted()) {   // (an add-on asks: its questions only, the poll waits)
@@ -710,18 +765,8 @@ static void ObdSession(HANDLE h)
             DtcDo(h);
             Changed();
         }
-        for (int i = 0; i < kObdPolls && !s_stop && !VObdGwWanted(); i++) {
-            VObdGwBeat();
-            if (!Elm(h, kObdPoll[i], 3000, r, sizeof(r))) {
-                Say(L"связь потеряна (%lu)", GetLastError());
-                alive = false;
-                break;
-            }
-            Answer(kObdPoll[i], r, last[i], 64);
-            EnterCriticalSection(&s_cs);
-            ObdTake(&s_info, kObdPoll[i], r);
-            LeaveCriticalSection(&s_cs);
-        }
+        alive = PollRound(h, last, &asleep);
+        probeAt = GetTickCount();
         Changed();
         Sleep(500);
     }

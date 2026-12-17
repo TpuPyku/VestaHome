@@ -92,3 +92,12 @@ bool ObdQuiet(int* run, const char* r)
     *run = r[0] ? 0 : *run + 1;
     return *run >= kObdQuietMax;
 }
+
+bool ObdSpoke(const char* cmd, const char* r)
+{
+    if (strncmp(cmd, "01", 2) || strlen(cmd) != 4)
+        return false;
+    char want[5] = { '4', '1', cmd[2], cmd[3], 0 };
+    int v[1];
+    return ObdPidBytes(r, want, v, 1) == 1;
+}
