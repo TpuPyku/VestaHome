@@ -577,8 +577,10 @@ static Sentence s_sent[kSentMax];  // under s_gpsCs
 static int      s_sentCount;
 static DWORD    s_streamBin;                 // bytes outside printable ASCII and CR/LF (while we read the port)
 static volatile DWORD s_rawTick;             // when the module last handed raw bytes (we read the port)
-static HANDLE   s_canLog = INVALID_HANDLE_VALUE;   // the stream's record, opened by the monitor
-static DWORD    s_canLogBytes;
+static HANDLE   s_canLog = INVALID_HANDLE_VALUE;   // the stream's record, opened by the monitor (on: not INVALID)
+static DWORD    s_canLogBytes;               // put into the record (its buffer)
+static CanBuf   s_canBuf;                    // under s_gpsCs: written to the card by CanLogThread (canbuf.h)
+static HANDLE   s_canLogStop, s_canLogThread;
 static int      s_canMarks;
 static CRITICAL_SECTION s_gpsCs;           // the table and can.log
 
@@ -658,20 +660,58 @@ static int      s_canLastCount;
 static char     s_canPart[128];        // a raw line not finished yet
 static int      s_canPartLen;
 
+// Into the record's buffer (the card written by CanLogThread); the record full - it ends.
 static void CanLogWrite(const char* buf, DWORD len)
 {
     EnterCriticalSection(&s_gpsCs);
     if (s_canLog != INVALID_HANDLE_VALUE) {
-        DWORD w = 0;
-        if (s_canLogBytes + len > kCanLogMax || !WriteFile(s_canLog, buf, len, &w, NULL)) {
-            CloseHandle(s_canLog);
-            s_canLog = INVALID_HANDLE_VALUE;
-            VLog(L"can.log: закрыт, %u байт", (unsigned)s_canLogBytes);
-        } else {
-            s_canLogBytes += w;
-        }
+        if (s_canLogBytes + len > kCanLogMax)
+            s_canLog = INVALID_HANDLE_VALUE;   // (the thread writes the rest and closes the file)
+        else if (CanBufPut(&s_canBuf, buf, (int)len))
+            s_canLogBytes += len;
     }
     LeaveCriticalSection(&s_gpsCs);
+}
+
+// The record's writer: once a second all the buffer to the card, outside the lock (the port's thread and the
+// screen never wait for the card). Ends when the record does (stopped, full, a write failed): the rest, then closed.
+static char s_canOut[kCanBufMax];
+
+static bool CanLogFlush(HANDLE file)
+{
+    EnterCriticalSection(&s_gpsCs);
+    int n = CanBufTake(&s_canBuf, s_canOut);
+    LeaveCriticalSection(&s_gpsCs);
+    DWORD w = 0;
+    return !n || (WriteFile(file, s_canOut, n, &w, NULL) && w == (DWORD)n);
+}
+
+static DWORD WINAPI CanLogThread(LPVOID file)
+{
+    bool ok = true;
+    while (ok && WaitForSingleObject(s_canLogStop, 1000) == WAIT_TIMEOUT && s_canLog == (HANDLE)file)
+        ok = CanLogFlush((HANDLE)file);
+    ok = ok && CanLogFlush((HANDLE)file);
+    EnterCriticalSection(&s_gpsCs);
+    if (s_canLog == (HANDLE)file)
+        s_canLog = INVALID_HANDLE_VALUE;       // (a write failed: the record ends)
+    LeaveCriticalSection(&s_gpsCs);
+    CloseHandle((HANDLE)file);
+    VLog(L"can.log: закрыт, %u байт%s, потеряно %u", (unsigned)s_canLogBytes, ok ? L"" : L" (ошибка записи на карту)",
+         s_canBuf.lost);
+    return 0;
+}
+
+// The writer of the record before: ended (its file closed) before a new one starts.
+static void CanLogJoin()
+{
+    if (!s_canLogThread)
+        return;
+    SetEvent(s_canLogStop);
+    WaitForSingleObject(s_canLogThread, 10000);
+    CloseHandle(s_canLogThread);
+    CloseHandle(s_canLogStop);
+    s_canLogThread = s_canLogStop = NULL;
 }
 
 // One line (no CR/LF) into can.log, unless it repeats the last one of its type.
@@ -734,29 +774,44 @@ static void CanLogRaw(const char* buf, DWORD len)
     LeaveCriticalSection(&s_gpsCs);
 }
 
+static void CanLogStart()
+{
+    wchar_t path[MAX_PATH];
+    if (!LogDir(path, s_dir)) {   // records go only to the SD card / USB disk
+        wcscpy(s_status, L"нет SD-карты или USB-диска для записи");
+        return;
+    }
+    wcscat(path, L"can.log");
+    HANDLE f = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    wcscpy(s_status, f != INVALID_HANDLE_VALUE ? L"запись потока в can.log" : L"can.log не создаётся");
+    if (f == INVALID_HANDLE_VALUE)
+        return;
+    EnterCriticalSection(&s_gpsCs);
+    s_canLogBytes = 0;
+    s_canMarks = 0;
+    s_canLastCount = 0;
+    s_canPartLen = 0;
+    s_canBuf.n = 0;
+    s_canBuf.lost = 0;
+    s_canLog = f;
+    LeaveCriticalSection(&s_gpsCs);
+    s_canLogStop = CreateEvent(NULL, FALSE, FALSE, NULL);
+    s_canLogThread = CreateThread(NULL, 0, CanLogThread, f, 0, NULL);
+    SetThreadPriority(s_canLogThread, THREAD_PRIORITY_BELOW_NORMAL);
+}
+
 static void CanLogToggle()
 {
-    EnterCriticalSection(&s_gpsCs);
-    if (s_canLog != INVALID_HANDLE_VALUE) {
-        CloseHandle(s_canLog);
+    bool on = s_canLog != INVALID_HANDLE_VALUE;
+    if (on) {
+        EnterCriticalSection(&s_gpsCs);
         s_canLog = INVALID_HANDLE_VALUE;
+        LeaveCriticalSection(&s_gpsCs);
         _snwprintf(s_status, 96, L"запись остановлена: can.log, %u КБ", (unsigned)(s_canLogBytes / 1024));
-    } else {
-        wchar_t path[MAX_PATH];
-        if (!LogDir(path, s_dir)) {   // records go only to the SD card / USB disk
-            wcscpy(s_status, L"нет SD-карты или USB-диска для записи");
-            LeaveCriticalSection(&s_gpsCs);
-            return;
-        }
-        wcscat(path, L"can.log");
-        s_canLog = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        s_canLogBytes = 0;
-        s_canMarks = 0;
-        s_canLastCount = 0;
-        s_canPartLen = 0;
-        wcscpy(s_status, s_canLog != INVALID_HANDLE_VALUE ? L"запись потока в can.log" : L"can.log не создаётся");
     }
-    LeaveCriticalSection(&s_gpsCs);
+    CanLogJoin();   // (the rest written, the file closed)
+    if (!on)
+        CanLogStart();
     VLog(L"can.log: %s", s_canLog != INVALID_HANDLE_VALUE ? L"запись" : L"стоп");
 }
 

@@ -51,6 +51,7 @@
 #include "obd.h"
 #include "obdmon.h"   // listening to one CAN ID through the adapter (OBD -> "Слушать ID")
 #include "lightnight.h"   // day and night by the car's lights (vh_resume.inc NightAuto)
+#include "canbuf.h"      // can.log through memory, written by its own thread (vh_gps.inc)
 #include "wavclip.h"   // an add-on's WAV file over the radio ("play", vh_speedcam.inc)
 #include "carcan.h"   // the car's sensors: the CAN module's first, OBD's what it has not (vh_tasks.inc)
 #include "obdtcp.h"   // a Wi-Fi OBD adapter: its address, its step (Settings -> Car)
