@@ -12,5 +12,7 @@ bool NcCacheRead(const wchar_t* dir, const char* path, DWORD maxAgeS, unsigned c
 // Keeps it (replacing the older one); the oldest files beyond kNcCacheFiles go. An answer over kNcCacheMaxBytes is not
 // kept. A failed write leaves what was there.
 bool NcCacheWrite(const wchar_t* dir, const char* path, const unsigned char* body, int len);
+// The oldest files of dir matching pattern ("*.txt") beyond keep deleted (by their write times).
+void NcCachePrune(const wchar_t* dir, const wchar_t* pattern, int keep);
 
 #endif

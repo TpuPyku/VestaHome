@@ -19,6 +19,16 @@ struct NcStation {
 // comment (#), no name, or the address is not http:// / https://.
 bool NcParseLine(const char* line, NcStation* out);
 int  NcFormatLine(const NcStation& s, char* out, int cap);   // the line back (for radio_fav.txt), its length
+// A whole file of such lines (UTF-8, a BOM, CRLF or LF; changed in place) after the list's n stations: the ones whose
+// address is not in the list yet (radio.txt beside the exe, then the SD card's, the USB disk's - the user 2026-12-17),
+// cap at most; the list's new length.
+int  NcParseText(char* text, NcStation* list, int n, int cap);
+// radio.txt's files as one number (the user 2026-12-17: read again when changed, no restart): each file in turn -
+// there or not, its size and write time; a change of any - another number.
+unsigned __int64 NcStamp(unsigned __int64 stamp, bool there, DWORD size, FILETIME written);
+// Checked now: the screen just opened, or kNcMineMs since the last check (while it is shown).
+enum { kNcMineMs = 3000 };
+bool NcMineDue(DWORD now, DWORD last, bool opened);
 
 // A catalogue answer (a JSON array of stations): the ones VestaHome can play (MP3, AAC, AAC+, OGG; not HLS),
 // in its order, cap at most.

@@ -238,6 +238,42 @@ static void TestRecent()
     Check(n == 3 && !strcmp(l[0].url, "a") && !strcmp(l[1].url, "d") && !strcmp(l[2].url, "c"), "full, the last again");
 }
 
+// radio.txt beside the exe, then the SD card's and the USB disk's: one list, each address once, the first kept
+static void TestParseText()
+{
+    NcStation l[3];
+    char a[] = "\xEF\xBB\xBF# ours\r\nA|http://a\r\nB|http://b\nA2|http://a\r\nbad line\r\n";
+    int n = NcParseText(a, l, 0, 3);
+    Check(n == 2 && !wcscmp(l[0].name, L"A") && !strcmp(l[1].url, "http://b"), "a file: BOM, comment, CRLF, its duplicate");
+    char b[] = "B2|http://b\r\nC|https://c|id|sub\r\nD|http://d";
+    n = NcParseText(b, l, n, 3);
+    Check(n == 3 && !wcscmp(l[1].name, L"B") && !strcmp(l[2].url, "https://c") && !strcmp(l[2].uuid, "id"),
+          "the next file: the address known is dropped, full - the rest");
+    char c[] = "E|http://e";
+    Check(NcParseText(c, l, 3, 3) == 3 && !strcmp(l[2].url, "https://c"), "full: nothing more");
+    char d[] = "";
+    Check(NcParseText(d, l, 1, 3) == 1, "an empty file");
+    char e[] = "\xEF\xBB\xBF" "F|http://f";
+    Check(NcParseText(e, l, 0, 3) == 1 && !wcscmp(l[0].name, L"F"), "a BOM and no line end");
+}
+
+// radio.txt's files changed: their sizes, times, a file come or gone; checked now: opened, or a while after the last
+static void TestStamp()
+{
+    FILETIME t1 = { 100, 1 }, t2 = { 101, 1 }, t3 = { 100, 2 };
+    unsigned __int64 s0 = NcStamp(NcStamp(0, true, 10, t1), false, 0, t1);
+    Check(s0 == NcStamp(NcStamp(0, true, 10, t1), false, 0, t1), "the same: the same stamp");
+    Check(s0 != NcStamp(NcStamp(0, true, 11, t1), false, 0, t1), "the size");
+    Check(s0 != NcStamp(NcStamp(0, true, 10, t2), false, 0, t1) && s0 != NcStamp(NcStamp(0, true, 10, t3), false, 0, t1),
+          "the time, its low and high parts");
+    Check(s0 != NcStamp(NcStamp(0, true, 10, t1), true, 0, t1), "a file came (empty)");
+    Check(s0 != NcStamp(NcStamp(0, false, 0, t1), true, 10, t1), "the same file in another place");
+    Check(NcStamp(0, false, 0, t1) == NcStamp(0, false, 7, t2), "a missing file: no size, no time");
+    Check(NcMineDue(5000, 4000, true) && !NcMineDue(5000, 4000, false), "opened: at once");
+    Check(NcMineDue(7000, 4000, false) && !NcMineDue(6999, 4000, false), "shown: each 3 s");
+    Check(NcMineDue(2000, 0xFFFFFC00u, false) && !NcMineDue(1000, 0xFFFFFC00u, false), "the tick count wraps");
+}
+
 static bool At(double lat, double lon, const char* want)
 {
     char c[3];
@@ -271,6 +307,8 @@ int main()
     TestCountry();
     TestCis();
     TestRecent();
+    TestParseText();
+    TestStamp();
     TestEdges();
     TestLines();
     TestStations();

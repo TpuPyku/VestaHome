@@ -59,11 +59,10 @@ bool NcCacheRead(const wchar_t* dir, const char* path, DWORD maxAgeS, unsigned c
     return true;
 }
 
-// Beyond the limit: the oldest ones go
-static void Prune(const wchar_t* dir)
+void NcCachePrune(const wchar_t* dir, const wchar_t* pattern, int keep)
 {
     wchar_t mask[MAX_PATH], name[MAX_PATH];
-    _snwprintf(mask, MAX_PATH, L"%s\\*.txt", dir);
+    _snwprintf(mask, MAX_PATH, L"%s\\%s", dir, pattern);
     mask[MAX_PATH - 1] = 0;
     for (;;) {
         WIN32_FIND_DATA fd;
@@ -74,6 +73,8 @@ static void Prune(const wchar_t* dir)
         unsigned __int64 oldest = 0;
         name[0] = 0;
         do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                continue;   // (".", "..", a folder)
             unsigned __int64 t = Ticks(fd.ftLastWriteTime);
             if (!n || t < oldest) {
                 oldest = t;
@@ -83,7 +84,7 @@ static void Prune(const wchar_t* dir)
             n++;
         } while (FindNextFile(h, &fd));
         FindClose(h);
-        if (n <= kNcCacheFiles)
+        if (n <= keep)
             return;
         wchar_t full[MAX_PATH];
         _snwprintf(full, MAX_PATH, L"%s\\%s", dir, name);
@@ -117,6 +118,6 @@ bool NcCacheWrite(const wchar_t* dir, const char* path, const unsigned char* bod
         DeleteFile(tmp);
         return false;
     }
-    Prune(dir);
+    NcCachePrune(dir, L"*.txt", kNcCacheFiles);
     return true;
 }

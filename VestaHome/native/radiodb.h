@@ -35,6 +35,8 @@ void RdbNetPath(const wchar_t* name, const char* country, char* out, int cap);
 // The answer's first station whose name has name's key, with a picture by http(s) and no port: its host, path
 // ("/" at least) and whether by https; false none.
 bool RdbNetLogo(const char* json, const wchar_t* name, char* host, int hostCap, char* path, int pathCap, bool* tls);
+// "http(s)://host/path" -> host, path ("/" at least), tls; false: another scheme, no host, a port.
+bool RdbSplitUrl(const char* url, char* host, int hostCap, char* path, int pathCap, bool* tls);
 // The names not found ("key;day" lines, day: days since 2000): key missed fewer than RDB_MISS_DAYS before day.
 enum { RDB_MISS_DAYS = 30 };
 bool RdbMissed(const char* text, const char* key, int day);
