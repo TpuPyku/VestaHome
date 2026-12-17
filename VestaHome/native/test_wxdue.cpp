@@ -24,6 +24,9 @@ int main()
     Check(WxDue(true, false, 0, 1000, true), "failed, the internet just came - at once");
     Check(WxDue(false, false, 0, 1000, true), "no data, the internet just came - at once");
     Check(!WxDue(true, true, 1000, 1000, true), "good and fresh, the internet came - not needed");
+    Check(!WxDue(true, false, 0, kWxRetryMs + 1, false, true), "the unit's Wi-Fi a hotspot, no internet: not asked (vhcan21)");
+    Check(!WxDue(false, false, 0, kWxRetryMs + 1, true, true), "a hotspot, no internet: not even when it came");
+    Check(WxDue(true, false, 0, kWxRetryMs + 1, false, false), "no hotspot: as before");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

@@ -7,5 +7,6 @@
 enum { kWxEveryMs = 1800000, kWxRetryMs = 300000 };
 
 // ok: the last answer good; sinceData - ms since its data, sinceTry - since the last try; netCame - the internet has
-// just come (none a moment ago)
-bool WxDue(bool have, bool ok, DWORD sinceData, DWORD sinceTry, bool netCame);
+// just come (none a moment ago); apNoNet - the unit's Wi-Fi is the access point (Android Auto) and no other internet:
+// not asked (vhcan21 2026-12-17: "no network (DNS)" every 5 min)
+bool WxDue(bool have, bool ok, DWORD sinceData, DWORD sinceTry, bool netCame, bool apNoNet = false);

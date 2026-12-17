@@ -387,6 +387,10 @@ static void SupportInit()
     _snwprintf(path, MAX_PATH, L"%sVestaLicense.key", s_dir);
     bool found;
     s_support = LicenseFileValid(path, s_unitId, &found);
+    if (!s_unitId[0] && found) {   // (vhcan21 17.12: "не подходит" at the start, the co-author's 2 s later - looked an error)
+        VLog(L"поддержка: ID машины ещё не пришёл - ключ проверю, когда придёт");
+        return;
+    }
     VLog(L"поддержка: ID %s, ключ %s", s_unitId, s_support == LICENSE_COAUTHOR ? L"Соавтора" :
          s_support ? L"подписчика" : !found ? L"нет" : L"не подходит (другой ГУ или повреждён)");
 }
@@ -1104,7 +1108,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             s_netWas = net;
             if (came)
                 UserWgNetCame();   // («Пробки» and the others with url=: at once too)
-            if (!WxBusy() && WeatherWanted() && WxDue(w.have, w.ok > 0, now - w.tick, now - WxLastTry(), came)) {
+            if (!WxBusy() && WeatherWanted() && WxDue(w.have, w.ok > 0, now - w.tick, now - WxLastTry(), came,
+                                                       !net && WifiIsAp())) {
                 if (came && !(w.have && w.ok > 0))
                     VLog(L"погода: интернет появился - обновляю");
                 WeatherRefresh();

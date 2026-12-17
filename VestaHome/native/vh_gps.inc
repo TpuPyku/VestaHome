@@ -1564,6 +1564,13 @@ static bool NetOther()   // another internet: Wi-Fi with its address (not a 169.
     return (w.state == WIFI_CONNECTED && IpUsable(w.ip)) || m.online;
 }
 
+static bool WifiIsAp()   // the unit's Wi-Fi is the access point (for Android Auto or by hand): no internet through it
+{
+    WifiInfo w;
+    WifiGet(&w);
+    return w.state == WIFI_AP;
+}
+
 static void PanAuto(const BtState& bt)   // every second while a phone is connected
 {
     DWORD now = GetTickCount();

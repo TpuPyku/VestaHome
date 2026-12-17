@@ -75,7 +75,7 @@ static void UpdTaken()   // WM_APP_UPDATE: the look is done
     char what[64];
     _snprintf(what, 63, "%s|%s", s_upd.ver, s_upd.set);
     what[63] = 0;
-    bool offer = s_updAuto && UpdReady() && s_screen != S_UPDATE && strcmp(what, s_updOffered);
+    bool offer = s_updAuto && UpdAutoOffer(UpdWhat(), UpdVsMine()) && s_screen != S_UPDATE && strcmp(what, s_updOffered);
     s_updAuto = false;
     if (offer) {
         strcpy(s_updOffered, what);
