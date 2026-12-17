@@ -524,6 +524,7 @@ static void CfgToControls()
     s_on[T_OBD_WIFI] = s_cfg.obdWifi;
     s_seg[G_TIME_FMT] = s_cfg.time12 ? 0 : 1;
     s_seg[G_CAMSND] = !s_cfg.camSound ? 0 : s_cfg.camOver < 0 ? 1 : 2;   // off / always / over (cam.overby)
+    s_seg[G_CAMVOL] = s_cfg.camVol - BEEP_QUIET;
     s_on[T_CAM_WEEKLY] = s_cfg.camWeekly;
     s_on[T_VIDEO_MOVING] = s_cfg.videoMoving;
     s_on[T_NET_AUTO] = s_cfg.netAuto;
@@ -562,6 +563,7 @@ static void ControlsToCfg()
     {   // the beep: off / always / above the camera's limit by 0, 10, 20 km/h
         s_cfg.camSound = s_seg[G_CAMSND] > 0;
         s_cfg.camOver = s_seg[G_CAMSND] == 2 ? s_cfg.camOverBy : -1;
+        s_cfg.camVol = s_seg[G_CAMVOL] + BEEP_QUIET;
     }
     s_cfg.camWeekly = s_on[T_CAM_WEEKLY];
     s_cfg.videoMoving = s_on[T_VIDEO_MOVING];

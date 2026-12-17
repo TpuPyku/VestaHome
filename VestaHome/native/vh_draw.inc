@@ -1919,6 +1919,10 @@ static bool Zone(int x, int y, int w, int h, Action a, int arg = 0)
     return kBtnCount++ == s_pressed;
 }
 
+// While the screen saver dims kText (SaverInk), its icons are tinted too: the skin's picture "as is" would stay
+// bright beside the dimmed text (the user 2026-12-17: the saver's weather icon).
+static bool s_icoTint;
+
 // Icon in any colour: the skin's picture (as is in the text colour, otherwise tinted) or the built-in drawing.
 static void Ico(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
 {
@@ -1933,7 +1937,7 @@ static void Ico(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
     if (c == kInk && dn.px)
         DrawImg(dn, x, y, size, size);   // the skin's own pressed picture, if it gives one
     else if (im.px)
-        DrawImg(im, x, y, size, size, c == kText ? CLR_INVALID : c);
+        DrawImg(im, x, y, size, size, c == kText && !s_icoTint ? CLR_INVALID : c);
     else
         PaintIcon(dc, ic, x, y, size, c);
 }
@@ -2341,13 +2345,13 @@ static int VolumeBit(const wchar_t* path)
 }
 
 // The SD card's write test (the user 2026-12-17: cards in a microSD -> SD adapter go read-only on the move, the
-// logs stop without a word): 20 s after the start, then each minute, a small file written and read back on its own
+// logs stop without a word): 20 s after the start, then every 10 minutes (the user 2026-12-17), a small file written and read back on its own
 // thread (a slow card never holds the screen); failed - the top bar's SD mark red until a test passes again.
 static volatile LONG s_sdBad;
 
 static DWORD WINAPI SdProbeThread(LPVOID)
 {
-    for (DWORD wait = 20000;; wait = 60000) {
+    for (DWORD wait = 20000;; wait = 10 * 60000) {
         Sleep(wait);
         bool bad = (s_mediaMask & 1) && !SdProbe(L"\\SDMemory\\", GetTickCount());
         if (bad != (s_sdBad != 0))

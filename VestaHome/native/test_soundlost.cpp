@@ -33,6 +33,12 @@ int main()
     Check(!w.navi && w.dev == 0, "beep on the media (6): the same");
     w = BeepRoute(-1, 1);
     Check(w.navi && w.dev == 1, "beep, the source not known yet: as on the radio");
+    // the beep's level (the user 2026-12-17: three, as OSMapsCE's voice): quiet 30/55 of medium, medium as before,
+    // loud x2.5 (OSMapsCE's "Громко"); out of 1..3 - medium
+    Check(BeepAmp(BEEP_MEDIUM) == 9000, "beep level: medium - as it was");
+    Check(BeepAmp(BEEP_QUIET) == 4909, "beep level: quiet - 30/55 of medium");
+    Check(BeepAmp(BEEP_LOUD) == 22500, "beep level: loud - x2.5, below the top");
+    Check(BeepAmp(0) == 9000 && BeepAmp(4) == 9000, "beep level: out of range - medium");
     printf("test_soundlost: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

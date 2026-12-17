@@ -503,7 +503,7 @@ static void BeepPlay()
     for (int i = 0; i < n; i++) {
         int t = i * 1000 / 11025;   // ms
         bool on = t < 120 || (t >= 200 && t < 320);
-        s_beep[i] = on ? (short)(9000 * sin(i * 2 * 3.14159265 * 1200 / 11025)) : 0;
+        s_beep[i] = on ? (short)(BeepAmp(s_cfg.camVol) * sin(i * 2 * 3.14159265 * 1200 / 11025)) : 0;
     }
     bool glass = s_beepGlass && s_glass;
     s_beepGlass = false;

@@ -166,10 +166,13 @@ static void ScrWSetSpeed(HDC dc)
     static const wchar_t* snd[3] = { L"Выкл", L"Всегда", L"Превышение" };
     WRow(dc, 124, L"Звуковой сигнал", L"всегда или если скорость выше лимита камеры", A_NONE, 0, 340);
     Seg(dc, 352, 130, 416, 44, snd, 3, G_CAMSND, 14);
-    _snwprintf(s, 160, L"сигнал и знак, если скорость выше лимита камеры на +%d км/ч", s_cfg.camOverBy);
-    WRow(dc, 180, L"Порог превышения", s, A_NONE, 0, 552);   // (the user 2026-10-26: by - and +, 1 km/h a step)
-    _snwprintf(s, 16, L"+%d км/ч", s_cfg.camOverBy);
-    Stepper(dc, 560, 186, 200, s, 44, 18, A_CAMOVERSTEP);
+    // two halves (the user 2026-12-17: the beep's level, three as OSMapsCE's voice): the threshold, the level
+    RowCore(dc, 24, 180, 56, 352, 352, 170, L"Порог превышения", L"выше лимита камеры", A_NONE, 0, false);
+    _snwprintf(s, 16, L"+%d км/ч", s_cfg.camOverBy);   // (the user 2026-10-26: by - and +, 1 km/h a step)
+    Stepper(dc, 196, 186, 176, s, 44, 16, A_CAMOVERSTEP);
+    static const wchar_t* vol[3] = { L"Тихо", L"Средне", L"Громко" };
+    RowCore(dc, 384, 180, 56, 392, 392, 130, L"Громкость", L"сигнала", A_NONE, 0, false);
+    Seg(dc, 520, 186, 248, 44, vol, 3, G_CAMVOL, 14);
     WRow(dc, 236, L"Дистанция", L"по скорости: за 10 с, 100–500 м", A_NONE, 0, 340);
     Seg(dc, 352, 242, 416, 44, dist, 4, G_CAMDIST, 14);
     CamSourceText(s, 160);

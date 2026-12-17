@@ -29,4 +29,16 @@ static BeepWay BeepRoute(int src, int beepDev)
     return w;
 }
 
+// The beep's level (Settings -> Speed and cameras -> "Громкость", the user 2026-12-17: three, as OSMapsCE's voice
+// prompts): its sine's amplitude
+enum { BEEP_QUIET = 1, BEEP_MEDIUM, BEEP_LOUD };
+
+static int BeepAmp(int level)
+{
+    enum { kMedium = 9000 };   // (the beep before the choice: kept as "Средне")
+    if (level == BEEP_QUIET)
+        return kMedium * 30 / 55;
+    return level == BEEP_LOUD ? kMedium * 5 / 2 : kMedium;
+}
+
 #endif

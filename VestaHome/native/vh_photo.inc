@@ -723,9 +723,10 @@ static void DoActionOn(const Btn& b)
             SaveCfg();
             NightAuto(true);
         }
-        if (b.arg / 16 == G_WPROV || b.arg / 16 == G_WMAIN || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_CAMSND)
+        if (b.arg / 16 == G_WPROV || b.arg / 16 == G_WMAIN || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_CAMSND ||
+            b.arg / 16 == G_CAMVOL)
             ControlsToCfg();
-        if (b.arg / 16 == G_CAMSND && b.arg % 16 > 0)
+        if ((b.arg / 16 == G_CAMSND && b.arg % 16 > 0) || b.arg / 16 == G_CAMVOL)
             Beep2();   // a sample: how it sounds over the radio
         if (b.arg / 16 == G_NETMODE)   // (Settings -> Network: one internet over the air)
             NetModeSet(b.arg % 16 ? NM_PAN : NM_WIFI, L"выбран в настройках");

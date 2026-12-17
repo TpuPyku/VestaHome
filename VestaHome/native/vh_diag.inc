@@ -500,6 +500,7 @@ static void ScrSaver(HDC dc)
     kText = SaverInk(text, s_night);
     kMuted = SaverInk(muted, s_night);
     kDim = SaverInk(dim, s_night);
+    s_icoTint = true;
     // the clock where it is chosen (3 x 3), the date and the weather under it, the track at the bottom (up top when the
     // clock is at the bottom), each shown or not (Settings -> Screen -> Заставка, the user 2026-12-11; saverlook.h)
     int dimPct, place, show;
@@ -526,6 +527,7 @@ static void ScrSaver(HDC dc)
     kText = text;
     kMuted = muted;
     kDim = dim;
+    s_icoTint = false;
 }
 
 static void Trim(wchar_t* s);

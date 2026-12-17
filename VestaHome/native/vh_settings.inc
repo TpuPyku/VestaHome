@@ -79,6 +79,7 @@ struct Cfg {
     int     tzMin;                     // local time = UTC + this (minutes): the unit's own zone resets with the registry
     bool    camAlert, camSound;
     int     camOver;          // the beep: -1 always, else only above the camera's limit + camOver km/h
+    int     camVol;           // the beep's level, BEEP_QUIET..BEEP_LOUD (soundlost.h; the user 2026-12-17)
     int     camOverBy;        // the threshold typed for the "over" mode (kept while "always" is chosen)
     int     beepDev;          // the beep's waveOut device, -1 = WAVE_MAPPER (2026-10-17: which one the MCU mixes?)
     int     camDist;                   // m, 0 = by speed
@@ -189,6 +190,7 @@ static void CfgDefaults()
     s_cfg.tzMin = 180;                            // Moscow
     s_cfg.camAlert = s_cfg.camSound = true;
     s_cfg.camOver = -1;
+    s_cfg.camVol = BEEP_MEDIUM;
     s_cfg.camOverBy = 10;
     s_cfg.beepDev = 1;   // "Audio Output" 1: heard over the radio (HU 2026-10-18-2)
     s_cfg.wifiOn = true;
@@ -790,6 +792,8 @@ static void LoadCfg()
             s_cfg.camOver = _wtoi(v);
             if (s_cfg.camOver >= 0)
                 s_cfg.camOverBy = s_cfg.camOver;
+        } else if (!wcscmp(k, L"cam.volume")) {
+            s_cfg.camVol = _wtoi(v) < BEEP_QUIET || _wtoi(v) > BEEP_LOUD ? BEEP_MEDIUM : _wtoi(v);
         } else if (!wcscmp(k, L"cam.overby")) {
             s_cfg.camOverBy = _wtoi(v) < 0 ? 0 : _wtoi(v) > 99 ? 99 : _wtoi(v);
         } else if (!wcscmp(k, L"sound.beepdev")) {
@@ -1075,7 +1079,7 @@ static void SaveCfg()
         L"# cam.file: the camera file (iGO or Navitel), a relative path is from the VestaHome folder;\r\n"
         L"# downloads go to speedcam\\speedcam.txt\r\n"
         L"# cam.over: the beep only above the camera's limit + this many km/h; -1 = always\r\n"
-        L"cam.alert=%d\r\ncam.sound=%d\r\ncam.over=%d\r\ncam.overby=%d\r\nsound.beepdev=%d\r\ncam.distance=%d\r\ncam.file=%s\r\n"
+        L"cam.alert=%d\r\ncam.sound=%d\r\ncam.over=%d\r\ncam.overby=%d\r\ncam.volume=%d\r\nsound.beepdev=%d\r\ncam.distance=%d\r\ncam.file=%s\r\n"
         L"# cam.countries, cam.types: the camera base downloaded (openSpeedcam): RU,BY,UA,KZ; the kinds kept, a sum:\r\n"
         L"# 1 static, 2 red-light, 4 mobile ambushes\r\n"
         L"cam.countries=%s\r\ncam.types=%d\r\ncam.weekly=%d\r\ncam.updated=%d\r\n"
@@ -1128,7 +1132,7 @@ static void SaveCfg()
         kProvKey[s_cfg.weatherProv], s_cfg.weatherKey[W_OWM], s_cfg.weatherKey[W_YANDEX], s_cfg.yaDay, s_cfg.yaCount,
         s_cfg.weatherGps, WxMainName(s_cfg.weatherMain), s_cfg.homeName, s_cfg.homeLat, s_cfg.homeLon, s_cfg.lastLat, s_cfg.lastLon, s_cfg.btName, s_cfg.btAutoConnect, s_cfg.btAutoAnswer, s_cfg.pbAuto,
         s_cfg.gpsPort, (unsigned)s_cfg.gpsBaud, s_cfg.gpsTime, s_cfg.tzMin, s_cfg.camAlert, s_cfg.camSound,
-        s_cfg.camOver, s_cfg.camOverBy, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, countries, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
+        s_cfg.camOver, s_cfg.camOverBy, s_cfg.camVol, s_cfg.beepDev, s_cfg.camDist, s_cfg.camFile, countries, s_cfg.camKinds, s_cfg.camWeekly, s_cfg.camUpdated,
         s_cfg.eq[0], s_cfg.eq[1], s_cfg.eq[2], s_cfg.balance, s_cfg.fader, s_cfg.musicDir, s_cfg.musicFile,
         s_cfg.musicPos, s_cfg.shuffle, s_cfg.repeat, s_cfg.musicTree, s_cfg.videoDir, s_cfg.videoFile, s_cfg.videoPos, s_cfg.videoStretch, s_cfg.videoMoving,
         s_cfg.radioStation, s_cfg.rvcInvert, s_cfg.wifiOn, s_cfg.nmeaPort, s_cfg.nmeaCom, s_cfg.saverMin, s_cfg.startMax, s_cfg.keyVol, s_cfg.time12, s_cfg.carSens[0], s_cfg.carSens[1], s_cfg.carSens[2], s_cfg.tank, s_cfg.themeMode, s_cfg.lightMode, homeWg, s_cfg.uiScreen, s_cfg.uiSource, s_cfg.uiMedia, s_cfg.btLast,
