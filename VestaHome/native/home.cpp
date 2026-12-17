@@ -51,6 +51,7 @@
 #include "obd.h"
 #include "obdmon.h"   // listening to one CAN ID through the adapter (OBD -> "Слушать ID")
 #include "lightnight.h"   // day and night by the car's lights (vh_resume.inc NightAuto)
+#include "sdprobe.h"     // the SD card still writable (vh_draw.inc SdProbeThread)
 #include "canbuf.h"      // can.log through memory, written by its own thread (vh_gps.inc)
 #include "wavclip.h"   // an add-on's WAV file over the radio ("play", vh_speedcam.inc)
 #include "carcan.h"   // the car's sensors: the CAN module's first, OBD's what it has not (vh_tasks.inc)
@@ -601,6 +602,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (!s_cfg.wifiLocked[i])
                 WifiRemember(s_cfg.wifiSsid[i], s_cfg.wifiPass[i]);
         s_mediaMask = MediaMask();
+        SdProbeStart();
         RvcInit(VLog);
         CamWinHost cam = { hwnd, Font, CamRedraw, VidPauseForAudio, BtKickReverseEnded };
         CamWinInit(cam);
@@ -1135,6 +1137,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (VhSeen())
                     Redraw();
             }
+        }
+        static LONG sdDrawn;   // the SD card's write test changed: its mark
+        if (s_sdBad != sdDrawn) {
+            sdDrawn = s_sdBad;
+            if (VhSeen())
+                Redraw();
         }
         if (s_hvacShowTick && GetTickCount() - s_hvacShowTick > 4000) {   // the climate plate goes away
             s_hvacShowTick = 0;

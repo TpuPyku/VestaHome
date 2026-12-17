@@ -2340,6 +2340,30 @@ static int VolumeBit(const wchar_t* path)
            !_wcsnicmp(path, L"\\USB Disk\\", 10) ? 2 : 0;
 }
 
+// The SD card's write test (the user 2026-12-17: cards in a microSD -> SD adapter go read-only on the move, the
+// logs stop without a word): 20 s after the start, then each minute, a small file written and read back on its own
+// thread (a slow card never holds the screen); failed - the top bar's SD mark red until a test passes again.
+static volatile LONG s_sdBad;
+
+static DWORD WINAPI SdProbeThread(LPVOID)
+{
+    for (DWORD wait = 20000;; wait = 60000) {
+        Sleep(wait);
+        bool bad = (s_mediaMask & 1) && !SdProbe(L"\\SDMemory\\", GetTickCount());
+        if (bad != (s_sdBad != 0))
+            VLog(bad ? L"SD-карта: проба записи не прошла - карта только для чтения или сбоит"
+                     : L"SD-карта: запись снова работает");
+        InterlockedExchange((LONG*)&s_sdBad, bad);
+    }
+}
+
+static void SdProbeStart()
+{
+    HANDLE t = CreateThread(NULL, 0, SdProbeThread, NULL, 0, NULL);
+    SetThreadPriority(t, THREAD_PRIORITY_BELOW_NORMAL);
+    CloseHandle(t);
+}
+
 // The status marks of the top bar, right to left from `end`: the USB disk and the SD card (only when there),
 // Wi-Fi (orange when connected, dim when not; Settings -> Wi-Fi), Bluetooth (orange with a phone connected, dim
 // without; none while switched off - the user 2026-11-05), GPS (orange with a fix). The ones that would reach left of minLeft are left out. Returns the left edge.
@@ -2371,7 +2395,7 @@ static int StatusMarks(HDC dc, int end, int minLeft)
     int svc = SvcText(sv, 96);
     Mark m[9] = {
         { IC_USB, kOrange, (s_mediaMask & 2) != 0, A_NONE, 0 },
-        { IC_SD, kOrange, (s_mediaMask & 1) != 0, A_NONE, 0 },
+        { IC_SD, s_sdBad ? kStop : kOrange, (s_mediaMask & 1) != 0, A_NONE, 0 },   // red: the write test failed
         { IC_WIFI, w.state == WIFI_CONNECTED ? kOrange : kDim, w.state >= WIFI_DISCONNECTED, A_NAV, S_SET_WIFI },
         { IC_BT, btOn ? kOrange : kDim, BtPowerState() != BT_POW_OFF, A_NAV, S_PHONE },
         { IC_SIGNAL, mdmOn ? kOrange : kDim, mdmIn, A_NAV, S_SET_NET },
