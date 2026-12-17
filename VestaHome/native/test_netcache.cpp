@@ -191,6 +191,31 @@ static void TestPrune()
     Check(Is("/new", 0, "y") && Is("/p1", 0, "x"), "the new one and the others stayed");
 }
 
+// Another folder's own files (the internet radio's logos, vh_netlogo.inc): by their pattern, the oldest beyond keep go
+static void TestPrunePattern()
+{
+    Wipe();
+    CreateDirectoryW(kDir, NULL);
+    static const wchar_t* const kName[4] = { L"a.png", L"b.jpg", L"c.png", L"d.txt" };
+    for (int i = 0; i < 4; i++) {
+        wchar_t f[MAX_PATH];
+        _snwprintf(f, MAX_PATH, L"%s\\%s", kDir, kName[i]);
+        CloseHandle(CreateFileW(f, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+        if (i == 0)
+            Age(1000);   // a.png the oldest, d.txt too
+    }
+    NcCachePrune(kDir, L"*.png", 1);
+    Check(Files() == 3 && GetFileAttributesW(L"obj\\nctest\\a.png") == INVALID_FILE_ATTRIBUTES &&
+          GetFileAttributesW(L"obj\\nctest\\c.png") != INVALID_FILE_ATTRIBUTES, "the pattern's oldest beyond keep");
+    NcCachePrune(kDir, L"*.*", 3);
+    Check(Files() == 3, "up to keep: all stay");
+    NcCachePrune(kDir, L"*.*", 2);
+    Check(Files() == 2 && GetFileAttributesW(L"obj\\nctest\\c.png") != INVALID_FILE_ATTRIBUTES,
+          "any file, the folders not counted");
+    NcCachePrune(L"obj\\nctest_none", L"*.*", 0);
+    Check(Files() == 2, "no folder: nothing");
+}
+
 static void TestForeign()
 {
     Wipe();
@@ -228,6 +253,7 @@ int main()
     TestFuture();
     TestLimits();
     TestPrune();
+    TestPrunePattern();
     TestForeign();
     Wipe();
     printf("%d checks, %d failed\n", s_checks, s_failed);

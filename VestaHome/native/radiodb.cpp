@@ -168,8 +168,7 @@ void RdbNetPath(const wchar_t* name, const char* country, char* out, int cap)
         out[0] = 0;   // (cut: no search)
 }
 
-// "http(s)://host/path" -> host, path ("/" at least), tls; false: another scheme, no host, a port.
-static bool SplitUrl(const char* url, char* host, int hostCap, char* path, int pathCap, bool* tls)
+bool RdbSplitUrl(const char* url, char* host, int hostCap, char* path, int pathCap, bool* tls)
 {
     const char* p;
     if (!strncmp(url, "https://", 8))
@@ -242,7 +241,7 @@ bool RdbNetLogo(const char* json, const wchar_t* name, char* host, int hostCap, 
             RdbKey(fixed, key);
         char url[400];
         JStr(f, url, sizeof(url));
-        if (!strcmp(key, want) && SplitUrl(url, host, hostCap, path, pathCap, tls))
+        if (!strcmp(key, want) && RdbSplitUrl(url, host, hostCap, path, pathCap, tls))
             return true;
     }
     return false;

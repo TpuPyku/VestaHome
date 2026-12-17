@@ -222,14 +222,16 @@ enum { kWgW = 248, kWgH = 158, kWgGap = 12, kWgW2 = kWgW * 2 + kWgGap, kWgH2 = k
 // Widget panel with its caption; pressed = orange like a tile (returns it: the content follows in ink).
 // With a settings screen the caption strip is a button of its own (a gear at its end) leading there.
 // art (here and in the media widgets): ART_COVER the music's cover, ART_LOGO the radio station's logo
-// (vh_radiologo.inc), else none. Behind the card, dimmed, when there is one: the tall widget's.
-enum { ART_NONE, ART_COVER, ART_LOGO };
+// (vh_radiologo.inc), ART_NETLOGO the internet radio station's (vh_netlogo.inc), else none. Behind the card, dimmed,
+// when there is one: the tall widget's.
+enum { ART_NONE, ART_COVER, ART_LOGO, ART_NETLOGO };
 static bool Widget(HDC dc, int x, int y, int w, int h, const wchar_t* caption, Icon ic, Action a, int arg = 0,
                    Screen settings = S_NONE, int art = ART_NONE)
 {
     bool d = a != A_NONE && Zone(x, y, w, h, a, arg);
     bool hd = settings != S_NONE && Zone(x, y, w, 42, A_SCREEN, settings);
-    bool back = !d && (art == ART_COVER ? CoverBack(x, y, w, h, 20) : art == ART_LOGO && PicBack(s_rlPic, &s_rlBack, x, y, w, h, 20));
+    bool back = !d && (art == ART_COVER ? CoverBack(x, y, w, h, 20) : art == ART_LOGO ? PicBack(s_rlPic, &s_rlBack, x, y, w, h, 20)
+                       : art == ART_NETLOGO && PicBack(s_nlPic, &s_nlBack, x, y, w, h, 20));
     if (!back && (d || !CardPic(x, y, w, h, 20)))   // (the skin's card picture, if it gives one)
         R(dc, x, y, w, h, 20, d ? kOrange : kPanel2);   // design 0.6: a card without a border (HU 2026-10-24: lighter)
     if (hd)
@@ -375,6 +377,8 @@ static void MediaArt(HDC dc, Icon ic, int art, int x, int y, int s, int rad, int
     if (art == ART_COVER && CoverArt(x, y, s, rad))
         return;
     if (art == ART_LOGO && RadioLogoArt(x, y, s, rad))
+        return;
+    if (art == ART_NETLOGO && NetLogoArt(x, y, s, rad))
         return;
     TriFill(x, y, s, s, rad);
     Ico(dc, ic, x + (s - isz) / 2, y + (s - isz) / 2, isz, Mix(kInk, kTriOr[1], 140));
@@ -536,16 +540,17 @@ static void WMediaAt(HDC dc, int x, int y, int w, int h, int shape)
     if (s_mediaLast == 2 && !PlayerPlaying())   // the internet radio last (it may be off): its station
         NetLoadList();
     if (NetCur() && (s_netOn || (s_mediaLast == 2 && !PlayerPlaying()))) {   // the station, the song, its state
-        s_cvPick = NetCoverFile();   // (the song's cover from the net)
+        s_cvPick = NetCoverFile();   // (the song's cover from the net, else the station's logo)
+        int art = s_cvPick ? ART_COVER : NetLogoReady() ? ART_NETLOGO : ART_NONE;
         bool d = Widget(dc, x, y, g.w, g.h, shape == WS_TALL ? L"Интернет-радио" : L"Сейчас играет · Интернет-радио",
-                        IC_NETRADIO, A_NAV, S_NETRADIO, S_NONE, s_cvPick && shape == WS_TALL ? ART_COVER : ART_NONE);
+                        IC_NETRADIO, A_NAV, S_NETRADIO, S_NONE, shape == WS_TALL ? art : ART_NONE);
         wchar_t s[160];
         EnterCriticalSection(&s_netCs);
         wcscpy(s, s_netTitle);
         LeaveCriticalSection(&s_netCs);
         if (!s[0] || s_netState != NR_PLAY)
             NetStateText(s, 160);
-        WMediaBody(dc, g, d, IC_NETRADIO, s_netNow.name, s, NULL, -1, NULL, NULL, s_cvPick ? ART_COVER : ART_NONE);
+        WMediaBody(dc, g, d, IC_NETRADIO, s_netNow.name, s, NULL, -1, NULL, NULL, art);
         s_cvPick = NULL;
         MediaArrows(dc, g, d, A_NRSTEP, -1, A_NRSTEP, 1);
         PlayDisc(dc, g.cx, g.cy, g.r, g.play, A_NRPLAY, s_netOn);

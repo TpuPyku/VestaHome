@@ -34,6 +34,7 @@
 #include "vnav.h"      // VestaCore: the route's next manoeuvre from OSMapsCE, its sign
 #include "vfont.h"     // VestaCore: the fonts
 #include "netcat.h"    // the internet radio's lines and catalogue
+#include "netlogo.h"   // its station's logo: the file, the catalogue's requests
 #include "netcache.h"  // its lists kept in files
 #include "country.h"   // the country by GPS (the catalogue's "Рядом")
 #include "vjson.h"     // VestaCore: JSON (the catalogue's answers, in netcat.cpp)
@@ -90,7 +91,8 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "weather.h"   // the weather
 #include "textfile.h"   // a whole file, its UTF-8 lines
 #include "skin.h"   // the skin read from its files (vh_skin.inc)
-#include "pngwrite.h"   // (the PC's skin export)
+#include "pngwrite.h"   // (the PC's skin export; a radio logo with transparency kept flat, vh_radiologo.inc)
+#include "logoflat.h"   // (that logo onto white, smaller)
 #include "textdoc.h"   // the text editor's document (vh_textedit.inc)
 #include "validutf8.h"   // UTF-8 or not (the stations' titles)
 #include "vtouch.h"   // VestaCore: the finger on the resistive panel, filtered
@@ -429,6 +431,7 @@ static bool VhSeen()
 #include "vh_netradio.inc"
 #include "vh_netcat.inc"
 #include "vh_radiologo.inc"   // (after vh_netcat.inc: its hosts)
+#include "vh_netlogo.inc"     // (after vh_radiologo.inc: its worker's parts)
 #include "vh_video.inc"
 #include "vh_sources.inc"
 #include "vh_speedcam.inc"
@@ -1134,6 +1137,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     UpdOnCard();   // (a newer VestaHome or a set there: offered, vh_update.inc)
                 UserWidgetsScan();   // the card came or went: its widgets
                 PluginsStart();      // (and its add-ons: the ones running are left alone)
+                NetMineCheck();      // (and its radio.txt: the internet radio's stations)
                 if (VhSeen())
                     Redraw();
             }
@@ -1217,8 +1221,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_APP_NETTIME:   // the date from the net (vh_gps.inc)
         NetTimeTake();
         return 0;
-    case WM_APP_RADIOLOGO:   // a radio station's logo from the net (vh_radiologo.inc)
-        if (RadioNetTake((int)wp) && IsWindowVisible(hwnd) && !s_drag)
+    case WM_APP_RADIOLOGO:   // a radio station's logo from the net (vh_radiologo.inc; lp 1: the internet radio's, vh_netlogo.inc)
+        if ((lp ? NetLogoTake((int)wp) : RadioNetTake((int)wp)) && IsWindowVisible(hwnd) && !s_drag)
             Redraw();
         return 0;
     case WM_APP_WEBCOVER:   // a song's cover downloaded (vh_cover.inc)

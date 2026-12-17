@@ -62,28 +62,62 @@ static void NetInit()
 
 static const wchar_t* kNetFile[kNetLists] = { L"radio.txt", L"radio_fav.txt", NULL, L"radio_recent.txt" };
 
-static void NetReadList(int which)   // radio.txt, radio_fav.txt, radio_recent.txt beside the exe, a station a line
+// "Мои станции": radio.txt beside the exe, then the one at the root of the SD card and of a USB disk (the user
+// 2026-12-17: from there too, merged - an address once, the first kept). i: 0 beside the exe, 1.. kNetMineFiles - 1.
+enum { kNetMineFiles = 5 };
+
+static void NetMinePath(int i, wchar_t* path)
+{
+    static const wchar_t* const kAt[kNetMineFiles - 1] = { L"\\SDMemory\\", L"\\USBDisk\\", L"\\USBDevice\\",
+                                                           L"\\USB Disk\\" };
+#ifdef UNDER_CE
+    _snwprintf(path, MAX_PATH, L"%s%s", i ? kAt[i - 1] : s_dir, kNetFile[NL_MINE]);
+#else   // (the PC build: the cards are folders beside the exe, as VHContent's)
+    _snwprintf(path, MAX_PATH, L"%s%s%s", s_dir, i ? kAt[i - 1] + 1 : L"", kNetFile[NL_MINE]);
+#endif
+    path[MAX_PATH - 1] = 0;
+}
+
+static void NetReadFile(NetList& l, const wchar_t* path)   // a file's stations after the list's (NcParseText)
+{
+    DWORD size;
+    char* buf = l.st ? ReadAll(path, &size) : NULL;
+    if (!buf)
+        return;
+    l.n = NcParseText(buf, l.st, l.n, kNetMax);
+    free(buf);
+}
+
+static void NetReadList(int which)   // radio.txt (with the cards' ones), radio_fav.txt, radio_recent.txt, a station a line
 {
     NetList& l = s_nl[which];
     l.n = 0;
     wchar_t path[MAX_PATH];
     _snwprintf(path, MAX_PATH, L"%s%s", s_dir, kNetFile[which]);
-    DWORD size;
-    char* buf = l.st ? ReadAll(path, &size) : NULL;
-    if (!buf)
-        return;
-    char* p = buf;
-    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
-        p += 3;
-    while (*p && l.n < kNetMax) {
-        char* end = strchr(p, '\n');
-        if (end)
-            *end = 0;
-        if (NcParseLine(p, &l.st[l.n]))
-            l.n++;
-        p = end ? end + 1 : p + strlen(p);
+    NetReadFile(l, path);
+    for (int i = 1; which == NL_MINE && i < kNetMineFiles; i++) {
+        NetMinePath(i, path);
+        NetReadFile(l, path);
     }
-    free(buf);
+}
+
+// radio.txt's files as they are now (there or not, size, time) as one number (NcStamp): read again when it changes,
+// without a restart (the user 2026-12-17).
+static unsigned __int64 s_netMineStamp;
+static DWORD            s_netMineTick;   // looked at last
+
+static unsigned __int64 NetMineStamp()
+{
+    unsigned __int64 st = 0;
+    for (int i = 0; i < kNetMineFiles; i++) {
+        wchar_t path[MAX_PATH];
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        memset(&a, 0, sizeof(a));
+        NetMinePath(i, path);
+        bool there = GetFileAttributesEx(path, GetFileExInfoStandard, &a) != 0;
+        st = NcStamp(st, there, a.nFileSizeLow, a.ftLastWriteTime);
+    }
+    return st;
 }
 
 static int NetFind(int which, const char* url)
@@ -101,6 +135,8 @@ static void NetLoadList()
     s_netLoaded = true;
     for (int i = 0; i < kNetLists; i++)
         s_nl[i].st = (NcStation*)calloc(kNetMax, sizeof(NcStation));
+    s_netMineStamp = NetMineStamp();
+    s_netMineTick = GetTickCount();
     NetReadList(NL_MINE);
     NetReadList(NL_FAV);
     NetReadList(NL_RECENT);
@@ -121,6 +157,24 @@ static void NetLoadList()
     }
     s_netWhich = s_netView = which;
     s_netCur = at;
+}
+
+// radio.txt's files looked at (the radio's screens opened and each kNcMineMs while shown, a card come or gone): changed -
+// "Мои станции" read again; the station playing plays on (a copy), its place found again. true: read again.
+static bool NetMineCheck()
+{
+    s_netMineTick = GetTickCount();
+    if (!s_netLoaded)
+        return false;   // (read when first opened)
+    unsigned __int64 st = NetMineStamp();
+    if (st == s_netMineStamp)
+        return false;
+    s_netMineStamp = st;
+    NetReadList(NL_MINE);
+    if (s_netWhich == NL_MINE && s_netNow.url[0])
+        s_netCur = NetFind(NL_MINE, s_netNow.url);
+    VLog(L"радио: radio.txt изменился - прочитан заново, станций %d", s_nl[NL_MINE].n);
+    return true;
 }
 
 static const NcStation* NetCur()   // the station chosen, NULL none
@@ -453,6 +507,7 @@ static void NetStop()
 }
 
 static void NetCatClick(const char* uuid);   // (vh_netcat.inc: the catalogue counts its station played)
+static void NetLogoWant(const NcStation& s);   // (vh_netlogo.inc: its logo asked for once it plays)
 
 // The station chosen (s_netNow) on.
 static void NetPlayNow()
@@ -539,6 +594,7 @@ static void OnNetMessage(WPARAM wp, LPARAM lp)
             s_netState = NR_PLAY;
             s_netRetries = 0;
             s_netMsg[0] = 0;
+            NetLogoWant(s_netNow);   // (the stream first: the logo's requests don't hold up its connection)
         }
         free(r);
         return;
@@ -569,6 +625,13 @@ static void NetTick()
 {
     if (s_netOn && s_netState == NR_WAIT && (int)(GetTickCount() - s_netRetryAt) >= 0)
         NetConnect();
+    static DWORD s_seen;   // the radio's screen's opening seen (s_screenTick)
+    bool shown = s_screen == S_NETRADIO || s_screen == S_NETRADIO_LIST || s_screen == S_NETCAT;
+    bool opened = shown && s_seen != s_screenTick;
+    if (shown)
+        s_seen = s_screenTick;
+    if (shown && NcMineDue(GetTickCount(), s_netMineTick, opened) && NetMineCheck() && IsWindowVisible(s_wnd))
+        Redraw();
 }
 
 // The internet radio's song (ICY "Artist - Title"): its cover file once the song has played 5 s (the sound's buffer

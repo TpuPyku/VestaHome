@@ -91,6 +91,46 @@ int NcRecentPut(NcStation* list, int n, int cap, const NcStation& s)
     return n;
 }
 
+static bool Listed(const NcStation* list, int n, const char* url)
+{
+    for (int i = 0; i < n; i++)
+        if (!strcmp(list[i].url, url))
+            return true;
+    return false;
+}
+
+int NcParseText(char* text, NcStation* list, int n, int cap)
+{
+    char* p = text;
+    if (!strncmp(p, "\xEF\xBB\xBF", 3))
+        p += 3;
+    while (*p && n < cap) {
+        char* end = strchr(p, '\n');
+        if (end)
+            *end = 0;
+        if (NcParseLine(p, &list[n]) && !Listed(list, n, list[n].url))
+            n++;
+        p = end ? end + 1 : p + strlen(p);
+    }
+    return n;
+}
+
+unsigned __int64 NcStamp(unsigned __int64 stamp, bool there, DWORD size, FILETIME written)
+{
+    const unsigned __int64 kPrime = 1099511628211ull;   // (FNV-1a's, 64-bit: each part in turn)
+    stamp = (stamp ^ (there ? 1 : 2)) * kPrime;
+    if (there) {
+        stamp = (stamp ^ size) * kPrime;
+        stamp = (stamp ^ ((unsigned __int64)written.dwHighDateTime << 32 | written.dwLowDateTime)) * kPrime;
+    }
+    return stamp;
+}
+
+bool NcMineDue(DWORD now, DWORD last, bool opened)
+{
+    return opened || now - last >= (DWORD)kNcMineMs;
+}
+
 // ---- Russian names
 struct NcWord { const char* key; const wchar_t* ru; };
 

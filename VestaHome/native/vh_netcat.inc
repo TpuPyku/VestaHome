@@ -458,13 +458,15 @@ static void NcPick(int i)
 // its star, the song, the country and the stream; previous / on-off / next in that list.
 static const wchar_t* const kNetListName[kNetLists] = { L"Мои станции", L"Избранное", L"Каталог", L"Недавние" };
 
+static bool NetLogoArt(int x, int y, int s, int rad);   // (vh_netlogo.inc)
+
 static void ScrNetRadio(HDC dc)
 {
     NetLoadList();
     Frame(dc, L"Медиа · Интернет-радио");
     MediaTabs(dc, S_NETRADIO, IC_LIST, A_NRLIST, s_netWhich);
     s_cvPick = NetCoverFile();   // (the song's cover from the net)
-    if (!s_cvPick || !CoverArt(16, 124, 232, 20))
+    if ((!s_cvPick || !CoverArt(16, 124, 232, 20)) && !NetLogoArt(16, 124, 232, 20))   // the song's, else the station's
         Cover(dc, IC_NETRADIO, 16, 124, 232);
     s_cvPick = NULL;
     wchar_t s[160], title[160];
@@ -515,8 +517,20 @@ static void ScrNetRadio(HDC dc)
 
 // A list of stations (ours, the favourites, a catalogue page) that scrolls; a star on each row; the station
 // playing orange. The catalogue's page: its place instead of the tabs, "Ещё 20" and the sort below.
-// Pages of four rows under the tabs (ListPages; a swipe - kPagers).
-enum { kNetPer = 4 };
+// Pages of eight under the tabs: two columns of four rows, the left one first (the user 2026-12-17: a name of four
+// words and the star fit; no radio icon on the row - its room is the name's) (ListPages; a swipe - kPagers).
+enum { kNetRows = 4, kNetPer = 2 * kNetRows, kNetColW = 376, kNetColStep = 392, kNetStarW = 48, kNetNameMin = 15 };
+
+// A row's name: set smaller down to kNetNameMin px (T does it), a longer one cut with an ellipsis at that size (T would
+// go down to 10 px, hard to read in the car).
+static const wchar_t* NetRowName(HDC dc, const wchar_t* name, wchar_t* cut, int cap)
+{
+    int maxw = kNetColW - kNetStarW - 32;   // (ListRow's room for the text: no icon, 16 px each side)
+    if (TextWidth(dc, name, kNetNameMin, 700) <= maxw)
+        return name;
+    Ellipsize(dc, name, kNetNameMin, 700, maxw, cut, cap);
+    return cut;
+}
 static int s_netListPage;
 
 static int NetListPages()
@@ -559,19 +573,20 @@ static void ScrNetRadioList(HDC dc)
     } else {
         NetListTabs(dc, s_netView);
     }
-    for (int r = 0, i = s_netListPage * kNetPer; r < kNetPer && i < l.n; r++, i++) {
-        int y = top + r * kRowStep;
+    for (int k = 0, i = s_netListPage * kNetPer; k < kNetPer && i < l.n; k++, i++) {
+        int x = 16 + k / kNetRows * kNetColStep, y = top + k % kNetRows * kRowStep;
         bool cur = s_netView == s_netWhich && i == s_netCur;
-        ListRow(dc, 16, y, 700, kRowH, l.st[i].name, NULL, cur ? L_CUR : L_N, IC_RADIO, l.st[i].sub[0] ? l.st[i].sub : NULL,
-                NULL, A_NRPICK, i);
+        wchar_t cut[64];
+        ListRow(dc, x, y, kNetColW - kNetStarW, kRowH, NetRowName(dc, l.st[i].name, cut, 64), NULL, cur ? L_CUR : L_N, IC_NONE,
+                l.st[i].sub[0] ? l.st[i].sub : NULL, NULL, A_NRPICK, i);
         bool fav = s_netView == NL_FAV || NetIsFav(l.st[i]);   // the star beside the row
-        IconBtn(dc, fav ? IC_STAR_F : IC_STAR, 738, y + 12, 28, fav ? kOrange : kMuted, A_NRFAV, i);
+        IconBtn(dc, fav ? IC_STAR_F : IC_STAR, x + kNetColW - 38, y + 12, 28, fav ? kOrange : kMuted, A_NRFAV, i);
     }
     if (!l.n) {
         const wchar_t* why = cat ? (s_ncBusy ? L"Загрузка…" : s_ncMsg[0] ? s_ncMsg : L"Пусто")
                            : s_netView == NL_FAV    ? L"Пусто: звёздочка у станции добавляет её сюда"
                            : s_netView == NL_RECENT ? L"Пусто: здесь будут станции, которые вы включали"
-                                                    : L"Нет станций: radio.txt рядом с VestaHome";
+                                                    : L"Нет станций: radio.txt рядом с VestaHome, на SD-карте или USB-диске";
         EmptyList(dc, 40, top + 32, 720, why, NULL, cat && s_ncMsg[0] ? kOrange : CLR_INVALID);
     }
     Dock(dc);

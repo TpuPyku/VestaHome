@@ -112,6 +112,14 @@ static int RadioLogoFile(const wchar_t* name)   // the logo file for a station's
     return -1;
 }
 
+static void RadioPicsFree(Pic* pic, Pic* sized, Pic* back)   // a logo and its copies (sized: kRlSizes) let go
+{
+    PicFree(pic);
+    for (int i = 0; i < kRlSizes; i++)
+        PicFree(&sized[i]);
+    PicFree(back);
+}
+
 // The logo for the first of the names that has one (the table's, RDS's, the learned), dimmed, in s_rlPic; false none.
 static bool RadioLogoFor(const wchar_t* const* names, int n)
 {
@@ -126,10 +134,7 @@ static bool RadioLogoFor(const wchar_t* const* names, int n)
         wchar_t dirs[2][MAX_PATH], path[MAX_PATH];
         VhContentDirs(L"RadioLogos", dirs);
         _snwprintf(path, MAX_PATH, L"%slogos\\%s", dirs[file >= 0 ? s_rlDir[file] : 0], file >= 0 ? s_rlFile[file] : L"");
-        PicFree(&s_rlPic);
-        for (int i = 0; i < kRlSizes; i++)
-            PicFree(&s_rlSized[i]);
-        PicFree(&s_rlBack);
+        RadioPicsFree(&s_rlPic, s_rlSized, &s_rlBack);
         if (file >= 0)
             PicLoad(path, kRlSize, kRlSize, false, 0, false, &s_rlPic, NULL, NULL, true);
     }
@@ -142,7 +147,7 @@ static bool RadioLogoFor(const wchar_t* const* names, int n)
 // as <the name>.png / .jpg (the SD card's content, else the partition's) and used from then on as any other. A name
 // not found: into net_miss.txt there, not asked again for RDB_MISS_DAYS; no net: asked again in 5 minutes.
 #define WM_APP_RADIOLOGO (WM_APP + 33)
-enum { kRlNetRetryMs = 5 * 60 * 1000, kRlTried = 64, kRlMinPx = 96 };
+enum { kRlNetRetryMs = 5 * 60 * 1000, kRlTried = 64, kRlMinPx = 96, kRlFlatSide = kRlSize, kRlFlatMaxPx = 1024 * 1024 };
 
 static CRITICAL_SECTION s_rnCs;
 static HANDLE  s_rnEv, s_rnThread;
@@ -174,6 +179,16 @@ static void RadioNetDir(wchar_t* dir)   // RadioLogos\ of the SD card's content 
     bool card = false;
 #endif
     wcscpy(dir, dirs[card ? 1 : 0]);
+}
+
+static void RadioNetDirMade(wchar_t* dir)   // RadioNetDir with its folders made (the card may have no VHContent yet)
+{
+    RadioNetDir(dir);
+    for (wchar_t* p = wcschr(dir + 1, L'\\'); p; p = wcschr(p + 1, L'\\')) {
+        *p = 0;
+        CreateDirectory(dir, NULL);
+        *p = L'\\';
+    }
 }
 
 static bool RadioNetMissed(const wchar_t* dir, const char* key)
@@ -219,8 +234,85 @@ static unsigned char* RadioNetGet(const char* path, int* len)
     return NULL;
 }
 
-// The name's picture: found, downloaded, checked (a PNG or a JPEG, kRlMinPx and more), saved; 1 saved, 0 none
-// (a miss), -1 no net.
+// A PNG with transparency kept flat: onto white, kRlFlatSide at most, an RGB PNG (logoflat.h: our pictures take RGB
+// only - its transparent parts showed their hidden colour); false not written.
+static bool RadioPicFlat(const unsigned char* body, int len, const wchar_t* file)
+{
+    int w = 0, h = 0, comp = 0, ow = 0, oh = 0;
+    unsigned char* px = stbi_load_from_memory(body, len, &w, &h, &comp, 4);
+    if (!px)
+        return false;
+    int f = LfFactor(w, h, kRlFlatSide);
+    unsigned char* out = (unsigned char*)malloc((w / f + 1) * (h / f + 1) * 3);
+    bool ok = out != NULL;
+    if (ok) {
+        LfFlatten(px, w, h, 4, kRlFlatSide, out, &ow, &oh);
+        ok = WritePng(file, out, ow, oh, 3);
+    }
+    stbi_image_free(px);
+    free(out);
+    return ok;
+}
+
+// The picture's answer (HttpGet's): by HTTPS failed - by plain HTTP (a site's root not among vhttp's: the public picture
+// by plain HTTP, as the catalogue); moved (3xx with a full Location: http -> https mostly) - from there, once.
+static int RadioPicGet(const char* host, bool tls, const char* pic, unsigned char** body, int* len, int* status, bool move)
+{
+    char loc[400] = "", host2[64], pic2[300];
+    HttpExtra ex;
+    memset(&ex, 0, sizeof(ex));
+    ex.location = loc;
+    ex.locCap = sizeof(loc);
+    int err = HttpGet(host, tls, pic, body, len, status, 0, 0, 0, &ex);
+    if (tls && err != NET_OK) {
+        free(*body);
+        *body = NULL;
+        err = HttpGet(host, false, pic, body, len, status, 0, 0, 0, &ex);
+    }
+    bool tls2 = false;
+    if (move && err == NET_OK && *status / 100 == 3 && RdbSplitUrl(loc, host2, sizeof(host2), pic2, sizeof(pic2), &tls2)) {
+        free(*body);
+        *body = NULL;
+        err = RadioPicGet(host2, tls2, pic2, body, len, status, false);
+    }
+    return err;
+}
+
+// The picture at host/pic downloaded, checked (a PNG or a JPEG, kRlMinPx and more) and saved as stem.png / .jpg;
+// what: its name in the log. (The FM's logos and the internet radio's.)
+static bool RadioPicSave(const char* host, bool tls, const char* pic, const wchar_t* stem, const wchar_t* what)
+{
+    unsigned char* body = NULL;
+    int len = 0, status = 0, w = 0, h = 0, comp = 0;
+    int err = RadioPicGet(host, tls, pic, &body, &len, &status, true);
+    if (err != NET_OK || status != 200 || len < 8) {
+        VLog(L"радио: логотип из сети «%s» - %S%S не скачался (ошибка %d, ответ %d)", what, host, pic, err, status);
+        free(body);
+        return false;
+    }
+    bool png = !memcmp(body, "\x89PNG", 4), jpg = body[0] == 0xFF && body[1] == 0xD8;
+    bool ok = (png || jpg) && stbi_info_from_memory(body, len, &w, &h, &comp) && w >= kRlMinPx && h >= kRlMinPx;
+    if (ok) {
+        wchar_t file[MAX_PATH];
+        _snwprintf(file, MAX_PATH, L"%s.%s", stem, png ? L"png" : L"jpg");
+        file[MAX_PATH - 1] = 0;
+        bool flat = png && (comp == 2 || comp == 4) && w * h <= kRlFlatMaxPx;   // (transparent: flat; bigger - as it is)
+        HANDLE f = flat ? INVALID_HANDLE_VALUE : CreateFile(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        DWORD put = 0;
+        ok = flat ? RadioPicFlat(body, len, file)
+                  : f != INVALID_HANDLE_VALUE && WriteFile(f, body, len, &put, NULL) && (int)put == len;
+        if (f != INVALID_HANDLE_VALUE)
+            CloseHandle(f);
+        if (!ok)
+            DeleteFile(file);
+    }
+    VLog(L"радио: логотип из сети «%s» - %S%S, %dx%d%s%s", what, host, pic, w, h, comp == 2 || comp == 4 ? L", прозрачный" : L"",
+         ok ? L"" : L" - не подошёл");
+    free(body);
+    return ok;
+}
+
+// The name's picture: found, downloaded, checked, saved; 1 saved, 0 none (a miss), -1 no net.
 static int RadioNetFetch(const wchar_t* name, const char* country, const wchar_t* dir)
 {
     char path[300], host[64], pic[300];
@@ -237,41 +329,15 @@ static int RadioNetFetch(const wchar_t* name, const char* country, const wchar_t
         VLog(L"радио: логотип из сети «%s» - в каталоге (%S) нет станции с картинкой", name, country);
         return 0;
     }
-    unsigned char* body = NULL;
-    int status = 0, w = 0, h = 0, comp = 0;
-    int err = HttpGet(host, tls, pic, &body, &len, &status);
-    if (tls && err != NET_OK) {   // (a site's root not among vhttp's: the public picture by plain HTTP, as the catalogue)
-        free(body);
-        body = NULL;
-        err = HttpGet(host, false, pic, &body, &len, &status);
-    }
-    if (err != NET_OK || status != 200 || len < 8) {
-        VLog(L"радио: логотип из сети «%s» - %S%S не скачался (ошибка %d, ответ %d)", name, host, pic, err, status);
-        free(body);
-        return 0;
-    }
-    bool png = !memcmp(body, "\x89PNG", 4), jpg = body[0] == 0xFF && body[1] == 0xD8;
-    bool ok = (png || jpg) && stbi_info_from_memory(body, len, &w, &h, &comp) && w >= kRlMinPx && h >= kRlMinPx;
-    if (ok) {
-        wchar_t file[MAX_PATH], safe[RDB_NAME];
-        wcscpy(safe, name);
-        for (wchar_t* c = safe; *c; c++)
-            if (wcschr(L"\\/:*?\"<>|", *c))
-                *c = L' ';
-        _snwprintf(file, MAX_PATH, L"%slogos", dir);
-        CreateDirectory(file, NULL);
-        _snwprintf(file, MAX_PATH, L"%slogos\\%s.%s", dir, safe, png ? L"png" : L"jpg");
-        HANDLE f = CreateFile(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-        DWORD put = 0;
-        ok = f != INVALID_HANDLE_VALUE && WriteFile(f, body, len, &put, NULL) && (int)put == len;
-        if (f != INVALID_HANDLE_VALUE)
-            CloseHandle(f);
-        if (!ok)
-            DeleteFile(file);
-    }
-    VLog(L"радио: логотип из сети «%s» - %S%S, %dx%d%s", name, host, pic, w, h, ok ? L"" : L" - не подошёл");
-    free(body);
-    return ok ? 1 : 0;
+    wchar_t stem[MAX_PATH], safe[RDB_NAME];
+    wcscpy(safe, name);
+    for (wchar_t* c = safe; *c; c++)
+        if (wcschr(L"\\/:*?\"<>|", *c))
+            *c = L' ';
+    _snwprintf(stem, MAX_PATH, L"%slogos", dir);
+    CreateDirectory(stem, NULL);
+    _snwprintf(stem, MAX_PATH, L"%slogos\\%s", dir, safe);
+    return RadioPicSave(host, tls, pic, stem, name) ? 1 : 0;
 }
 
 static DWORD WINAPI RadioNetThread(LPVOID)
@@ -286,8 +352,7 @@ static DWORD WINAPI RadioNetThread(LPVOID)
         LeaveCriticalSection(&s_rnCs);
         RdbKey(name, key);
         wchar_t dir[MAX_PATH];
-        RadioNetDir(dir);
-        CreateDirectory(dir, NULL);
+        RadioNetDirMade(dir);
         if (!key[0] || RadioNetMissed(dir, key))
             continue;
         int got = RadioNetFetch(name, country, dir);
@@ -301,6 +366,20 @@ static DWORD WINAPI RadioNetThread(LPVOID)
     return 0;
 }
 
+// key asked for before this session (its worker's last "no net" kRlNetRetryMs ago: all again); if not - now noted.
+static bool RadioAskedBefore(char (*tried)[RDB_KEY], int* n, DWORD* noNetTick, const char* key)
+{
+    if (*noNetTick && GetTickCount() - *noNetTick >= kRlNetRetryMs) {
+        *noNetTick = 0;   // (the net may be there now: the ones asked while it was not, again)
+        *n = 0;
+    }
+    for (int i = 0; i < *n && i < kRlTried; i++)
+        if (!strcmp(tried[i], key))
+            return true;
+    strcpy(tried[(*n)++ % kRlTried], key);
+    return false;
+}
+
 // A name shown without a logo: asked for once this session (no net: again after kRlNetRetryMs), in the place's country.
 static void RadioNetWant(const wchar_t* name)
 {
@@ -309,14 +388,8 @@ static void RadioNetWant(const wchar_t* name)
     RdbKey(name, key);
     if (!key[0])
         return;
-    if (s_rnNoNetTick && GetTickCount() - s_rnNoNetTick >= kRlNetRetryMs) {
-        s_rnNoNetTick = 0;   // (the net may be there now: the ones asked while it was not, again)
-        s_rnTriedN = 0;
-    }
-    for (int i = 0; i < s_rnTriedN && i < kRlTried; i++)
-        if (!strcmp(s_rnTried[i], key))
-            return;
-    strcpy(s_rnTried[s_rnTriedN++ % kRlTried], key);
+    if (RadioAskedBefore(s_rnTried, &s_rnTriedN, &s_rnNoNetTick, key))
+        return;
     bool place = RadioPlace(&lat, &lon);
     if (!place || !CountryAt(lat, lon, cc)) {
         VLog(L"радио: логотипа «%s» нет, в сети не ищу - %s", name, place ? L"страна по месту не определилась"
