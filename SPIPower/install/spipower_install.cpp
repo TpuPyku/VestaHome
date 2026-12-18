@@ -268,6 +268,16 @@ static const wchar_t* InstallLogPath()
 
 static void LogMsg(const wchar_t* s)
 {
+    static bool told;   // the installer's own version first, once a run (the user 2026-12-18: VHC3's log came from
+    if (!told) {        // an old installer and did not say which)
+        told = true;
+        wchar_t v[64] = L"VestaHomeInstall ";
+        int n = wcslen(v);
+        for (const char* c = kInstMark + 10; *c && n < 63; c++)   // past "VHINSTVER:"; ASCII
+            v[n++] = (wchar_t)*c;
+        v[n] = 0;
+        LogMsg(v);
+    }
     LogTo(InstallLogPath(), s);
     if (g_log2[0]) LogTo(g_log2, s);
 }
