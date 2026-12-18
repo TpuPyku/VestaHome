@@ -2363,17 +2363,25 @@ static int VolumeBit(const wchar_t* path)
 }
 
 // The SD card's write test (the user 2026-12-17: cards in a microSD -> SD adapter go read-only on the move, the
-// logs stop without a word): 20 s after the start, then every 10 minutes (the user 2026-12-17), a small file written and read back on its own
-// thread (a slow card never holds the screen); failed - the top bar's SD mark red until a test passes again.
+// logs stop without a word): a small file written and read back on its own thread (a slow card never holds the
+// screen). The first 2 min after the start (sheet 49, the user 2026-12-18: red for a couple of minutes after the
+// unit's start while the card writes), then every 10 minutes; a failure - again in a minute, the top bar's SD mark
+// red only after two in a row (SdProbeNext), until a test passes again. Each first failure logged with its step.
 static volatile LONG s_sdBad;
 
 static DWORD WINAPI SdProbeThread(LPVOID)
 {
-    for (DWORD wait = 20000;; wait = 10 * 60000) {
+    int fails = 0;
+    for (DWORD wait = 2 * 60000;;) {
         Sleep(wait);
-        bool bad = (s_mediaMask & 1) && !SdProbe(L"\\SDMemory\\", GetTickCount());
+        DWORD err = 0;
+        int step = (s_mediaMask & 1) ? SdProbe(L"\\SDMemory\\", GetTickCount(), &err) : SD_OK;
+        bool bad;
+        wait = SdProbeNext(step == SD_OK, &fails, &bad);
+        if (fails == 1)
+            VLog(L"SD-карта: проба записи не прошла (шаг %d, ошибка %u), повтор через минуту", step, err);
         if (bad != (s_sdBad != 0))
-            VLog(bad ? L"SD-карта: проба записи не прошла - карта только для чтения или сбоит"
+            VLog(bad ? L"SD-карта: проба записи не прошла дважды - карта только для чтения или сбоит"
                      : L"SD-карта: запись снова работает");
         InterlockedExchange((LONG*)&s_sdBad, bad);
     }

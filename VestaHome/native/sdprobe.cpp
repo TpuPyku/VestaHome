@@ -28,19 +28,33 @@ static bool Whole(const wchar_t* path, bool put, void* p, DWORD n, const SdIo* i
     return ok;
 }
 
-bool SdProbeWith(const wchar_t* dir, DWORD stamp, const SdIo* io)
+int SdProbeWith(const wchar_t* dir, DWORD stamp, const SdIo* io, DWORD* err)
 {
     wchar_t path[MAX_PATH];
     _snwprintf(path, MAX_PATH, L"%s%s", dir, kSdProbeName);
     path[MAX_PATH - 1] = 0;
     DWORD put[4] = { stamp, ~stamp, stamp ^ 0x5A5AA5A5, GetTickCount() }, got[4] = { 0, 0, 0, 0 };
-    bool ok = Whole(path, true, put, sizeof(put), io) && Whole(path, false, got, sizeof(got), io) &&
-              !memcmp(put, got, sizeof(put));
-    return DeleteFile(path) && ok;
+    int step = !Whole(path, true, put, sizeof(put), io)    ? SD_WRITE
+               : !Whole(path, false, got, sizeof(got), io) ? SD_READ
+               : memcmp(put, got, sizeof(put))             ? SD_DIFFER
+                                                           : SD_OK;
+    *err = GetLastError();   // before the delete's own
+    if (!DeleteFile(path) && step == SD_OK) {
+        step = SD_DELETE;
+        *err = GetLastError();
+    }
+    return step;
 }
 
-bool SdProbe(const wchar_t* dir, DWORD stamp)
+int SdProbe(const wchar_t* dir, DWORD stamp, DWORD* err)
 {
     static const SdIo io = { FileWrite, FileRead };
-    return SdProbeWith(dir, stamp, &io);
+    return SdProbeWith(dir, stamp, &io, err);
+}
+
+DWORD SdProbeNext(bool ok, int* fails, bool* bad)
+{
+    *fails = ok ? 0 : *fails + 1;
+    *bad = *fails >= 2;
+    return ok ? 10 * 60000 : 60000;
 }
