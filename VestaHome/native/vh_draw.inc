@@ -77,7 +77,7 @@ static void Poly(HDC dc, const POINT* p, int n, COLORREF fill)
 
 // ---------------------------------------------------------------- icons (48 x 48 design grid)
 
-// The grid size tall at x, y; wide (0: size) - its width in px, narrower for the unit's pixels (pxaspect.h: Ico).
+// The grid size tall at x, y; wide (0: size) - its width in px, narrower for the unit's pixels (vaspect.h: Ico).
 struct Pen {
     HDC dc; int x, y; double s, sx; HPEN pen; HGDIOBJ old;
     Pen(HDC d, int px, int py, int size, COLORREF c, int wide = 0) : dc(d), x(px), y(py), s(size / 48.0),
@@ -1340,7 +1340,7 @@ static void SaverSpot()
     }
 }
 
-// A picture for a box bw px wide keeps its proportions on the unit (pxaspect.h): asked of vpic PxAspUnX(bw) wide (the
+// A picture for a box bw px wide keeps its proportions on the unit (vaspect.h): asked of vpic PxAspUnX(bw) wide (the
 // box in upright pixels), then narrowed in place here - r: vpic's outcome, passed on.
 static int PicNarrow(int r, Pic* p, int bw, bool fill)
 {
@@ -1754,7 +1754,7 @@ static void R(HDC dc, int x, int y, int w, int h, int rx, COLORREF fill, COLORRE
     SelectObject(dc, op);
 }
 
-// A circle of radius r (on the unit narrower across: round there, pxaspect.h).
+// A circle of radius r (on the unit narrower across: round there, vaspect.h).
 static void Disc(HDC dc, int cx, int cy, int r, COLORREF fill, COLORREF stroke = CLR_INVALID)
 {
     HBRUSH br = fill == CLR_INVALID ? NULL : SolidBrush(C(fill));
@@ -1939,7 +1939,7 @@ static bool Zone(int x, int y, int w, int h, Action a, int arg = 0)
 static bool s_icoTint;
 
 // Icon in any colour: the skin's picture (as is in the text colour, otherwise tinted) or the built-in drawing; on the
-// unit narrower than size, centred (pxaspect.h: square there too).
+// unit narrower than size, centred (vaspect.h: square there too).
 static void Ico(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
 {
     int w = PxAspX(size, s_asp);

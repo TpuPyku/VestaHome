@@ -156,11 +156,11 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "callwin.h"   // an incoming call over any program
 #include "tonequeue.h" // the call's tones (the keypad in a call) one at a time
 #include "vhaction.h"  // VestaHome's own actions by name: a widget's tap=vh:assistant, an add-on's "do"
-#include "pxaspect.h"  // the unit's pixels wider than tall: round and square things drawn narrower
+#include "vaspect.h"   // the unit's pixels wider than tall: round and square things drawn narrower
 
 #define APP_CLASS L"VestaHome_Wnd"
 
-// The pixels' aspect corrected (pxaspect.h): always on the unit; the PC's square pixels as they are unless started
+// The pixels' aspect corrected (vaspect.h): always on the unit; the PC's square pixels as they are unless started
 // with /aspect (to see the unit's look in a screenshot).
 #ifdef UNDER_CE
 static const bool s_asp = true;

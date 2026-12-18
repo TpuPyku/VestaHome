@@ -1137,7 +1137,7 @@ static Pix PixOver(Pix d, Pix s, int a)   // s over d at a of 255
 }
 
 // c over the back buffer's pixels x0..x1, y0..y1 as much as the ring r covers them, or (r NULL) a disc of radius
-// disc - both round ox, oy (1/16 px), round on the unit (across measured in upright pixels: pxaspect.h); dimmed at
+// disc - both round ox, oy (1/16 px), round on the unit (across measured in upright pixels: vaspect.h); dimmed at
 // night (Px), cut by s_clip.
 static void CovFill(int x0, int y0, int x1, int y1, int ox, int oy, const VRing* r, int disc, COLORREF c)
 {
