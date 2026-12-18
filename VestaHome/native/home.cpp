@@ -138,6 +138,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "apaa.h"      // the access point for wireless Android Auto, at the phone's request
 #include "clockfix.h"  // the date from the net's Date header (the MCU's clock: VestaStub)
 #include "btkick.h"    // the phone's music sink shaken once its stream is live
+#include "bttrack.h"   // the phone's music with no song told (VL14), its name from the paired list
 #include "btcmdlog.h"  // the Bluetooth commands and their outcome in the log
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
 #include "themelist.h" // the themes: folders in VHContent\Skin

@@ -324,8 +324,11 @@ static Icon SaverNowPlaying(wchar_t* s, int n)
     int vol, mute, src;
     VolGet(&vol, &mute, &src);
     BtState bt;
-    if (src == 9 && BtGet(&bt, NULL) && bt.title[0]) {
-        BtText(bt.title, s, n);
+    if (src == 9 && BtGet(&bt, NULL) && BtMusicShown(bt)) {   // (no song told: VL14 2026-12-18)
+        BtText(BtTitleReal(bt.title) ? bt.title : "", s, n);
+        if (!s[0])
+            wcsncpy(s, L"Музыка с телефона", n);
+        s[n - 1] = 0;
         return IC_BTMUSIC;
     }
     if (src == 0) {
@@ -511,13 +514,15 @@ static void WMediaAt(HDC dc, int x, int y, int w, int h, int shape)
         return;
     }
     BtState bt;
-    if (!ours && srcKnown && src == 9 && BtGet(&bt, NULL) && bt.title[0]) {   // the phone's music (AVRCP)
+    if (!ours && srcKnown && src == 9 && BtGet(&bt, NULL) && BtMusicShown(bt)) {   // the phone's music (AVRCP; no
+                                                                                    // song told - VL14 2026-12-18)
         s_cvPick = BtCoverFile();   // (the song's cover from the net)
         bool d = Widget(dc, x, y, g.w, g.h, shape == WS_TALL ? L"Bluetooth" : L"Сейчас играет · Bluetooth", IC_BTMUSIC, A_NAV,
                         S_AUDIO_BT, S_NONE, s_cvPick && shape == WS_TALL ? ART_COVER : ART_NONE);
-        wchar_t title[BT_TEXT], artist[BT_TEXT], t0[16] = L"", t1[16] = L"";
-        BtText(bt.title, title, BT_TEXT);
-        BtText(bt.artist, artist, BT_TEXT);
+        wchar_t title[BT_TEXT] = L"Музыка с телефона", artist[BT_TEXT], t0[16] = L"", t1[16] = L"";
+        if (BtTitleReal(bt.title))
+            BtText(bt.title, title, BT_TEXT);
+        BtText(BtTitleReal(bt.title) ? bt.artist : BtPhoneName(bt), artist, BT_TEXT);
         int len = bt.lengthMs > 0 ? bt.lengthMs : bt.durationMs, k = -1;
         if (len > 0) {
             int pos = bt.posMs;

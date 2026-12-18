@@ -392,7 +392,7 @@ static bool WebCoverTake(unsigned long key)   // WM_APP_WEBCOVER: true - the son
 static const wchar_t* BtCoverFile()
 {
     BtState bt;
-    if (!BtGet(&bt, NULL) || !bt.title[0])
+    if (!BtGet(&bt, NULL) || !BtTitleReal(bt.title))   // ("Not Provided": no song to look for - VL14)
         return NULL;
     return WebCover(bt.artist, bt.title);
 }

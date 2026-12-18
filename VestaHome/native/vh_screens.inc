@@ -886,8 +886,8 @@ static void ScrAudioBt(HDC dc)
             BtMusicOn();
     }
     wchar_t cap[160], title[BT_TEXT], artist[BT_TEXT], album[BT_TEXT], line[300];
-    if (proxy && bt.devName[0]) {
-        BtText(bt.devName, title, BT_TEXT);
+    if (proxy && BtPhoneName(bt)[0]) {   // (its name not told: the paired list's - VL14 2026-12-18)
+        BtText(BtPhoneName(bt), title, BT_TEXT);
         _snwprintf(cap, 160, L"Bluetooth · %s", title);
     } else {
         wcscpy(cap, L"Bluetooth-музыка");
@@ -896,7 +896,7 @@ static void ScrAudioBt(HDC dc)
     if (busy) {
         T(dc, 272, 192, L"Занято Android Auto", 30, kText, 700, AL_START, 512);
         T(dc, 272, 222, L"Музыка телефона идёт через Android Auto.", 18, kMuted, 400, AL_START, 512);
-    } else if (proxy && bt.title[0]) {   // the track, as the phone tells it (AVRCP)
+    } else if (proxy && BtTitleReal(bt.title)) {   // the track, as the phone tells it (AVRCP; "Not Provided" - none)
         BtText(bt.title, title, BT_TEXT);
         BtText(bt.artist, artist, BT_TEXT);
         BtText(bt.album, album, BT_TEXT);
@@ -1095,8 +1095,8 @@ static void ScrPhone(HDC dc)
         return;
     }
     wchar_t title[160], name[BT_TEXT], s[120];
-    if (on && bt.devName[0]) {
-        BtText(bt.devName, name, BT_TEXT);
+    if (on && BtPhoneName(bt)[0]) {
+        BtText(BtPhoneName(bt), name, BT_TEXT);
         _snwprintf(title, 160, L"Телефон · %s", name);
     } else {
         wcscpy(title, L"Телефон");
