@@ -1345,13 +1345,14 @@ static void PickFile(int i)
 // A program's icon: its own picture or icon, otherwise its first letter in a ring.
 static void AppIcon(HDC dc, const App& a, int x, int y, int size, bool d)
 {
+    int w = PxAspX(size, s_asp), ix = x + (size - w) / 2;   // (square on the unit, as Ico's)
     if (a.img.px) {
-        DrawImg(a.img, x, y, size, size);
+        DrawImg(a.img, ix, y, w, size);
     } else if (a.icon) {
-        DrawIconEx(dc, x, y, a.icon, size, size, 0, NULL, DI_NORMAL);
+        DrawIconEx(dc, ix, y, a.icon, w, size, 0, NULL, DI_NORMAL);
     } else {
         wchar_t letter[2] = { a.name[0], 0 };
-        Pen ring(dc, x, y, size, d ? kInk : kText);
+        Pen ring(dc, ix, y, size, d ? kInk : kText, w);
         ring.Circle(24, 24, 20);
         T(dc, x + size / 2, y + size * 42 / 64, letter, size * 26 / 64, d ? kInk : kText, 700, AL_MID);
     }

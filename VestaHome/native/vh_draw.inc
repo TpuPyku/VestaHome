@@ -75,34 +75,13 @@ static void Poly(HDC dc, const POINT* p, int n, COLORREF fill)
     SelectObject(dc, op);
 }
 
-// Filled polygon in the 48 x 48 icon grid (for the solid transport glyphs of the player widget).
-static void FillPoly(HDC dc, int x, int y, int size, const double* xy, int n, COLORREF c)
-{
-    double s = size / 48.0;
-    POINT p[16];
-    for (int i = 0; i < n; i++) {
-        p[i].x = x + (int)(xy[2 * i] * s + 0.5);
-        p[i].y = y + (int)(xy[2 * i + 1] * s + 0.5);
-    }
-    Poly(dc, p, n, c);
-}
-
-// Filled circle in the 48 x 48 icon grid (dots of the solid glyphs).
-static void FillDot(HDC dc, int x, int y, int size, double cx, double cy, double r, COLORREF c)
-{
-    double s = size / 48.0;
-    HGDIOBJ ob = SelectObject(dc, SolidBrush(C(c))), op = SelectObject(dc, SolidPen(0, 0));
-    Ellipse(dc, x + (int)((cx - r) * s + 0.5), y + (int)((cy - r) * s + 0.5),
-            x + (int)((cx + r) * s + 0.5) + 1, y + (int)((cy + r) * s + 0.5) + 1);
-    SelectObject(dc, ob);
-    SelectObject(dc, op);
-}
-
 // ---------------------------------------------------------------- icons (48 x 48 design grid)
 
+// The grid size tall at x, y; wide (0: size) - its width in px, narrower for the unit's pixels (pxaspect.h: Ico).
 struct Pen {
-    HDC dc; int x, y; double s; HPEN pen; HGDIOBJ old;
-    Pen(HDC d, int px, int py, int size, COLORREF c) : dc(d), x(px), y(py), s(size / 48.0)
+    HDC dc; int x, y; double s, sx; HPEN pen; HGDIOBJ old;
+    Pen(HDC d, int px, int py, int size, COLORREF c, int wide = 0) : dc(d), x(px), y(py), s(size / 48.0),
+        sx((wide ? wide : size) / 48.0)
     {
         int w = (int)(3.5 * s + 0.5);
         pen = SolidPen(w < 2 ? 2 : w, C(c));
@@ -110,22 +89,41 @@ struct Pen {
         SelectObject(dc, GetStockObject(NULL_BRUSH));
     }
     ~Pen() { SelectObject(dc, old); }
-    int X(double v) const { return x + (int)(v * s + 0.5); }
+    int X(double v) const { return x + (int)(v * sx + 0.5); }
     int Y(double v) const { return y + (int)(v * s + 0.5); }
-    void Line(const double* xy, int n)
+    void Pts(const double* xy, int n, POINT* p) const   // grid points to the screen's
     {
-        POINT p[16];
         for (int i = 0; i < n; i++) {
             p[i].x = X(xy[2 * i]);
             p[i].y = Y(xy[2 * i + 1]);
         }
+    }
+    // Filled polygon in the grid (for the solid transport glyphs of the player widget).
+    void FillPoly(const double* xy, int n, COLORREF c)
+    {
+        POINT p[16];
+        Pts(xy, n, p);
+        Poly(dc, p, n, c);
+    }
+    // Filled circle in the grid (dots of the solid glyphs).
+    void FillDot(double cx, double cy, double r, COLORREF c)
+    {
+        HGDIOBJ ob = SelectObject(dc, SolidBrush(C(c))), op = SelectObject(dc, SolidPen(0, 0));
+        Ellipse(dc, X(cx - r), Y(cy - r), X(cx + r) + 1, Y(cy + r) + 1);
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+    }
+    void Line(const double* xy, int n)
+    {
+        POINT p[16];
+        Pts(xy, n, p);
         Polyline(dc, p, n);
     }
     void L2(double a, double b, double c, double d) { double v[4] = { a, b, c, d }; Line(v, 2); }
     void Circle(double cx, double cy, double r) { Ellipse(dc, X(cx - r), Y(cy - r), X(cx + r), Y(cy + r)); }
     void Box(double l, double t, double r, double b, double rad)
     {
-        RoundRect(dc, X(l), Y(t), X(r), Y(b), (int)(rad * 2 * s), (int)(rad * 2 * s));
+        RoundRect(dc, X(l), Y(t), X(r), Y(b), (int)(rad * 2 * sx), (int)(rad * 2 * s));
     }
     // GDI on CE has no Arc(): approximate with a polyline, angles in degrees, 0 = right, clockwise.
     void ArcP(double cx, double cy, double r, double a0, double a1)
@@ -145,9 +143,9 @@ struct Pen {
     }
 };
 
-static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
+static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c, int wide = 0)   // wide: as Pen's
 {
-    Pen p(dc, x, y, size, c);
+    Pen p(dc, x, y, size, c, wide);
     switch (ic) {
     case IC_MAP: {
         double v[] = { 5, 11, 17, 6, 31, 11, 43, 6, 43, 37, 31, 42, 17, 37, 5, 42, 5, 11 };
@@ -285,22 +283,22 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
     case IC_PREV: {   // solid transport glyphs of the player widget
         double bar[] = { 9, 10, 14, 10, 14, 38, 9, 38 };
         double tri[] = { 40, 10, 40, 38, 20, 24 };
-        FillPoly(dc, x, y, size, bar, 4, c);
-        FillPoly(dc, x, y, size, tri, 3, c);
+        p.FillPoly(bar, 4, c);
+        p.FillPoly(tri, 3, c);
         break;
     }
     case IC_FWD: {
         double bar[] = { 34, 10, 39, 10, 39, 38, 34, 38 };
         double tri[] = { 8, 10, 8, 38, 28, 24 };
-        FillPoly(dc, x, y, size, bar, 4, c);
-        FillPoly(dc, x, y, size, tri, 3, c);
+        p.FillPoly(bar, 4, c);
+        p.FillPoly(tri, 3, c);
         break;
     }
     case IC_PAUSE: {
         double a[] = { 12, 9, 20, 9, 20, 39, 12, 39 };
         double b[] = { 28, 9, 36, 9, 36, 39, 28, 39 };
-        FillPoly(dc, x, y, size, a, 4, c);
-        FillPoly(dc, x, y, size, b, 4, c);
+        p.FillPoly(a, 4, c);
+        p.FillPoly(b, 4, c);
         break;
     }
     case IC_BT: {
@@ -331,9 +329,9 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         p.L2(16, 12, 42, 12);
         p.L2(16, 24, 42, 24);
         p.L2(16, 36, 42, 36);
-        FillDot(dc, x, y, size, 7, 12, 3, c);
-        FillDot(dc, x, y, size, 7, 24, 3, c);
-        FillDot(dc, x, y, size, 7, 36, 3, c);
+        p.FillDot(7, 12, 3, c);
+        p.FillDot(7, 24, 3, c);
+        p.FillDot(7, 36, 3, c);
         break;
     case IC_VOL: {
         double v[] = { 6, 18, 14, 18, 25, 9, 25, 39, 14, 30, 6, 30, 6, 18 };
@@ -384,21 +382,21 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
                 v[2 * i] = 24 - 0.7071 * dx - 0.7071 * dy;
                 v[2 * i + 1] = 24 + 0.7071 * dx - 0.7071 * dy;
             }
-        FillPoly(dc, x, y, size, v, 16, c);
+        p.FillPoly(v, 16, c);
         break;
     }
     case IC_WIFI:
         p.ArcP(24, 37.18, 27, 225.3, 314.7);
         p.ArcP(24, 37.45, 18, 223.8, 316.2);
         p.ArcP(24, 37.66, 9, 219, 321);
-        FillDot(dc, x, y, size, 24, 38, 2.5, c);
+        p.FillDot(24, 38, 2.5, c);
         break;
     case IC_STAR:
     case IC_STAR_F: {
         double v[] = { 24, 5, 29.5, 17.5, 43, 18.5, 32.5, 27.5, 36, 41, 24, 33.5, 12, 41, 15.5, 27.5, 5, 18.5,
                        18.5, 17.5, 24, 5 };
         if (ic == IC_STAR_F)
-            FillPoly(dc, x, y, size, v, 10, c);
+            p.FillPoly(v, 10, c);
         p.Line(v, 11);
         break;
     }
@@ -421,7 +419,7 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
     case IC_KEYPAD: {
         static const double dots[] = { 13, 10, 24, 10, 35, 10, 13, 21, 24, 21, 35, 21, 13, 32, 24, 32, 35, 32, 24, 42 };
         for (int i = 0; i < 10; i++)
-            FillDot(dc, x, y, size, dots[2 * i], dots[2 * i + 1], 3.5, c);
+            p.FillDot(dots[2 * i], dots[2 * i + 1], 3.5, c);
         break;
     }
     case IC_MIC_OFF:
@@ -441,7 +439,7 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
     }
     case IC_PLAY: {
         double v[] = { 14, 8, 40, 24, 14, 40 };
-        FillPoly(dc, x, y, size, v, 3, c);
+        p.FillPoly(v, 3, c);
         break;
     }
     case IC_ROT_L: {   // a picture turned a quarter: its frame, an arrow round its corner (counter-clockwise)
@@ -471,7 +469,7 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         double v[] = { 24, 6, 44, 40, 4, 40, 24, 6 };
         p.Line(v, 4);
         p.L2(24, 19, 24, 29);
-        FillDot(dc, x, y, size, 24, 34.5, 2.5, c);
+        p.FillDot(24, 34.5, 2.5, c);
         break;
     }
     case IC_CALL_IN: {
@@ -515,9 +513,9 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         p.L2(12, 6, 12, 42);
         p.L2(24, 6, 24, 42);
         p.L2(36, 6, 36, 42);
-        FillPoly(dc, x, y, size, a, 4, c);
-        FillPoly(dc, x, y, size, b, 4, c);
-        FillPoly(dc, x, y, size, d, 4, c);
+        p.FillPoly(a, 4, c);
+        p.FillPoly(b, 4, c);
+        p.FillPoly(d, 4, c);
         break;
     }
     case IC_DISC:
@@ -615,8 +613,8 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         break;
     case IC_PLUGIN:   // the add-ons page (the user 2026-11-30): a puzzle piece - a square, its knobs on top and right
         p.Box(6, 16, 34, 42, 3);
-        FillDot(dc, x, y, size, 20, 14, 6, c);
-        FillDot(dc, x, y, size, 36, 29, 6, c);
+        p.FillDot(20, 14, 6, c);
+        p.FillDot(36, 29, 6, c);
         break;
     case IC_AAUTO:   // Android Auto (the add-on's button, the user 2026-11-14): its "A" - a road going up to a point
         p.L2(6, 41, 24, 7);
@@ -628,7 +626,7 @@ static void PaintIcon(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
         p.L2(24, 22, 15, 43);
         p.L2(24, 22, 33, 43);
         p.L2(18.5, 35, 29.5, 35);
-        FillDot(dc, x, y, size, 24, 18, 3.5, c);
+        p.FillDot(24, 18, 3.5, c);
         p.ArcP(24, 18, 8, 140, 220);
         p.ArcP(24, 18, 8, 320, 400);
         p.ArcP(24, 18, 15, 145, 215);
@@ -1342,6 +1340,21 @@ static void SaverSpot()
     }
 }
 
+// A picture for a box bw px wide keeps its proportions on the unit (pxaspect.h): asked of vpic PxAspUnX(bw) wide (the
+// box in upright pixels), then narrowed in place here - r: vpic's outcome, passed on.
+static int PicNarrow(int r, Pic* p, int bw, bool fill)
+{
+    int dw = r == PIC_OK ? PxAspFitW(p->w, bw, fill, s_asp) : 0;
+    if (dw <= 0 || dw >= p->w)
+        return r;
+    if (p->px32)
+        PxAspSqueeze(p->px32, p->w, p->h, dw);
+    else
+        PxAspSqueeze(p->px, p->w, p->h, dw);
+    p->w = dw;
+    return r;
+}
+
 // The picture loaded (s_saverBg, 750 KB) as chosen; false: none (the plain dark).
 static bool SaverLoad()
 {
@@ -1354,7 +1367,8 @@ static bool SaverLoad()
         bool ok = false;
         if (s_saverBg && sel == 1) {
             Pic pic = { 0, 0, NULL, NULL };
-            if (PicLoad(path, 800, 480, true, 0, true, &pic, NULL, NULL, true) == PIC_OK && pic.px32) {
+            if (PicNarrow(PicLoad(path, PxAspUnX(800, s_asp), 480, true, 0, true, &pic, NULL, NULL, true), &pic, 800,
+                          true) == PIC_OK && pic.px32) {
                 for (int y = 0; y < 480; y++)   // (the DIB is bottom-up)
                     for (int x = 0; x < 800; x++)
                         s_saverBits[(479 - y) * 800 + x] = x < pic.w && y < pic.h ? pic.px32[y * pic.w + x]
@@ -1740,13 +1754,14 @@ static void R(HDC dc, int x, int y, int w, int h, int rx, COLORREF fill, COLORRE
     SelectObject(dc, op);
 }
 
+// A circle of radius r (on the unit narrower across: round there, pxaspect.h).
 static void Disc(HDC dc, int cx, int cy, int r, COLORREF fill, COLORREF stroke = CLR_INVALID)
 {
     HBRUSH br = fill == CLR_INVALID ? NULL : SolidBrush(C(fill));
     HPEN pen = stroke == CLR_INVALID ? SolidPen(0, 0) : SolidPen(2, C(stroke));
     HGDIOBJ ob = SelectObject(dc, br ? (HGDIOBJ)br : GetStockObject(NULL_BRUSH)), op = SelectObject(dc, pen);
-    int e = stroke == CLR_INVALID ? 1 : 0;
-    Ellipse(dc, cx - r, cy - r, cx + r + e, cy + r + e);
+    int e = stroke == CLR_INVALID ? 1 : 0, rx = PxAspX(r, s_asp);
+    Ellipse(dc, cx - rx, cy - r, cx + rx + e, cy + r + e);
     SelectObject(dc, ob);
     SelectObject(dc, op);
 }
@@ -1923,9 +1938,12 @@ static bool Zone(int x, int y, int w, int h, Action a, int arg = 0)
 // bright beside the dimmed text (the user 2026-12-17: the saver's weather icon).
 static bool s_icoTint;
 
-// Icon in any colour: the skin's picture (as is in the text colour, otherwise tinted) or the built-in drawing.
+// Icon in any colour: the skin's picture (as is in the text colour, otherwise tinted) or the built-in drawing; on the
+// unit narrower than size, centred (pxaspect.h: square there too).
 static void Ico(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
 {
+    int w = PxAspX(size, s_asp);
+    x += (size - w) / 2;
     for (int k = 0; k < 2; k++)   // the skin's picture at its first use (once: a bad file is not tried again)
         if (s_iconPath[ic][k]) {
             LoadImg(s_iconPath[ic][k], &s_icons[ic][k]);
@@ -1935,11 +1953,11 @@ static void Ico(HDC dc, Icon ic, int x, int y, int size, COLORREF c)
     const Img& im = s_icons[ic][0];
     const Img& dn = s_icons[ic][1];
     if (c == kInk && dn.px)
-        DrawImg(dn, x, y, size, size);   // the skin's own pressed picture, if it gives one
+        DrawImg(dn, x, y, w, size);   // the skin's own pressed picture, if it gives one
     else if (im.px)
-        DrawImg(im, x, y, size, size, c == kText && !s_icoTint ? CLR_INVALID : c);
+        DrawImg(im, x, y, w, size, c == kText && !s_icoTint ? CLR_INVALID : c);
     else
-        PaintIcon(dc, ic, x, y, size, c);
+        PaintIcon(dc, ic, x, y, size, c, w);
 }
 
 static void Sep(HDC dc, int x, int y, int w)   // design 0.6: 1 px
@@ -2918,9 +2936,16 @@ static void SetScrollEnd(HDC dc)
 
 // ---- picture placeholders (content, not skin)
 
+// The accent's square in place of a cover s x s at x, y (square on the unit, as the cover itself: PicSized).
+static void ArtFill(int x, int y, int s, int rad)
+{
+    int w = PxAspX(s, s_asp);
+    TriFill(x + (s - w) / 2, y, w, s, rad);
+}
+
 static void Cover(HDC dc, Icon ic, int x, int y, int s)
 {
-    TriFill(x, y, s, s, 20);   // design 0.6: no border
+    ArtFill(x, y, s, 20);   // design 0.6: no border
     int isz = s * 100 / 236;
     Ico(dc, ic, x + (s - isz) / 2, y + (s - isz) / 2, isz, Mix(kInk, kTriOr[1], 140));
 }

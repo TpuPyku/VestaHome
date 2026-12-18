@@ -383,7 +383,7 @@ static void MediaArt(HDC dc, Icon ic, int art, int x, int y, int s, int rad, int
         return;
     if (art == ART_NETLOGO && NetLogoArt(x, y, s, rad))
         return;
-    TriFill(x, y, s, s, rad);
+    ArtFill(x, y, s, rad);
     Ico(dc, ic, x + (s - isz) / 2, y + (s - isz) / 2, isz, Mix(kInk, kTriOr[1], 140));
 }
 
@@ -1137,7 +1137,8 @@ static Pix PixOver(Pix d, Pix s, int a)   // s over d at a of 255
 }
 
 // c over the back buffer's pixels x0..x1, y0..y1 as much as the ring r covers them, or (r NULL) a disc of radius
-// disc - both round ox, oy (1/16 px); dimmed at night (Px), cut by s_clip.
+// disc - both round ox, oy (1/16 px), round on the unit (across measured in upright pixels: pxaspect.h); dimmed at
+// night (Px), cut by s_clip.
 static void CovFill(int x0, int y0, int x1, int y1, int ox, int oy, const VRing* r, int disc, COLORREF c)
 {
 #ifndef UNDER_CE
@@ -1152,7 +1153,8 @@ static void CovFill(int x0, int y0, int x1, int y1, int ox, int oy, const VRing*
         Pix* row = s_backBits + (479 - y) * 800;
         int dy = y * kVRingSub + kVRingSub / 2 - oy;
         for (int x = x0; x <= x1; x++) {
-            int dx = x * kVRingSub + kVRingSub / 2 - ox, a = r ? VRingCov(r, dx, dy) : VDiscCov(dx, dy, disc);
+            int dx = PxAspUnX(x * kVRingSub + kVRingSub / 2 - ox, s_asp);
+            int a = r ? VRingCov(r, dx, dy) : VDiscCov(dx, dy, disc);
             if (a)
                 row[x] = PixOver(row[x], k, a);
         }
@@ -1199,7 +1201,7 @@ static void GaugeArc(int cx, int cy, const PwGauge& a, float lit, float hiFrom, 
     COLORREF lc = d ? kInk : alarm ? kStop : kOrange;
     int t = ArcDeg(lit), ox = cx * kVRingSub + kVRingSub / 2, oy = cy * kVRingSub + kVRingSub / 2;
     RingFill(cx, cy, a.rt, a.bw, 1500, t, both, lc);
-    ox += (a.rt * kVRingSub * VRingCos(t) + 8192) >> 14;
+    ox += PxAspX((a.rt * kVRingSub * VRingCos(t) + 8192) >> 14, s_asp);   // (round on the unit: CovFill)
     oy += (a.rt * kVRingSub * VRingSin(t) + 8192) >> 14;
     DotFill(ox, oy, a.tip, d ? kInk : kText);
     DotFill(ox, oy, a.bw * 5 / 12, d ? kOrange : lc);

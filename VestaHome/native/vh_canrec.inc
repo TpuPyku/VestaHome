@@ -314,8 +314,8 @@ static void CanWheelPic(HDC dc, int cx, int cy, const VCan3* c)
     Disc(dc, cx, cy, 36, CLR_INVALID, c->hasWheel ? kText : kOff);
     double an = c->hasWheel && c->wheel ? (c->wheel - 32767) / 15.0 * 3.14159265 / 180 : 0;
     double s = sin(an), k = cos(an);
-    int ux = (int)(34 * s), uy = (int)(-34 * k);
-    Line(dc, cx - (int)(34 * k), cy - (int)(34 * s), cx + (int)(34 * k), cy + (int)(34 * s), 4,
+    int ux = PxAspX((int)(34 * s), s_asp), uy = (int)(-34 * k), kx = PxAspX((int)(34 * k), s_asp);   // (the Disc's round)
+    Line(dc, cx - kx, cy - (int)(34 * s), cx + kx, cy + (int)(34 * s), 4,
          c->hasWheel ? kMuted : kOff);   // the spokes across
     Disc(dc, cx + ux, cy + uy, 6, c->hasWheel ? kOrange : kOff);   // its top mark
     wchar_t w[24];

@@ -405,22 +405,25 @@ static bool CoverHave()
 
 static void BlitPic(const Pic& p, int x, int y, int rad = 0);   // (vh_photo.inc)
 
-// A square picture s x s at x, y, its corners rounded by rad: src itself when of that size, else its copy of that
-// size among sized[n] (made once); false: none (no picture, no room). The radio's logo too (vh_radiologo.inc).
+// A square picture s x s at x, y, its corners rounded by rad (on the unit narrower, centred: square there,
+// PicNarrow): src itself when of that size, else its copy of that size among sized[n] (made once); false: none (no
+// picture, no room). The radio's logo too (vh_radiologo.inc).
 static bool PicSized(const Pic& src, Pic* sized, int n, int x, int y, int s, int rad)
 {
     if (!src.px32)
         return false;
-    const Pic* p = src.w == s && src.h == s ? &src : NULL;
+    int w = PxAspX(s, s_asp);
+    const Pic* p = src.w == w && src.h == s ? &src : NULL;
     for (int i = 0; i < n && !p; i++)
-        if (sized[i].px32 && sized[i].w == s)
+        if (sized[i].px32 && sized[i].h == s)
             p = &sized[i];
     for (int i = 0; i < n && !p; i++)
-        if (!sized[i].px32 && PicFit(&src, s, s, true, &sized[i], true) == PIC_OK)
+        if (!sized[i].px32 && PicNarrow(PicFit(&src, PxAspUnX(w, s_asp), s, true, &sized[i], true), &sized[i], w,
+                                        true) == PIC_OK)
             p = &sized[i];
     if (!p)
         return false;
-    BlitPic(*p, x, y, rad);
+    BlitPic(*p, x + (s - w) / 2, y, rad);
     return true;
 }
 
@@ -450,7 +453,7 @@ static bool PicBack(const Pic& src, Pic* back, int x, int y, int w, int h, int r
         return false;
     if (!back->px32 || back->w != w || back->h != h) {
         PicFree(back);
-        if (PicFit(&src, w, h, true, back, true) != PIC_OK)
+        if (PicNarrow(PicFit(&src, PxAspUnX(w, s_asp), h, true, back, true), back, w, true) != PIC_OK)
             return false;
         PicDim(back);
     }

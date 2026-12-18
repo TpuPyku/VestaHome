@@ -55,8 +55,10 @@ static DWORD WINAPI PhotoThread(LPVOID)
                 break;
             Pic pic = { 0, 0, NULL, NULL };
             int w = 0, h = 0;
-            int res = view ? PicLoad(path, kPhBoxW, boxH, fill, rot, exif, &pic, &w, &h, true)   // full colour
-                           : PicThumb(path, kThW, kThH, exif, &pic);
+            int bw = view ? kPhBoxW : kThW;   // (as wide as it looks on the unit: PicNarrow)
+            int res = view ? PicLoad(path, PxAspUnX(bw, s_asp), boxH, fill, rot, exif, &pic, &w, &h, true)   // full colour
+                           : PicThumb(path, PxAspUnX(bw, s_asp), kThH, exif, &pic);
+            res = PicNarrow(res, &pic, bw, view ? fill : true);
             EnterCriticalSection(&s_phCs);
             if (view && s_pvState == 2 && !wcscmp(path, s_pvPath) && rot == s_pvRot && fill == s_pvFill &&
                 boxH == s_pvBoxH) {
