@@ -80,38 +80,30 @@ def cards_tip(rows):
     return '' if rows else 'Съёмных дисков нет: вставьте карту и нажмите «Обновить список» (или «Другая папка…»).'
 
 
-def whole_size(entry, source):
-    return entry['disk']['size'] if source == maps_app.DISK else entry.get('full', entry)['size']
-
-
-def source_of(cat, entry):
-    """The own server first, the disk's copy else; None - neither has it."""
-    return next((s for s in (maps_app.FILES, maps_app.DISK) if maps_app.source_ok(cat, entry, s)), None)
+def whole_size(entry):
+    return entry.get('full', entry)['size']
 
 
 def region_jobs(cat, names, have_tiles, have_trunk):
-    """([(source, [(folder, entry)])], the names no source has): the chosen regions' ready archives, the overview's pack
-    once when the card needs it (maps_app.pack_needed)."""
-    groups = {}
-    for r in [r for r in cat['regions'] if r['name'] in names]:
-        groups.setdefault(source_of(cat, r), []).append((r['name'], r))
-    missing = [n for n, _ in groups.pop(None, [])]
-    ov = overview_job(cat, have_tiles, have_trunk) if groups else None
-    if ov:
-        groups.setdefault(ov[0], []).append(ov[1])
-    return [(s, groups[s]) for s in (maps_app.FILES, maps_app.DISK) if s in groups], missing
+    """([(folder, entry)], the names with no ready archive): the chosen regions' ready archives (the bucket's, the
+    mirror after: maps_app.whole_urls; Yandex Disk's gone - the user 2026-12-18), the overview's pack once when the
+    card needs it (maps_app.pack_needed)."""
+    chosen = [r for r in cat['regions'] if r['name'] in names]
+    jobs = [(r['name'], r) for r in chosen if maps_app.whole_ok(cat, r)]
+    missing = [r['name'] for r in chosen if not maps_app.whole_ok(cat, r)]
+    if jobs and overview_needed(cat, have_tiles, have_trunk):
+        jobs.append((maps_app.OVERVIEW, cat['overview']))
+    return jobs, missing
 
 
-def overview_job(cat, have_tiles, have_trunk):
-    """(source, (folder, entry)) of the overview's pack when the card needs it and a source has it; None - not."""
+def overview_needed(cat, have_tiles, have_trunk):
+    """The overview's pack wanted on the card (maps_app.pack_needed) and ready in the store."""
     ov = cat.get('overview')
-    s = source_of(cat, ov) if ov and maps_app.pack_needed(ov, have_tiles, have_trunk) else None
-    return (s, (maps_app.OVERVIEW, ov)) if s else None
+    return bool(ov and maps_app.pack_needed(ov, have_tiles, have_trunk) and maps_app.whole_ok(cat, ov))
 
 
 def region_row(cat, r):
-    s = source_of(cat, r)
-    return '%s — %s' % (maps_app.row_title(r), human(whole_size(r, s)) if s else 'нет архива')
+    return '%s — %s' % (maps_app.row_title(r), human(whole_size(r)) if maps_app.whole_ok(cat, r) else 'нет архива')
 
 
 def picked_rows(shown, chosen):
@@ -145,8 +137,8 @@ def kept_text(n):
     return 'Не изменились и не записаны заново файлов: %d.' % n if n else ''
 
 
-def jobs_bytes(groups):
-    return sum(whole_size(e, s) for s, jobs in groups for _, e in jobs)
+def jobs_bytes(jobs):
+    return sum(whole_size(e) for _, e in jobs)
 
 
 def region_list(cat, text):
@@ -210,17 +202,16 @@ class Maps:
         self.cat, self.news, self.stop = cat, news, stop
 
 
-def write_all(src, drive, keep, sets, cat, groups, cams, news, stop):
-    """The writing (its thread): the set, then the regions' archives source by source; ('done', starter) or ('error',
-    text) last."""
+def write_all(src, drive, keep, sets, cat, jobs, cams, news, stop):
+    """The writing (its thread): the set, then the regions' archives; ('done', starter) or ('error', text) last."""
     head = lambda h: lambda part, text: Maps.tell(m, h, part, text)   # noqa: E731
     m = Maps(cat, news, stop)
     try:
         same = []
         starter = vbundle.write(src, drive, head('Набор VestaHome'), keep=keep, sets=sets, kept=same)
         news.put(('kept', len(same)))
-        for source, jobs in groups:
-            m.fetch_ready(jobs, source, drive, cams)
+        if jobs:
+            m.fetch_ready(jobs, drive, cams)
         news.put(('done', starter))
     except Exception as e:   # (shown on the writing step: the user goes back and tries again)
         news.put(('error', error_text(e)))
@@ -478,9 +469,9 @@ class Wizard:
         self.back.state(['disabled'])
         self.stop.clear()
         self.same = 0
-        groups, self.missing = self.jobs() if self.osm() else ([], [])
-        self.maps_written = bool(groups)
-        threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.sets(), self.cat, groups,
+        jobs, self.missing = self.jobs() if self.osm() else ([], [])
+        self.maps_written = bool(jobs)
+        threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.sets(), self.cat, jobs,
                                                  self.cams.get(), self.news, self.stop), daemon=True).start()
 
     # 7. the end

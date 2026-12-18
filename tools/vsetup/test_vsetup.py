@@ -11,19 +11,16 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vsetup   # noqa: E402
 
-FILES, DISK, OVERVIEW = vsetup.maps_app.FILES, vsetup.maps_app.DISK, vsetup.maps_app.OVERVIEW
+OVERVIEW = vsetup.maps_app.OVERVIEW
 
 
-def region(name, files=True, disk=True):
-    r = {'name': name, 'title': name.upper(), 'zip': name + '.zip', 'size': 1,
-         'full': {'zip': name + '.zip', 'size': 30 * 10 ** 6, 'files': files}}
-    if disk:
-        r['disk'] = {'size': 20 * 10 ** 6, 'date': '2026-12-02'}
-    return r
+def region(name, files=True):
+    return {'name': name, 'title': name.upper(), 'zip': name + '.zip', 'size': 1,
+            'full': {'zip': name + '.zip', 'size': 30 * 10 ** 6, 'files': files}}
 
 
 def catalog(regions, overview=True):
-    cat = {'files': 'http://x/maps/', 'disk': 'https://disk/x', 'regions': regions}
+    cat = {'files': 'https://b/maps/', 'mirror': 'http://x/maps/', 'regions': regions}
     if overview:
         cat['overview'] = {'zip': 'overview.zip', 'size': 60 * 10 ** 6, 'files': True, 'date': '2026-12-02'}
     return cat
@@ -61,40 +58,37 @@ class Cards(unittest.TestCase):
 
 
 class Regions(unittest.TestCase):
-    def test_the_own_server_first_the_overview_once(self):
+    def test_the_regions_the_overview_once(self):
         cat = catalog([region('a'), region('b')])
-        groups, missing = vsetup.region_jobs(cat, ['a', 'b'], None, None)
-        self.assertEqual([(s, [n for n, _ in jobs]) for s, jobs in groups], [(FILES, ['a', 'b', OVERVIEW])])
+        jobs, missing = vsetup.region_jobs(cat, ['a', 'b'], None, None)
+        self.assertEqual([n for n, _ in jobs], ['a', 'b', OVERVIEW])
         self.assertEqual(missing, [])
 
-    def test_the_disk_when_not_on_the_server(self):
-        cat = catalog([region('a'), region('b', files=False)])
-        groups, _ = vsetup.region_jobs(cat, ['b', 'a'], None, None)
-        self.assertEqual([(s, [n for n, _ in jobs]) for s, jobs in groups], [(FILES, ['a', OVERVIEW]), (DISK, ['b'])])
-
     def test_nowhere_said(self):
-        cat = catalog([region('a', files=False, disk=False)])
-        self.assertEqual(vsetup.region_jobs(cat, ['a'], None, None), ([], ['a']))
+        cat = catalog([region('a'), region('b', files=False)])
+        jobs, missing = vsetup.region_jobs(cat, ['b', 'a'], None, None)
+        self.assertEqual(([n for n, _ in jobs], missing), (['a', OVERVIEW], ['b']))
+        self.assertEqual(vsetup.region_jobs(catalog([region('b', files=False)]), ['b'], None, None), ([], ['b']))
 
     def test_the_overview_not_again(self):
         cat = catalog([region('a')])
-        groups, _ = vsetup.region_jobs(cat, ['a'], '20261202', '2026-12-02')
-        self.assertEqual([n for n, _ in groups[0][1]], ['a'])
+        jobs, _ = vsetup.region_jobs(cat, ['a'], '20261202', '2026-12-02')
+        self.assertEqual([n for n, _ in jobs], ['a'])
         self.assertEqual(vsetup.region_jobs(cat, [], None, None), ([], []))
 
-    def test_the_overview_on_the_disk_only(self):
+    def test_the_overview_not_in_the_store(self):
         cat = catalog([region('a')])
-        cat['overview'] = {'zip': 'overview.zip', 'size': 5, 'date': 'd', 'disk': {'size': 7}}
-        groups, _ = vsetup.region_jobs(cat, ['a'], None, None)
-        self.assertEqual([(s, [n for n, _ in jobs]) for s, jobs in groups], [(FILES, ['a']), (DISK, [OVERVIEW])])
+        cat['overview'] = {'zip': 'overview.zip', 'size': 5, 'date': 'd', 'disk': {'size': 7}}   # (an old Disk's)
+        jobs, _ = vsetup.region_jobs(cat, ['a'], None, None)
+        self.assertEqual([n for n, _ in jobs], ['a'])
 
     def test_their_bytes(self):
         cat = catalog([region('a'), region('b', files=False)])
-        groups, _ = vsetup.region_jobs(cat, ['a', 'b'], None, None)
-        self.assertEqual(vsetup.jobs_bytes(groups), (30 + 60 + 20) * 10 ** 6)
+        jobs, _ = vsetup.region_jobs(cat, ['a', 'b'], None, None)
+        self.assertEqual(vsetup.jobs_bytes(jobs), (30 + 60) * 10 ** 6)
 
     def test_a_rows_text_and_the_chosen_rows(self):
-        cat = catalog([region('a'), region('b', files=False, disk=False)])
+        cat = catalog([region('a'), region('b', files=False)])
         self.assertEqual(vsetup.region_row(cat, cat['regions'][0]), 'A — 30.0 МБ')
         self.assertEqual(vsetup.region_row(cat, cat['regions'][1]), 'B — нет архива')
         self.assertEqual(vsetup.picked_rows(cat['regions'], {'b', 'x'}), [1])
