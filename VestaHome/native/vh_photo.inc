@@ -1400,13 +1400,14 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
 {
     int vol, mute, src;
     VolGet(&vol, &mute, &src);
-    switch (MediaStepWhat(s_netOn, PlayerPlaying(), s_vidState == VID_PLAYING || s_vidState == VID_PAUSED, src,
-                          s_plCount > 0)) {
+    switch (MediaStepWhat(s_netOn, PlayerPlaying(), s_vidState == VID_PLAYING || s_vidState == VID_PAUSED,
+                          AddonSoundPlug() >= 0, src, s_plCount > 0)) {
     case MS_NET:   NetStep(dir); break;
     case MS_MUSIC: dir > 0 ? PlayerStep(1, false) : PlayerPrev(); break;   // (stopped at the list's end: round)
     case MS_VIDEO: VidStep(dir); break;   // the next / previous video (the user 2026-12-09: a short press; no hold)
     case MS_BT:    BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV); break;
     case MS_RADIO: RadioPresetStep(dir); break;
+    case MS_ADDON: AddonKey(dir); break;   // (an add-on's own music: BoomboxCE)
     }
 }
 

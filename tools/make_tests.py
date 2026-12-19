@@ -77,6 +77,12 @@ PLAN = (
     # map and speed cameras, its recorded sounds (Sounds) beside the exe (no boot.txt, logs, ini, bench files)
     (os.path.join(ROOT, 'CityChase', 'CityChase'), r'SDCard\CityChase',
         ('CityChase.exe', 'demo.vtp', 'demo_speedcam.txt', 'Sounds')),
+    # BoomboxCE: the open music player (its own local repo, 2026-12-19; VestaHome's add-on when it runs - started by
+    # hand from the card); its icons, and BASS for CE (ARM) from its third_party into bass\ beside it
+    (os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), r'SDCard\BoomboxCE', ('BoomboxCE.exe', 'Skin')),
+    (os.path.join(ROOT, 'BoomboxCE', 'third_party', 'bass-ce'), r'SDCard\BoomboxCE\bass',
+        ('bass.dll', 'bass_aac.dll', 'bassflac.dll', 'bassalac.dll', 'bassopus.dll', 'basswv.dll', 'bass_mpc.dll',
+         'tags.dll')),
 )
 
 

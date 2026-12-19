@@ -850,6 +850,17 @@ static void PlugPlaying(Plugin* p, const wchar_t* cmd)
         RedrawArea(r.left, r.top, r.right, r.bottom);
 }
 
+// Our own player (music, the internet radio) starts while an add-on's music holds the sound: the add-on told its
+// sound is gone (sound.lost, as when the MCU's source turns) - both played at once before (BoomboxCE 2026-12-19).
+static void AddonSoundTaken()
+{
+    if (s_plugSound < 0 || s_plugSound >= s_plugN)
+        return;
+    VLog(L"дополнение %s: наш плеер забрал звук (sound.lost)", s_plug[s_plugSound].id);
+    PlugSend(s_plug[s_plugSound], L"sound.lost\tsrc=%d", s_src);
+    s_plugSound = -1;
+}
+
 static void AddonKey(int dir)   // the "now playing" widget's buttons for the add-on's music
 {
     if (s_ap.plug >= 0 && s_ap.plug < s_plugN)

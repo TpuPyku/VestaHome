@@ -524,6 +524,7 @@ static void NetPlayNow()
     NetStop();
     PlayerStopStream();
     VidPauseForAudio();
+    AddonSoundTaken();
     s_netOn = true;
     s_netRetries = 0;
     s_netFatal = false;

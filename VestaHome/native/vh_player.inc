@@ -50,6 +50,7 @@ static struct {
 
 // Only one of the music, the internet radio and the video plays: each one starting stops / pauses the others.
 static void NetStop();
+static void AddonSoundTaken();   // (vh_plugins.inc) an add-on's own music told it lost the sound
 static void RedrawAreaFrom(int l, int t, int r, int b, const char* file, int line);
 
 static DWORD    s_chan;                    // the stream playing (0 = none)
@@ -322,6 +323,7 @@ static bool PlayerPlay(int i, int at = 0)
     s_holdNext = false;
     NetStop();
     VidPauseForAudio();
+    AddonSoundTaken();
     PlayerStopStream();
     wchar_t path[MAX_PATH];
     _snwprintf(path, MAX_PATH, L"%s%s", s_plDir, s_pl[i]);
