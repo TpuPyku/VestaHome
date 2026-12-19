@@ -24,6 +24,9 @@ if not exist "%BRLIB%\bearssl_arm.lib" echo === BearSSL: build VestaHome first (
 echo === test: the give-up counters (stubcount.h)
 call "%~dp0test_stubcount.bat"
 if errorlevel 1 goto fail
+echo === test: VestaHome hung (stubhang.h)
+call "%~dp0test_stubhang.bat"
+if errorlevel 1 goto fail
 echo === test: in place of the CAN panel (panelstub.h)
 call "%~dp0test_panelstub.bat"
 if errorlevel 1 goto fail

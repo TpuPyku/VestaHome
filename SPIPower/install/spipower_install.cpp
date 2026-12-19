@@ -3088,8 +3088,12 @@ static int VhArm()
         LogMsg(L"vh-arm: the loaders the same - VestaHome's silent update");
         return 1;
     }
+    // held while we work: VestaHome waits for us with its window not answering - VestaStub must not take it for a hang
+    HANDLE arm = CreateMutex(NULL, TRUE, L"VestaHomeArm");
     wchar_t sd[MAX_PATH];
     int ok = BundleHere(sd) ? DoBundleArm() : SetupArm(false);
+    if (arm)
+        CloseHandle(arm);
     LogMsg(g_status);
     return ok ? 0 : 2;
 }

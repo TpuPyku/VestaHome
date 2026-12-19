@@ -10,6 +10,10 @@
 //     the original shell instead, the stub off until the file is deleted (a VestaHome install deletes it). A lived
 //     minute zeroes both; the file written only on a change (normally twice per boot: the mark set, then cleared);
 //   - VestaHome fell (an exit code that is not 0 or 3) -> started again (the fuses above stop a loop);
+//   - VestaHome alive but hung (stubhang.h, 2026-12-19): its window asked with WM_NULL every 10 s, no answer 30 s in a
+//     row -> ended (code 48414E47) and treated as a fall (counted in its first minute); 3 hang kills within 10 min ->
+//     the original shell for this boot only. Not asked before its window was visible once, nor while the installer
+//     holds "VestaHomeUpdate" or "VestaHomeArm" (VestaHome waits for its vh-arm up to 90 s without answering);
 //   - VestaHome closed itself (code 0) -> the original shell;
 //   - VestaHome closed by VestaHomeInstall updating it (it holds the mutex "VestaHomeUpdate" meanwhile) -> waited
 //     for the update to end, then the new VestaHome (not counted as a failed start).
@@ -39,6 +43,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "callroute.h"
 #include "stubcount.h"   // when VestaHome is given up for the stock shell
+#include "stubhang.h"    // VestaHome alive but hung: ended, counted as a fall
 #include "panelstub.h"   // in place of the CAN panel's can_panel.exe
 #include "clockfix.h"   // (VestaHome's native\: the MCU's clock without its date)
 #include "../../SPIPower/native/mcushm.h"   // VestaHome's ring of MCU messages (ShmPut)
@@ -1179,13 +1184,40 @@ static void HostStop()
     s_mcuHost = 0;
 }
 
-static bool UpdateRunning()   // VestaHomeInstall replaces VestaHome's files (its mutex is there)
+static bool MutexThere(const wchar_t* name)   // someone holds the named mutex
 {
-    HANDLE m = CreateMutex(NULL, FALSE, L"VestaHomeUpdate");
+    HANDLE m = CreateMutex(NULL, FALSE, name);
     bool held = m && GetLastError() == ERROR_ALREADY_EXISTS;
     if (m)
         CloseHandle(m);
     return held;
+}
+
+static bool UpdateRunning()   // VestaHomeInstall replaces VestaHome's files (its mutex is there)
+{
+    return MutexThere(L"VestaHomeUpdate");
+}
+
+// VestaHome hung (stubhang.h): its window asked with WM_NULL; true - no answer for kHangLimitMs, ended with kHangCode
+static bool HangCheck(HANDLE vh, StubHang* hang)
+{
+    HWND w = FindWindow(L"VestaHome_Wnd", NULL);
+    if (!w)
+        return false;   // (not yet / closing: its end is watched anyway)
+    bool busy = UpdateRunning() || MutexThere(L"VestaHomeArm");   // (the installer: VestaHome waits for it)
+    DWORD now = GetTickCount();
+    DWORD_PTR res;
+#ifdef UNDER_CE
+    UINT how = SMTO_NORMAL;   // (CE has no SMTO_ABORTIFHUNG: the timeout alone)
+#else
+    UINT how = SMTO_NORMAL | SMTO_ABORTIFHUNG;
+#endif
+    bool answered = busy || SendMessageTimeout(w, WM_NULL, 0, 0, how, kHangAnswerMs, &res) != 0;
+    if (!StubHangProbe(hang, now, IsWindowVisible(w) != 0, busy, answered))
+        return false;
+    Log(L"VestaHome завис: окно не отвечает %u с - завершаю (как падение)", (GetTickCount() - hang->since) / 1000);
+    TerminateProcess(vh, kHangCode);
+    return true;
 }
 
 // ---- the unit's watchdog (Ghidra 2026-10-26: the ~40 s reboots without the shell). The shell's CMainDialog starts
@@ -1441,6 +1473,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
     WatchdogStart();   // (only when VestaHome goes in place of the shell: the shell starts its own)
     HostStart(self);
     bool cleaned = false;   // our SwDnl.exe looked at (BootClean)
+    StubHang hang = { 0 };   // VestaHome hung (HangCheck): the boot's kills kept across its starts
 
     for (;;) {
         if (StubCntVerdict(sc) != STUB_GO) {
@@ -1477,11 +1510,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
         }
         bool lived = false;
         DWORD t0 = GetTickCount();
-        for (;;) {   // VestaHome and the MCU's host: the host falls - again
+        StubHangInit(&hang);
+        for (;;) {   // VestaHome and the MCU's host: the host falls - again; VestaHome's window asked (hung?)
             HANDLE w[2] = { h, s_mcuHost };
-            DWORD left = lived ? INFINITE : GetTickCount() - t0 >= okMs ? 0 : okMs - (GetTickCount() - t0);
-            DWORD r = WaitForMultipleObjects(s_mcuHost ? 2 : 1, w, FALSE, left);
-            if (r == WAIT_TIMEOUT) {
+            DWORD r = WaitForMultipleObjects(s_mcuHost ? 2 : 1, w, FALSE, StubHangWaitMs(lived, GetTickCount() - t0, okMs));
+            if (r == WAIT_TIMEOUT && (lived || GetTickCount() - t0 < okMs)) {
+                HangCheck(h, &hang);   // (ended: its end seen at the next wait)
+            } else if (r == WAIT_TIMEOUT) {
                 lived = true;
                 StubCntLived(&sc);
                 CntSave(sc);
@@ -1515,6 +1550,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
         }
         // seen: no "unseen end"; a fall before the minute counted (written with the next start's mark: one write)
         StubCntEnd(&sc, lived, gotCode, code);
+        if (gotCode && code == kHangCode && StubHangKilled(&hang, GetTickCount())) {   // (not written: this boot only)
+            CntSave(sc);
+            return RunOriginal(args, L"VestaHome зависал 3 раза за 10 минут - штатная на эту загрузку");
+        }
         if (gotCode && code == 3) {   // "Выход" pressed (HU 2026-11-15-2: the stock shell came "for no reason" - it
             // was this): the explorer instead, VestaHome may be started again by hand; we stay (watchdog, MCU host)
             CntSave(sc);
