@@ -25,7 +25,7 @@ struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols
 // declared (VestaTrip's dozens). VestaHome's own OBD2 widgets are ones too (obdwg.h, s_obdWg: key "obd.").
 struct PlugWidget { wchar_t key[40], title[40], shortT[16], screen[24], value[24], unit[24], text[2][96], src[12];
                     Icon ic; int state, span, npts; float num; PwScale sc; float* pts;
-                    unsigned char kind, cw, ch; bool wide, big, image, shown, hidden, gone, hasNum, locked;
+                    unsigned char kind, cw, ch; bool wide, big, image, shown, hidden, gone, hasNum, locked, taps;
                     HANDLE map; BYTE* view; int iw, ih; };   // the picture (4.1): its shared memory and size
 struct Plugin {
     wchar_t    id[24], name[48], ver[16], dir[MAX_PATH];   // dir: its folder ("" - started from elsewhere)
@@ -614,21 +614,22 @@ static void PwRedraw(const PlugWidget* g)   // its new values: only its rectangl
         RedrawArea(r.left, r.top, r.right, r.bottom);
 }
 
-static bool PlugWgTapKey(const wchar_t* key);   // (below)
+static bool PlugWgTapKey(const wchar_t* key, int rx, int ry);   // (below)
 
-static bool PlugWidgetTap(const UserWg& u)   // OSMapsCE's map widget tapped (its key "p:"); false - not an add-on's
+// (rx, ry: the tap from the widget's corner; -1000 none - a list's)
+static bool PlugWidgetTap(const UserWg& u, int rx, int ry)   // OSMapsCE's map widget tapped (its key "p:"); false - not an add-on's
 {
-    return !wcsncmp(u.key, L"p:", 2) && PlugWgTapKey(u.key);
+    return !wcsncmp(u.key, L"p:", 2) && PlugWgTapKey(u.key, rx, ry);
 }
 
-static void PlugWgTap(int k)   // an add-on's widget on the list tapped (VestaHome's own OBD2 one: the car's screen)
+static void PlugWgTap(int k, int rx, int ry)   // an add-on's widget on the list tapped (VestaHome's own OBD2 one: the car's screen)
 {
     Plugin* p;
     const PlugWidget* g = PwAt(k, &p);
     if (g && !p)
         Go(S_CAR, true);
     else if (g)
-        PlugWgTapKey(g->key);
+        PlugWgTapKey(g->key, rx, ry);
 }
 
 static bool PlugWgLocked(int k)   // locked=1: its add-on's key missing - not drawn, not to be switched on
@@ -655,7 +656,9 @@ static const wchar_t* PlugWgSrc(int k)   // its source's word on the lists: src=
     return !g ? L"" : g->src[0] || !p ? g->src : p->name;
 }
 
-static bool PlugWgTapKey(const wchar_t* key)   // an add-on's widget tapped: its screen, or the event
+// An add-on's widget tapped: its screen, or the event; a picture's with taps=1 (4.1): only the event with the point in
+// the picture - the add-on decides (its buttons drawn in it)
+static bool PlugWgTapKey(const wchar_t* key, int rx, int ry)
 {
     wchar_t pid[24];
     const wchar_t* dot = wcschr(key + 2, L'.');
@@ -674,7 +677,12 @@ static bool PlugWgTapKey(const wchar_t* key)   // an add-on's widget tapped: its
         return true;
     for (int k = 0; k < p->nw; k++)
         if (!p->wg[k].gone && !wcscmp(p->wg[k].key, key)) {
-            int s;
+            int s, px, py;
+            bool in = p->wg[k].image && PwImageTap(rx, ry, p->wg[k].iw, p->wg[k].ih, &px, &py);
+            if (in && p->wg[k].taps) {
+                PlugSend(*p, L"widget.tap\tid=%s\tx=%d\ty=%d", PwIdOf(p->wg[k]), px, py);
+                continue;
+            }
             if (p->wg[k].screen[0] && PlugScreenOf(*p, p->wg[k].screen, &s) && p->sc[s].own) {
                 PlugOpen(*p, s, true);   // its own window over VestaHome's screen as it is (the tester 2026-12-08: VestaTrip's
             } else if (p->wg[k].screen[0] && PlugScreenOf(*p, p->wg[k].screen, &s)) {   // widget went through an
@@ -683,7 +691,10 @@ static bool PlugWgTapKey(const wchar_t* key)   // an add-on's widget tapped: its
                 p->sc[s].page = 0;
                 Go(S_PLUGIN, true);
             }
-            PlugSend(*p, L"widget.tap\tid=%s", PwIdOf(p->wg[k]));
+            if (in)
+                PlugSend(*p, L"widget.tap\tid=%s\tx=%d\ty=%d", PwIdOf(p->wg[k]), px, py);
+            else
+                PlugSend(*p, L"widget.tap\tid=%s", PwIdOf(p->wg[k]));
         }
     return true;
 }
@@ -1027,6 +1038,8 @@ static void PlugWidgetSet(PlugWidget& g, const wchar_t* cmd)
         g.locked = v[0] == L'1';
     if (VhapField(cmd, L"image", v, 8))
         g.image = v[0] == L'1';
+    if (VhapField(cmd, L"taps", v, 4))   // (the picture's taps its own: no screen opened, the point sent - BoomboxCE)
+        g.taps = v[0] == L'1';
     PlugWidgetNums(g, cmd);
     if (VhapField(cmd, L"state", v, 8))
         g.state = !wcscmp(v, L"ok") ? 1 : !wcscmp(v, L"warn") ? 2 : !wcscmp(v, L"alert") ? 3 : 0;
@@ -1094,7 +1107,7 @@ static void PlugImageDraw(HDC dc, const PlugWidget& g, int x, int y, int ww, int
     pic.h = g.ih;
     pic.px = (unsigned short*)(g.view + sizeof(PlugImHead));
     pic.px32 = NULL;
-    BlitPic(pic, x + 8, y + 44, 10);
+    BlitPic(pic, x + kPwImX, y + kPwImY, 10);
 }
 
 // ---- an add-on's widget drawn (API 3, plugin-api.md 4): VestaHome's look - the theme's card, the accent, "stop" for

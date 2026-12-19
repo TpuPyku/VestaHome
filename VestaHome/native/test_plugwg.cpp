@@ -213,6 +213,16 @@ static bool Band(const PwGauge& g)
            g.ex <= (g.rt - g.bw / 2) * 866 / 1000 - 4 && g.ex > (g.rt - g.bw / 2) * 866 / 1000 - 6;
 }
 
+static void TestImageTap()
+{
+    int x, y;
+    Check(PwImageTap(8, 44, 500, 120, &x, &y) && x == 0 && y == 0, "the picture's corner: 0, 0");
+    Check(PwImageTap(507, 163, 500, 120, &x, &y) && x == 499 && y == 119, "its last pixel");
+    Check(!PwImageTap(508, 100, 500, 120, &x, &y) && !PwImageTap(100, 164, 500, 120, &x, &y), "right of it, under it: no");
+    Check(!PwImageTap(7, 100, 500, 120, &x, &y) && !PwImageTap(100, 30, 500, 120, &x, &y), "left of it, the caption: no");
+    Check(!PwImageTap(-1000, -1000, 500, 120, &x, &y), "no tap (a list's): no");
+}
+
 static void TestGauge()
 {
     static const int kSize[4][2] = { { 250, 163 }, { 250, 248 }, { 376, 163 }, { 502, 334 } };   // 2x2 2x3 3x2 4x4
@@ -325,6 +335,7 @@ int main()
     TestSpan();
     TestChord();
     TestGauge();
+    TestImageTap();
     printf("test_plugwg: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

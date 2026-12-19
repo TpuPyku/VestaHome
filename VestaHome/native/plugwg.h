@@ -32,5 +32,10 @@ void PwRing(int r, PwGauge* g);                    // an arc of radius r: its r,
 int  PwChord(int ri, int dy);                      // the width of a circle of radius ri dy from its centre (0: past it)
 void PwGaugeLayout(int x, int y, int w, int h, const wchar_t* v, bool unit, PwWidthFn width, void* ctx, PwGauge* g);
 
+// The picture widget's frame lies kPwImX, kPwImY into the widget (under its caption). A tap at (rx, ry) from the
+// widget's corner: the point in the picture into x, y (plugin-api.md 4.1, taps=1); false - outside it (or no tap).
+enum { kPwImX = 8, kPwImY = 44 };
+bool PwImageTap(int rx, int ry, int iw, int ih, int* x, int* y);
+
 void PwNumText(float v, wchar_t* out, int cap);    // "7,4", "2566", "-40": one decimal at most, a comma
 void PwSpanText(int s, wchar_t* out, int cap);     // the chart's period: "45 с", "10 мин", "1 ч", "1 ч 30 мин"

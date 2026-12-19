@@ -607,10 +607,10 @@ static void DoActionOn(const Btn& b)
         break;
     case A_USERWG:   // a user widget's tap (an add-on's: to the add-on)
         if (b.arg >= s_uwCount) {   // (an add-on's on their list: arg - s_uwCount)
-            PlugWgTap(b.arg - s_uwCount);
+            PlugWgTap(b.arg - s_uwCount, s_downX - b.rc.left, s_downY - b.rc.top);
             break;
         }
-        if (b.arg >= 0 && b.arg < s_uwCount && PlugWidgetTap(s_uw[b.arg]))
+        if (b.arg >= 0 && b.arg < s_uwCount && PlugWidgetTap(s_uw[b.arg], s_downX - b.rc.left, s_downY - b.rc.top))
             break;
         if (b.arg >= 0 && b.arg < s_uwCount && VhActionOf(s_uw[b.arg].tap) == VHA_REFRESH)
             UserWgRefresh(b.arg);

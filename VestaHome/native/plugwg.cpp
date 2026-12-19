@@ -177,6 +177,13 @@ int PwY(float v, float lo, float hi, int top, int h)
     return top + h - (int)floor(Share(v, lo, hi) * h + 0.5f);
 }
 
+bool PwImageTap(int rx, int ry, int iw, int ih, int* x, int* y)
+{
+    *x = rx - kPwImX;
+    *y = ry - kPwImY;
+    return *x >= 0 && *y >= 0 && *x < iw && *y < ih;
+}
+
 void PwNumText(float v, wchar_t* out, int cap)
 {
     long t = (long)floor(v * 10 + 0.5f), a = t < 0 ? -t : t;   // tenths
