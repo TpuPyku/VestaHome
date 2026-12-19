@@ -73,6 +73,10 @@ PLAN = (
     # 2026-11-30); car\: its car's pictures (*.vcp, its tools\make_car.py - the user 2026-12-02)
     (os.path.join(ROOT, 'VestaTrip', 'VestaTrip'), r'ResidentFlash\VHContent\VHPlugins\VestaTrip',
         ('VestaTrip.exe', 'car')),
+    # CityChase: a GTA2-style chase on the OSMapsCE maps (its own local repo, not a release yet - 2026-12-19); its demo
+    # map and speed cameras beside the exe (no boot.txt, logs, ini, bench files)
+    (os.path.join(ROOT, 'CityChase', 'CityChase'), r'SDCard\CityChase',
+        ('CityChase.exe', 'demo.vtp', 'demo_speedcam.txt')),
 )
 
 
