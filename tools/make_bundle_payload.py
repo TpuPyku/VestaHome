@@ -44,10 +44,14 @@ PARTS = (
                    ('OSMapsCE.exe', 'Images', 'Fonts', 'Lang', 'Voice')),)),
     ('vestafiles', ((os.path.join(ROOT, 'VestaFiles', 'VestaFiles'), 'SDMMC\\VestaFiles',
                      ('VestaFiles.exe', 'VestaNote.exe', 'Skin')),)),
+    # the game (the user 2026-12-19: «игру в VH setup добавь»)
+    ('citychase', ((os.path.join(ROOT, 'CityChase', 'CityChase'), 'SDMMC\\CityChase',
+                    ('CityChase.exe', 'demo.vtp', 'demo_speedcam.txt', 'Sounds')),)),
 )
 # the shortcuts in VestaHome's "Программы" (the installer adds the ones whose exe is there and not listed yet)
 APPS = ['OSM карты | \\SDMMC\\OSMapsCE\\OSMapsCE.exe', 'Файлы | \\SDMMC\\VestaFiles\\VestaFiles.exe',
-        'Блокнот | \\SDMMC\\VestaFiles\\VestaNote.exe', 'CityGuide | \\SDMMC\\Navi\\CityGuide\\CityGuideCE.exe']
+        'Блокнот | \\SDMMC\\VestaFiles\\VestaNote.exe', 'CityGuide | \\SDMMC\\Navi\\CityGuide\\CityGuideCE.exe',
+        'CityChase | \\SDMMC\\CityChase\\CityChase.exe']
 INSTALLER = os.path.join(ROOT, 'VestaHome', 'SPIPower', 'out')
 
 

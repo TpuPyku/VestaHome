@@ -24,8 +24,9 @@ struct BundleLine {
 };
 
 // Where a set may write (the user 2026-12-04: VestaHome's content, OSMapsCE, VestaFiles; VestaHome itself is the
-// installer's own job).
+// installer's own job); CityChase (the user 2026-12-19: the game in the set).
 static const char* const kBundleRoots[] = { "ResidentFlash\\VHContent\\", "SDMMC\\OSMapsCE\\", "SDMMC\\VestaFiles\\",
+                                            "SDMMC\\CityChase\\",
                                             NULL };
 
 inline bool BundleNameOk(const char* s, int n)   // one name of a path: not empty, not "." or ".."
