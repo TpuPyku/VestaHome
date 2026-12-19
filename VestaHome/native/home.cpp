@@ -108,7 +108,6 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "navimix.h"    // Navitel's voice over the radio, as navione
 #include "canrec.h"     // the CAN panel's COM3 recorded (branch canrec)
 #include "com3.h"       // its thread: the recording, the bridge (vh_canrec.inc)
-#include "uarttap.h"   // COM2 listened to while the logs are on (vh_diag.inc)
 #include "../../SPIPower/bt/btshm.h"   // the Bluetooth proxy's shared memory
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -594,7 +593,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 #endif
         GpsStartCore();
         McuStart();
-        Com2Start();
         VLog(L"поток главный (окно): id %08X", (unsigned)GetCurrentThreadId());
         if (!s_cfg.wifiApPass[0]) {   // the access point's password: 8 digits, made once
             srand(GetTickCount() ^ (DWORD)(INT_PTR)hwnd);
