@@ -92,13 +92,15 @@ PLAN = (
     (os.path.join(ROOT, 'BoomboxCE', 'third_party', 'bass-ce'), r'SDCard\BoomboxCE\bass',
         ('bass.dll', 'bass_aac.dll', 'bassflac.dll', 'bassalac.dll', 'bassopus.dll', 'basswv.dll', 'bass_mpc.dll',
          'tags.dll')),
-    # RetroCE: NES games, a VestaHome add-on, with VestaPad.dll - its USB gamepad driver (its own local repo, GPL-2,
-    # not a release yet - 2026-12-20); the three free homebrew test ROMs (RetroCE\tools\get_roms.py, not in git) go to
-    # the card's ROMs folder, where RetroCE looks for the player's own games (no ini, logs, saves)
+    # RetroCE: NES and Sega games, a VestaHome add-on, with RetroMD.exe - the Sega part (PicoDrive, non-commercial
+    # licence: a separate exe) and VestaPad.dll - its USB gamepad driver (its own local repo, not a release yet -
+    # 2026-12-20); the free homebrew test ROMs (RetroCE\tools\get_roms.py, not in git) go to the card's ROMs folder,
+    # where RetroCE looks for the player's own games (no ini, logs, saves)
     (os.path.join(ROOT, 'RetroCE', 'RetroCE'), r'ResidentFlash\VHContent\VHPlugins\RetroCE',
-        ('RetroCE.exe', 'VestaPad.dll')),
+        ('RetroCE.exe', 'RetroMD.exe', 'VestaPad.dll')),
     (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs'), r'SDCard\ROMs',
-        ('240pee.nes', 'thwaite.nes', 'nova.nes')),
+        ('240pee.nes', 'thwaite.nes', 'nova.nes', '240pSuite.bin', 'minesweeper.bin', 'paper-io.bin',
+         'dragon_blaster.sms')),
 )
 
 
