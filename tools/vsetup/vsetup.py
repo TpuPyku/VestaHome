@@ -25,7 +25,10 @@ RELEASE = '2.0'
 TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Логотипы радиостанций',
           'vestaauto': 'Android Auto (VestaAuto)', 'vestatrip': 'Бортовой компьютер (VestaTrip)',
           'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)',
-          'citychase': 'Игра CityChase (погоня, только на стоянке)'}
+          'citychase': 'Игра CityChase (погоня, только на стоянке)',
+          'doomce': 'Игра DOOM (DoomCE, Freedoom; только на стоянке)',
+          'retroce': 'Ретро-игры Денди и Sega (RetroCE, для пассажиров)',
+          'boomboxce': 'Музыка BoomboxCE (файлы, Яндекс Музыка)', 'yamapsce': 'Яндекс карты (YaMapsCE)'}
 STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Оформление', 'Карты областей', 'Запись', 'Готово')
 LOOK, REGIONS, WRITE, DONE = 3, 4, 5, 6
 MAP_W, MAP_H = 470, 330   # the regions' map beside their list

@@ -2091,7 +2091,9 @@ static const wchar_t* BundlePartTitle(const char* id, wchar_t* buf, int cap)
         { "widgets", L"виджеты" }, { "radiologos", L"логотипы радио" }, { "vestaauto", L"Android Auto (VestaAuto)" },
         { "vestatrip", L"бортовой компьютер (VestaTrip)" }, { "osmapsce", L"карты OSMapsCE" },
         { "vestafiles", L"файлы и заметки (VestaFiles, VestaNote)" },
-        { "citychase", L"игра CityChase" }, { NULL, NULL } };
+        { "citychase", L"игра CityChase" }, { "doomce", L"игра DOOM (DoomCE)" },
+        { "retroce", L"ретро-игры Денди и Sega (RetroCE)" }, { "boomboxce", L"музыка BoomboxCE" },
+        { "yamapsce", L"Яндекс карты (YaMapsCE)" }, { NULL, NULL } };
     for (int i = 0; k[i].id; i++)
         if (!strcmp(id, k[i].id))
             return k[i].title;

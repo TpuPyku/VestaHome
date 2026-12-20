@@ -24,9 +24,10 @@ struct BundleLine {
 };
 
 // Where a set may write (the user 2026-12-04: VestaHome's content, OSMapsCE, VestaFiles; VestaHome itself is the
-// installer's own job); CityChase (the user 2026-12-19: the game in the set).
+// installer's own job); CityChase (the user 2026-12-19: the game in the set); DoomCE and YaMapsCE (the user
+// 2026-12-21: «в VHS добавь игры и эмулятор, а так же YaMapsCE»; RetroCE and BoomboxCE - add-ons, in VHContent).
 static const char* const kBundleRoots[] = { "ResidentFlash\\VHContent\\", "SDMMC\\OSMapsCE\\", "SDMMC\\VestaFiles\\",
-                                            "SDMMC\\CityChase\\",
+                                            "SDMMC\\CityChase\\", "SDMMC\\DoomCE\\", "SDMMC\\YaMapsCE\\",
                                             NULL };
 
 inline bool BundleNameOk(const char* s, int n)   // one name of a path: not empty, not "." or ".."

@@ -47,11 +47,28 @@ PARTS = (
     # the game (the user 2026-12-19: «игру в VH setup добавь»)
     ('citychase', ((os.path.join(ROOT, 'CityChase', 'CityChase'), 'SDMMC\\CityChase',
                     ('CityChase.exe', 'demo.vtp', 'demo_speedcam.txt', 'Sounds')),)),
+    # the games, the emulator, the music, Yandex maps (the user 2026-12-21: «в VHS добавь игры и эмулятор, а так же
+    # YaMapsCE», «про бумбокс тоже не забудь»). DoomCE: Freedoom's WADs (free; no commercial WAD), its source (GPL-3:
+    # DoomCE-src.zip beside the exe); RetroCE: an add-on with RetroMD.exe (Sega) and its gamepad driver, its source and
+    # licences (PicoDrive's wants the source with the program); BoomboxCE: an add-on with BASS (open on GitHub);
+    # YaMapsCE: the finished map app (no key needed)
+    ('doomce', ((os.path.join(ROOT, 'DoomCE', 'DoomCE'), 'SDMMC\\DoomCE',
+                 ('DoomCE.exe', 'freedoom1.wad', 'freedoom2.wad', 'FREEDOOM-COPYING.txt', 'FREEDOOM-CREDITS.txt',
+                  'DoomCE-src.zip')),)),
+    ('retroce', ((os.path.join(ROOT, 'RetroCE', 'RetroCE'), VHC + 'VHPlugins\\RetroCE',
+                  ('RetroCE.exe', 'RetroMD.exe', 'VestaPad.dll', 'LICENSE.txt', 'LICENSE-MIT.txt',
+                   'COPYING-PicoDrive.txt', 'RetroCE-src.zip')),)),
+    ('boomboxce', ((os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), VHC + 'VHPlugins\\BoomboxCE', ('BoomboxCE.exe', 'Skin')),
+                   (os.path.join(ROOT, 'BoomboxCE', 'third_party', 'bass-ce'), VHC + 'VHPlugins\\BoomboxCE\\bass',
+                    ('bass.dll', 'bass_aac.dll', 'bassflac.dll', 'bassalac.dll', 'bassopus.dll', 'basswv.dll',
+                     'bass_mpc.dll', 'tags.dll')))),
+    ('yamapsce', ((os.path.join(ROOT, 'YaMaps', 'YaMapsCE'), 'SDMMC\\YaMapsCE', ('YaMapsCE.exe', 'Images')),)),
 )
 # the shortcuts in VestaHome's "Программы" (the installer adds the ones whose exe is there and not listed yet)
 APPS = ['OSM карты | \\SDMMC\\OSMapsCE\\OSMapsCE.exe', 'Файлы | \\SDMMC\\VestaFiles\\VestaFiles.exe',
         'Блокнот | \\SDMMC\\VestaFiles\\VestaNote.exe', 'CityGuide | \\SDMMC\\Navi\\CityGuide\\CityGuideCE.exe',
-        'CityChase | \\SDMMC\\CityChase\\CityChase.exe']
+        'CityChase | \\SDMMC\\CityChase\\CityChase.exe', 'DOOM | \\SDMMC\\DoomCE\\DoomCE.exe',
+        'Яндекс карты | \\SDMMC\\YaMapsCE\\YaMapsCE.exe']
 INSTALLER = os.path.join(ROOT, 'VestaHome', 'SPIPower', 'out')
 
 
