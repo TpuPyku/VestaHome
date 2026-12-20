@@ -28,6 +28,7 @@ struct BundleLine {
 // 2026-12-21: «в VHS добавь игры и эмулятор, а так же YaMapsCE»; RetroCE and BoomboxCE - add-ons, in VHContent).
 static const char* const kBundleRoots[] = { "ResidentFlash\\VHContent\\", "SDMMC\\OSMapsCE\\", "SDMMC\\VestaFiles\\",
                                             "SDMMC\\CityChase\\", "SDMMC\\DoomCE\\", "SDMMC\\YaMapsCE\\",
+                                            "SDMemory\\ROMs\\",   // RetroCE's free test games: where to put one's own
                                             NULL };
 
 inline bool BundleNameOk(const char* s, int n)   // one name of a path: not empty, not "." or ".."

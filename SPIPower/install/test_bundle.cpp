@@ -66,6 +66,7 @@ static void Paths()
           && BundlePathOk("SDMMC\\CityChase\\Sounds\\siren.wav") && BundlePathOk("SDMMC\\DoomCE\\freedoom1.wad")
           && BundlePathOk("SDMMC\\YaMapsCE\\Images\\Bup_N.png")
           && BundlePathOk("ResidentFlash\\VHContent\\VHPlugins\\RetroCE\\VestaPad.dll")
+          && BundlePathOk("SDMemory\\ROMs\\NES\\nova.nes") && !BundlePathOk("SDMemory\\VestaBundle\\a")
           && BundlePathOk("sdmmc\\osmapsce\\a.png"), "the set's folders, any case");
     Check(!BundlePathOk("ResidentFlash\\VestaHome\\VestaHome.exe") && !BundlePathOk("ResidentFlash\\navigation\\app\\a.dll")
           && !BundlePathOk("SDMMC\\OSMapsCEx\\a") && !BundlePathOk("SDMemory\\OSMapsCE\\a"), "other folders: not");

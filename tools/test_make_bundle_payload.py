@@ -80,7 +80,7 @@ class Text(unittest.TestCase):
                     full = where + '\\' + name
                     self.assertTrue(full.startswith(('ResidentFlash\\VHContent\\', 'SDMMC\\OSMapsCE\\',
                                                      'SDMMC\\VestaFiles\\', 'SDMMC\\CityChase\\', 'SDMMC\\DoomCE\\',
-                                                     'SDMMC\\YaMapsCE\\')), full)
+                                                     'SDMMC\\YaMapsCE\\', 'SDMemory\\ROMs\\')), full)
 
 
     def test_the_themes_a_folder_each(self):   # (the user 2026-12-05: VHContent\Skin\<theme>, picked in "Тема")
