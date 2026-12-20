@@ -30,8 +30,6 @@ PLAN = (
         ('OSMapsCE.exe', 'Images', 'Fonts', 'Lang', 'Voice')),   # toolhelp.dll: the firmware's own (\Windows) is used; Fonts: Golos (OFL); Voice: the prompts
     # VHCheck: the unit's facts before VestaHome moves to the stub alone (2026-11-20): stock firmware and CAN panel
     (os.path.join(ROOT, 'VestaHome', 'VHCheck', 'VHCheck'), r'SDCard\VHCheck', ('VHCheck.exe',)),
-    # CpuProbe: the CPU's clock and FPU (VFP/NEON), read only (VestaHome_extra, 2026-12-19); writes CpuProbe.txt beside it
-    (os.path.join(ROOT, 'VestaHome_extra', 'CpuProbe', 'CpuProbe'), r'SDCard\CpuProbe', ('CpuProbe.exe',)),
     # VestaDbg: the debug agent for the unit on the desk, vdbg.py on the PC (VestaHome_extra, 2026-12-20); its key
     # VestaDbg.key is the user's own (vdbg.py makekey): never here
     (os.path.join(ROOT, 'VestaHome_extra', 'VestaDbg', 'VestaDbg'), r'SDCard\VestaDbg', ('VestaDbg.exe',)),
