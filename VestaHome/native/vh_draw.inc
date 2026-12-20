@@ -2402,6 +2402,7 @@ static bool BtGet(BtState* st, LONG* seq);
 static int BtPowerState();   // (vh_screens.inc)
 static Icon PlayingIcon(Screen* to, int* plug);   // what plays (vh_tasks.inc): its icon and screen (an add-on's
                                                    // sound: *plug, its screen opens), IC_NONE nothing
+static int PlugMinNext(int from, Icon* ic);       // the add-ons minimized (vh_plugins.inc)
 
 static bool ModemShown(bool* online);   // (vh_gps.inc)
 
@@ -2423,7 +2424,16 @@ static int StatusMarks(HDC dc, int end, int minLeft)
     bool mdmOn, mdmIn = ModemShown(&mdmOn);   // the USB modem in (the user 2026-11-05): grey, online - the accent
     wchar_t sv[96];   // the service (ТО) soon or overdue (the user 2026-11-14): a wrench, a tap - its screen
     int svc = SvcText(sv, 96);
-    Mark m[9] = {
+    Mark m[12];   // the add-ons minimized first (the user 2026-12-20: BoomboxCE's «Свернуть» - its icon, a tap opens
+    int n = 0;    // it again; its music's mark then not twice), up to three
+    Icon mic;
+    for (int k = PlugMinNext(0, &mic); k >= 0 && n < 3; k = PlugMinNext(k + 1, &mic)) {
+        Mark a = { mic, kOrange, true, A_PLUGOPEN, k };
+        m[n++] = a;
+        if (k == playPlug)
+            play = IC_NONE;
+    }
+    Mark base[9] = {
         { IC_USB, kOrange, (s_mediaMask & 2) != 0, A_NONE, 0 },
         { IC_SD, s_sdBad ? kStop : kOrange, (s_mediaMask & 1) != 0, A_NONE, 0 },   // red: the write test failed
         { IC_WIFI, w.state == WIFI_CONNECTED ? kOrange : kDim, w.state >= WIFI_DISCONNECTED, A_NAV, S_SET_WIFI },
@@ -2433,8 +2443,10 @@ static int StatusMarks(HDC dc, int end, int minLeft)
         { play, kOrange, play != IC_NONE, playPlug >= 0 ? A_PLUGOPEN : A_NAV, playPlug >= 0 ? playPlug : playTo },
         { IC_WARN, RGB(255, 204, 0), dtc, A_SCREEN, S_OBD_DTC },   // the trouble codes: always yellow (the user)
         { IC_SERVICE, svc == 2 ? kStop : kOrange, svc > 0, A_SCREEN, S_WSET_TRIP } };
+    for (int i = 0; i < 9; i++)
+        m[n++] = base[i];
     int x = end;
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < n; i++) {
         if (!m[i].shown)
             continue;
         if (x - 34 < minLeft)   // design 0.6: icons of 20, 14 apart

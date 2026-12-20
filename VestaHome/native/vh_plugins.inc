@@ -32,6 +32,8 @@ struct Plugin {
     HWND       hwnd;                                       // its window (0 - not connected)
     bool       off;                                        // switched off: not started with VestaHome
     int        sub;                                        // subscribed: 1 gps, 2 car, 4 media, 8 night, 16 keys
+    int        minS1;                                      // its own screen + 1 it went back from with "back min=1"
+                                                           // (minimized: its icon in the top bar), 0 none
     int        ns, nw, wcap;                               // wcap: wg's room (malloc)
     PlugScreen sc[kPlugScreens];
     PlugWidget* wg;
@@ -155,6 +157,30 @@ static Icon PlugIcon(const wchar_t* name)
         if (!_wcsicmp(name, kIconNames[i].name))
             return kIconNames[i].ic;
     return IC_APPS;
+}
+
+// The add-ons minimized (BoomboxCE's «Свернуть», the user 2026-12-20: "back min=1" from its own window - it goes on,
+// its music plays): the first from `from` still running and *ic its screen's icon (the top bar's mark, a tap opens
+// that screen again); -1 none.
+static int PlugMinNext(int from, Icon* ic)
+{
+    for (int i = from; i < s_plugN; i++) {
+        const Plugin& p = s_plug[i];
+        int s = p.minS1 - 1;
+        if (s >= 0 && s < p.ns && p.hwnd && IsWindow(p.hwnd)) {
+            *ic = PlugIcon(p.sc[s].icon);
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int PlugOwnFirst(const Plugin& p)   // its first own-window screen (5.2), -1 none
+{
+    for (int i = 0; i < p.ns; i++)
+        if (p.sc[i].own)
+            return i;
+    return -1;
 }
 
 // The connected add-ons' widgets into the user widgets' list (UserWidgetsScan calls it, before their order is read):
@@ -715,6 +741,7 @@ static void PlugOpen(Plugin& p, int s, bool push = true)
 {
     PlugScreen& sc = p.sc[s];
     if (sc.own) {   // its own window over the whole screen (5.2)
+        p.minS1 = 0;   // (no longer minimized: its top bar mark goes)
         if (!sc.win || !IsWindow(sc.win))
             return;
         s_plugOwnP = (int)(&p - s_plug);
@@ -1308,6 +1335,7 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         if (!p->name[0])
             wcscpy(p->name, id);
         VhapField(cmd, L"ver", p->ver, 16);
+        p->minS1 = 0;
         bool had = p->nw > 0;
         PlugWgDrop(*p);   // (declared again after each hello)
         p->ns = 0;
@@ -1390,6 +1418,7 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         PlugWgDrop(*p);
         p->hwnd = NULL;
         p->ns = 0;
+        p->minS1 = 0;
         if (!s_quitting)   // (at the exit: no rescan - it would start the widgets' fetch)
             UserWidgetsScan();
         if (s_screen == S_PLUGIN && s_plugCur == (int)(p - s_plug))
@@ -1447,6 +1476,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         if (s && VhapField(cmd, L"hwnd", v, 16))
             s->win = (HWND)wcstoul(v, NULL, 16);
     } else if (!wcscmp(verb, L"back")) {   // its own window closed: VestaHome in front again
+        int s = s_plugOwnP == (int)(p - s_plug) ? s_plugOwnS : PlugOwnFirst(*p);
+        p->minS1 = VhapField(cmd, L"min", v, 8) && v[0] == L'1' && s >= 0 ? s + 1 : 0;   // (minimized: the mark)
         PlugOwnClose();
     } else if (!wcscmp(verb, L"away")) {   // its own window gave the screen to another program (VestaTrip's route on
         s_plugOwnP = s_plugOwnS = -1;      // OSMapsCE, vhc19 2026-12-11): forgotten, VestaHome stays behind

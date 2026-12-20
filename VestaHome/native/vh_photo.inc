@@ -601,9 +601,10 @@ static void DoActionOn(const Btn& b)
     case A_PLUGON:   PlugSwitch(b.arg); break;
     case A_ADDONKEY: AddonKey(b.arg); break;
     case A_PLUGPAGE: PlugPageArrow(b.arg); break;
-    case A_PLUGOPEN:
+    case A_PLUGOPEN:   // (minimized: the screen it went back from)
         if (b.arg >= 0 && b.arg < s_plugN && s_plug[b.arg].ns)
-            PlugOpen(s_plug[b.arg], 0);
+            PlugOpen(s_plug[b.arg], s_plug[b.arg].minS1 > 0 && s_plug[b.arg].minS1 <= s_plug[b.arg].ns ?
+                                    s_plug[b.arg].minS1 - 1 : 0);
         break;
     case A_USERWG:   // a user widget's tap (an add-on's: to the add-on)
         if (b.arg >= s_uwCount) {   // (an add-on's on their list: arg - s_uwCount)
