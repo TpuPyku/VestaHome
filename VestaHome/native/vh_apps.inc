@@ -817,6 +817,12 @@ static void HideOthers(HWND front)
     }
     s_raisedCount = 0;
     VLog(L"MUTE дважды: окон убрано %d", n);
+    if (n && s_plugVoice) {   // an add-on hidden with the voice channel held (DoomCE, HU 2026-12-20: the knob and the
+        if (!s_voice)         // wheel keys stayed the navigator's till the restart) - let go here too
+            NaviVoice(false);
+        s_plugVoice = false;
+        VLog(L"MUTE дважды: голос навигации дополнения отпущен");
+    }
 }
 
 // A raised program stuck on top (sheet 22: Navitel's exit - its process stayed, at 0 % CPU, its window over all,
