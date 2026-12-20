@@ -82,6 +82,10 @@ PLAN = (
     # map and speed cameras, its recorded sounds (Sounds) beside the exe (no boot.txt, logs, ini, bench files)
     (os.path.join(ROOT, 'CityChase', 'CityChase'), r'SDCard\CityChase',
         ('CityChase.exe', 'demo.vtp', 'demo_speedcam.txt', 'Sounds')),
+    # DoomCE: DOOM steered like CityChase (its own local repo, GPL-2, not a release yet - 2026-12-20); Freedoom's two
+    # WADs (DoomCE\tools\get_freedoom.py) and their licence beside the exe (no ini, logs, cfg, savegame)
+    (os.path.join(ROOT, 'DoomCE', 'DoomCE'), r'SDCard\DoomCE',
+        ('DoomCE.exe', 'freedoom1.wad', 'freedoom2.wad', 'FREEDOOM-COPYING.txt', 'FREEDOOM-CREDITS.txt')),
     # BoomboxCE: the open music player (its own local repo, 2026-12-19; VestaHome's add-on when it runs - started by
     # hand from the card); its icons, and BASS for CE (ARM) from its third_party into bass\ beside it
     (os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), r'SDCard\BoomboxCE', ('BoomboxCE.exe', 'Skin')),
