@@ -1323,6 +1323,26 @@ static void WTrafficPill(HDC dc, int x, int y, int ww, int hh)
         Disc(dc, x + ww - 17, y + 23, 5, d ? kInk : kLamp[w->state]);
 }
 
+// «Часы» (the user 2026-12-20: a clock of any size): the time as big as its box allows, the date under it when the box
+// is tall enough (clocklook.h); resized by the corner as any widget.
+static void WClock(HDC dc, int x, int y, int w, int h)
+{
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    Widget(dc, x, y, w, h, NULL, IC_CLOCK, A_NONE);
+    ClockLook c;
+    ClockLookOf(w, h, &c);
+    wchar_t s[48];
+    _snwprintf(s, 48, L"%d:%02d", t.wHour, t.wMinute);
+    T(dc, x + w / 2, y + c.timeY, s, c.timeSize, kText, 700, AL_MID, w - 2 * kClockPad);
+    if (!c.date)
+        return;
+    _snwprintf(s, 48, c.dateShort ? L"%d %s" : L"%d %s, %s", t.wDay, kMonths[(t.wMonth + 11) % 12],
+               kDays[t.wDayOfWeek % 7]);
+    s[47] = 0;
+    T(dc, x + w / 2, y + c.dateY, s, c.dateSize, kMuted, 400, AL_MID, w - 2 * kClockPad);
+}
+
 // "Перезагрузить ГУ" in Diagnostics (the user 2026-11-28: a unit whose knob is broken). Our only restart (kOffOn
 // elsewhere: after a warm one the next boot could hang on the logo) - asked first, saying so. The MCU's reset first
 // (SPApi_SendResetEvent(1), as Main.exe on its failure: the whole unit, as the knob's hold), the HAL's after 10 s.

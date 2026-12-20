@@ -739,7 +739,8 @@ static const WidgetDef kWidgets[WG_COUNT] = {
     { L"Сейчас играет · вертикальный", IC_MUSIC, L"Медиа", WMedia, 2, 4, 2, 4 },
     { L"Скорость", IC_NAV, L"GPS", WSpeedArc, 2, 2, 1, 1 }, { L"Погода · плашка", IC_CLOUD, L"Сеть", WWeatherPill, 2, 1, 2, 1 },
     { L"Поездка · плашка", IC_CAR, L"GPS/CAN/OBD", WTripPill, 1, 1, 1, 1 },
-    { L"Пробки · плашка", IC_WARN, L"Сеть", WTrafficPill, 1, 1, 1, 1 } };
+    { L"Пробки · плашка", IC_WARN, L"Сеть", WTrafficPill, 1, 1, 1, 1 },
+    { L"Часы", IC_CLOCK, L"Система", WClock, 2, 2, 1, 1 } };
 
 // Where a widget's data comes from (its word on "Добавить"): a built-in one's, an add-on's (src=, else its name;
 // VestaHome's own OBD2 ones "OBD2"), the user's own "Свой" (one kept by an add-on, "p:<add-on>.<id>" - OSMapsCE's

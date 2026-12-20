@@ -141,6 +141,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "btcmdlog.h"  // the Bluetooth commands and their outcome in the log
 #include "placepick.h" // where the unit is: the fix, the last place, the home point
 #include "themelist.h" // the themes: folders in VHContent\Skin
+#include "clocklook.h" // the clock widget in any size of its box
 #include "accentsel.h" // the accent tiles: the theme's own colour after the paints
 #include "musicpos.h"  // the music's place in its track over a restart (music.pos)
 #include "mutepause.h" // MUTE as a pause of the music, the video, the phone's music

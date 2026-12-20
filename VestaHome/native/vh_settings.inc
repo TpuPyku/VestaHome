@@ -10,12 +10,12 @@ static const char* kProvKey[W_COUNT] = { "openmeteo", "owm", "yandex" };   // an
 // The main screen's widgets (DrawHome's table follows them; the ini names them). The Dusk mockup's new ones (the user
 // 2026-12-11: new widgets, the old ones stay): the speed with its arc, the plates of the weather, the trip, the traffic.
 enum { WG_MEDIA, WG_SPEED, WG_RADIO, WG_WEATHER, WG_APPS, WG_TRIP, WG_CLIMATE, WG_DATE, WG_PHONE, WG_CAR, WG_NAVI,
-       WG_MEDIA2, WG_MEDIA3, WG_SPEED2, WG_WXPILL, WG_TRIPPILL, WG_TRAFPILL, WG_COUNT };
+       WG_MEDIA2, WG_MEDIA3, WG_SPEED2, WG_WXPILL, WG_TRIPPILL, WG_TRAFPILL, WG_CLOCK, WG_COUNT };
 static const wchar_t* kWgKey[WG_COUNT] = { L"media", L"speed", L"radio", L"weather", L"apps", L"trip", L"climate",
                                            L"date", L"phone", L"car", L"navi", L"media2", L"media3", L"speed2",
-                                           L"wxpill", L"trippill", L"trafpill" };
+                                           L"wxpill", L"trippill", L"trafpill", L"clock" };
 static const int kWgNew = 1 << WG_MEDIA2 | 1 << WG_MEDIA3 | 1 << WG_SPEED2 | 1 << WG_WXPILL | 1 << WG_TRIPPILL |
-                          1 << WG_TRAFPILL;   // hidden until asked for (an ini of before: its screen as it was)
+                          1 << WG_TRAFPILL | 1 << WG_CLOCK;   // hidden until asked for (an ini of before: its screen as it was)
 
 // The user's widgets (VHContent\VHWidgets\*.ini, UserWidgetsScan): ids after the built-in ones, keys
 // "u.<file name>". A script (MortScript) writes the data file, VestaHome only reads and draws it.
