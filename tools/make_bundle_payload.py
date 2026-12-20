@@ -54,10 +54,16 @@ PARTS = (
     # YaMapsCE: the finished map app (no key needed)
     ('doomce', ((os.path.join(ROOT, 'DoomCE', 'DoomCE'), 'SDMMC\\DoomCE',
                  ('DoomCE.exe', 'freedoom1.wad', 'freedoom2.wad', 'FREEDOOM-COPYING.txt', 'FREEDOOM-CREDITS.txt',
-                  'DoomCE-src.zip')),)),
+                  'LICENSE.txt', 'DoomCE-src.zip')),)),
     ('retroce', ((os.path.join(ROOT, 'RetroCE', 'RetroCE'), VHC + 'VHPlugins\\RetroCE',
                   ('RetroCE.exe', 'RetroMD.exe', 'VestaPad.dll', 'LICENSE.txt', 'LICENSE-MIT.txt',
-                   'COPYING-PicoDrive.txt', 'RetroCE-src.zip')),)),
+                   'COPYING-PicoDrive.txt', 'RetroCE-src.zip')),
+                 # its free test games on the memory card (the user 2026-12-21: «чтоб люди понимали куда класть ромы»):
+                 # ROMs\\NES, ROMs\\SEGA and the README with their licences and sources (the PC's saves left out)
+                 (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs'), 'SDMemory\\ROMs', ('README.txt',)),
+                 (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs', 'NES'), 'SDMemory\\ROMs\\NES', ('240pee.nes', 'thwaite.nes', 'nova.nes')),
+                 (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs', 'SEGA'), 'SDMemory\\ROMs\\SEGA',
+                  ('240pSuite.bin', 'minesweeper.bin', 'paper-io.bin', 'dragon_blaster.sms')))),
     ('boomboxce', ((os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), VHC + 'VHPlugins\\BoomboxCE', ('BoomboxCE.exe', 'Skin')),
                    (os.path.join(ROOT, 'BoomboxCE', 'third_party', 'bass-ce'), VHC + 'VHPlugins\\BoomboxCE\\bass',
                     ('bass.dll', 'bass_aac.dll', 'bassflac.dll', 'bassalac.dll', 'bassopus.dll', 'basswv.dll',

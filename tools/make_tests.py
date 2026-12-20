@@ -80,7 +80,7 @@ PLAN = (
     # map and speed cameras, its recorded sounds (Sounds) beside the exe (no boot.txt, logs, ini, bench files)
     (os.path.join(ROOT, 'CityChase', 'CityChase'), r'SDCard\CityChase',
         ('CityChase.exe', 'demo.vtp', 'demo_speedcam.txt', 'Sounds')),
-    # DoomCE: DOOM steered like CityChase (its own local repo, GPL-2, not a release yet - 2026-12-20); Freedoom's two
+    # DoomCE: DOOM steered like CityChase (its own local repo, GPL-3, not a release yet - 2026-12-20); Freedoom's two
     # WADs (DoomCE\tools\get_freedoom.py) and their licence beside the exe; the shareware DOOM
     # (doom1.wad v1.9, DoomCE\tools\get_doom1.py: only the test copy, not in git) (no ini, logs, cfg, savegame)
     (os.path.join(ROOT, 'DoomCE', 'DoomCE'), r'SDCard\DoomCE',
@@ -98,9 +98,10 @@ PLAN = (
     # where RetroCE looks for the player's own games (no ini, logs, saves)
     (os.path.join(ROOT, 'RetroCE', 'RetroCE'), r'ResidentFlash\VHContent\VHPlugins\RetroCE',
         ('RetroCE.exe', 'RetroMD.exe', 'VestaPad.dll')),
-    (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs'), r'SDCard\ROMs',
-        ('240pee.nes', 'thwaite.nes', 'nova.nes', '240pSuite.bin', 'minesweeper.bin', 'paper-io.bin',
-         'dragon_blaster.sms')),
+    (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs'), r'SDCard\ROMs', ('README.txt',)),
+    (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs', 'NES'), r'SDCard\ROMs\NES', ('240pee.nes', 'thwaite.nes', 'nova.nes')),
+    (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs', 'SEGA'), r'SDCard\ROMs\SEGA',
+        ('240pSuite.bin', 'minesweeper.bin', 'paper-io.bin', 'dragon_blaster.sms')),
 )
 
 
