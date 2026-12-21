@@ -471,7 +471,18 @@ static void OmAsk(double lat, double lon, bool here, Weather* w)
     if (here)
         wcscpy(w->place, L"по GPS");   // Open-Meteo gives no place name
     WxDay week[kWxDays];
-    WxWeekSet(week, WxWeekRead(day, week));
+    int n = WxWeekRead(day, week);
+    WxWeekSet(week, n);
+    // day and night of the current weather's day, not the first day given (VL15 2026-12-21: the day before shown)
+    const char* now = JsonAt(cur, "time");
+    int date = now && strlen(now) > 11 ? atoi(now + 1) * 10000 + atoi(now + 6) * 100 + atoi(now + 9) : 0;
+    for (int i = 0; i < n; i++)
+        if (week[i].date == date) {
+            w->tmax = week[i].tmax;
+            w->tmin = week[i].tmin;
+            wcscpy(w->rise, week[i].rise);
+            wcscpy(w->set, week[i].set);
+        }
     w->ok = 1;
     free(body);
 }

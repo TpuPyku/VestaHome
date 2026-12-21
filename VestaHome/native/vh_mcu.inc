@@ -789,6 +789,16 @@ static bool McuSend3(const char* name, int a, int b, int c)
     return true;
 }
 
+// Play, the next or the previous from a player while MUTE is on: the sound back, as the stock shell's players do
+// (⏮ ⏭ ▶ -> SPApi_SendRadioSKDeMute when muted; VL15 2026-12-21: our play ran on silent)
+static void MuteLift()
+{
+    if (s_mute <= 0)
+        return;
+    McuSend3("SPApi_SendRadioSKDeMute", 0, 0, 0);
+    VLog(L"MUTE снят: играть из плеера");
+}
+
 static bool McuSend6(const char* name, int a, int b, int c, int d, int e, int f)
 {
 #ifndef UNDER_CE

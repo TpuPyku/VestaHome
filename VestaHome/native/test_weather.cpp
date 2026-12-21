@@ -156,7 +156,14 @@ static const wchar_t kYaW[] =
     L"\"condition\":\"overcast\"}}},{\"date\":\"2026-12-12\",\"sunrise\":\"08:42\",\"sunset\":\"16:02\","
     L"\"parts\":{\"day_short\":{\"temp\":-3,\"temp_min\":-8,\"condition\":\"snow\"}}}]}";
 
-static char kOm[1024], kOwm[1024], kYa[1024];
+// (VL15 2026-12-21: "day and night of the day before" - the days begin with yesterday; now at 2026-12-11)
+static const wchar_t kOmPastW[] =
+    L"{\"current\":{\"time\":\"2026-12-11T00:30\",\"temperature_2m\":-5.6,\"weather_code\":3,\"wind_speed_10m\":2.4},"
+    L"\"daily\":{\"time\":[\"2026-12-10\",\"2026-12-11\"],\"weather_code\":[71,3],\"temperature_2m_max\":[1.2,-4.6],"
+    L"\"temperature_2m_min\":[-1.0,-9.4],\"sunrise\":[\"2026-12-10T08:54\",\"2026-12-11T08:55\"],"
+    L"\"sunset\":[\"2026-12-10T15:57\",\"2026-12-11T15:57\"]}}";
+
+static char kOm[1024], kOmPast[1024], kOwm[1024], kYa[1024];
 
 // In a process of its own (the week is written with the first weather only): Yandex's week into weather.dat
 static int YaWeek()
@@ -205,6 +212,7 @@ static int Child(const char* arg)   // this program again with arg: its exit cod
 int main(int argc, char** argv)
 {
     WideCharToMultiByte(CP_UTF8, 0, kOmW, -1, kOm, sizeof(kOm), NULL, NULL);
+    WideCharToMultiByte(CP_UTF8, 0, kOmPastW, -1, kOmPast, sizeof(kOmPast), NULL, NULL);
     WideCharToMultiByte(CP_UTF8, 0, kOwmW, -1, kOwm, sizeof(kOwm), NULL, NULL);
     WideCharToMultiByte(CP_UTF8, 0, kYaW, -1, kYa, sizeof(kYa), NULL, NULL);
     s_win = CreateWindow(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
@@ -288,6 +296,17 @@ int main(int argc, char** argv)
         Done();
         Check(s_asked == 1 && !strcmp(s_askedHost[0], "historical-forecast-api.open-meteo.com"),
               "Open-Meteo: the host that answered last asked first");
+    }
+    {   // Open-Meteo's days from the day before: day and night of the current weather's day
+        FileClear();
+        Reply r[1] = { { NET_OK, 200, kOmPast } };
+        Script(1, r);
+        WxConfig c = Cfg(W_OMETEO, L"", false, 53.5123, 49.4187, L"Дом");
+        WxRefresh(&c);
+        Done();
+        WxGet(&w);
+        Check(w.ok == 1 && w.tmax == -5 && w.tmin == -9 && !wcscmp(w.rise, L"8:55") && !wcscmp(w.set, L"15:57"),
+              "Open-Meteo: the days from yesterday - today's max, min, sun");
     }
     {   // by GPS
         s_hereSrc = PLACE_GPS, s_hereLat = 55.1, s_hereLon = 37.2;

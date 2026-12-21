@@ -1433,6 +1433,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
             Sleep(250);
         while (!FindVesta(vh0) && GetTickCount() - t0 < 20000)
             Sleep(250);
+        // the update's job and the logs' switch are on \SDMMC (VL15 2026-12-21: it came up after us - the job unseen,
+        // no update, every boot; the lines up to here lost)
+        HuPath(sd, L"\\SDMMC");
+        while (!There(sd) && GetTickCount() - t0 < 8000)
+            Sleep(250);
         Log(L"тома: SD %s, VestaHome %s (через %u мс)", There(sd) ? L"есть" : L"нет", FindVesta(vh0) ? vh0 : L"не найден",
             GetTickCount() - t0);
     }

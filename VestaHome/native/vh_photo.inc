@@ -817,9 +817,9 @@ static void DoActionOn(const Btn& b)
     case A_CANRECMARK: CanRecMark(b.arg); Redraw(); break;
     case A_CANRECCLOSE: CanRecFailClose(); Redraw(); break;
     case A_MCULOG:   McuLogToggle(); break;
-    case A_PLAY:     PlayerToggle(); break;
-    case A_PREVTRK:  PlayerPrev(); break;
-    case A_NEXTTRK:  PlayerStep(1, false); break;
+    case A_PLAY:     if (!PlayerPlaying()) MuteLift(); PlayerToggle(); break;
+    case A_PREVTRK:  MuteLift(); PlayerPrev(); break;
+    case A_NEXTTRK:  MuteLift(); PlayerStep(1, false); break;
     case A_SEEK:     PlayerSeek(b.arg); break;
     case A_SHUFFLE:  s_cfg.shuffle = !s_cfg.shuffle; PlayerReorder(); SaveCfg(); break;
     case A_REPEAT:   s_cfg.repeat = RepeatNext(s_cfg.repeat); SaveCfg(); break;
@@ -849,6 +849,8 @@ static void DoActionOn(const Btn& b)
             if (BtGet(&bt, NULL))
                 want = b.arg == BT_CMD_PLAY || !BtPlayingNow(bt) ? 1 : 0;
         }
+        if (want == 1 || b.arg == BT_CMD_NEXT || b.arg == BT_CMD_PREV)
+            MuteLift();
         BtCmd(b.arg);
         BtMusicSoon(want);
         break;
@@ -980,9 +982,9 @@ static void DoActionOn(const Btn& b)
     case A_MUP:      MusicUp(b.arg != 0); break;
     case A_VFILE:    VidPick(b.arg); break;
     case A_VUP:      VidUp(b.arg != 0); break;
-    case A_VPLAY:    VidToggle(); break;
-    case A_VPREV:    VidStep(-1); break;
-    case A_VNEXT:    VidStep(1); break;
+    case A_VPLAY:    if (s_vidState != VID_PLAYING) MuteLift(); VidToggle(); break;
+    case A_VPREV:    MuteLift(); VidStep(-1); break;
+    case A_VNEXT:    MuteLift(); VidStep(1); break;
     case A_VFULL:    s_vidFull = !s_vidFull; break;
     case A_NRPLAY:   NetToggle(); break;
     case A_NRSTEP:   NetStep(b.arg); break;
@@ -1404,9 +1406,9 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
     switch (MediaStepWhat(s_netOn, PlayerPlaying(), s_vidState == VID_PLAYING || s_vidState == VID_PAUSED,
                           AddonSoundPlug() >= 0, src, s_plCount > 0)) {
     case MS_NET:   NetStep(dir); break;
-    case MS_MUSIC: dir > 0 ? PlayerStep(1, false) : PlayerPrev(); break;   // (stopped at the list's end: round)
-    case MS_VIDEO: VidStep(dir); break;   // the next / previous video (the user 2026-12-09: a short press; no hold)
-    case MS_BT:    BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV); break;
+    case MS_MUSIC: MuteLift(); dir > 0 ? PlayerStep(1, false) : PlayerPrev(); break;   // (stopped at the list's end: round)
+    case MS_VIDEO: MuteLift(); VidStep(dir); break;   // the next / previous video (the user 2026-12-09: a short press; no hold)
+    case MS_BT:    MuteLift(); BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV); break;
     case MS_RADIO: RadioPresetStep(dir); break;
     case MS_ADDON: AddonKey(dir); break;   // (an add-on's own music: BoomboxCE)
     }
