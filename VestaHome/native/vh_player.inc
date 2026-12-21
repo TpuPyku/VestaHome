@@ -46,6 +46,8 @@ static struct {
     BassErrFn        error;
     TagsReadFn       tags;
     BassStreamUserFn streamUser;
+    BassErrFn        freeAll;   // BASS_Free
+    DWORD            initTick;  // BASS_Init's (the output renewed: BassRenew)
 } s_bass;
 
 // Only one of the music, the internet radio and the video plays: each one starting stops / pauses the others.
@@ -103,6 +105,7 @@ static bool BassLoad()
     s_bass.setSync = (BassSyncFn)BASS_PROC("BASS_ChannelSetSync");
     s_bass.error = (BassErrFn)BASS_PROC("BASS_ErrorGetCode");
     s_bass.streamUser = (BassStreamUserFn)BASS_PROC("BASS_StreamCreateFileUser");
+    s_bass.freeAll = (BassErrFn)BASS_PROC("BASS_Free");
     if (!s_bass.init || !s_bass.streamFile || !s_bass.play || !s_bass.active || !s_bass.getLength ||
         !s_bass.getPos || !s_bass.setPos || !s_bass.b2s || !s_bass.streamFree || !s_bass.pause || !s_bass.error) {
         s_bass.state = -1;
@@ -120,6 +123,7 @@ static bool BassLoad()
         VLog(L"плеер: BASS_Init ошибка %d", s_bass.error());
         return false;
     }
+    s_bass.initTick = GetTickCount();
     static const wchar_t* plugins[6] = { L"bass_aac.dll", L"bassflac.dll", L"bassalac.dll", L"bass_mpc.dll",
                                          L"bassopus.dll", L"basswv.dll" };
     int loaded = 0;
@@ -313,6 +317,22 @@ static void PlayerStopStream()
     }
 }
 
+// The output renewed between tracks (VL15 2026-12-21: in three boots the track changes died ~51 min after BASS_Init -
+// the end never came, a new stream never played; 2^27 samples at 44.1 kHz = 50.7 min - a counter in BASS CE or the
+// wave driver, likely): past 40 min BASS freed and started again while nothing of ours plays (a short gap).
+static bool BassRenew()
+{
+    if (!s_bass.freeAll || GetTickCount() - s_bass.initTick < 40 * 60000)
+        return true;
+    s_bass.freeAll();
+    bool ok = s_bass.init(-1, 44100, 0, s_wnd, NULL) != 0;
+    s_bass.initTick = GetTickCount();
+    VLog(L"плеер: звуковой выход обновлён (40 мин с BASS_Init)%s", ok ? L"" : L" - BASS_Init НЕ удался");
+    if (!ok)
+        s_bass.state = -2;
+    return ok;
+}
+
 // at: the place to start from, s (the remembered track's music.pos; musicpos.h MusicPosStart)
 static bool PlayerPlay(int i, int at = 0)
 {
@@ -325,6 +345,8 @@ static bool PlayerPlay(int i, int at = 0)
     VidPauseForAudio();
     AddonSoundTaken();
     PlayerStopStream();
+    if (!BassRenew())
+        return false;
     wchar_t path[MAX_PATH];
     _snwprintf(path, MAX_PATH, L"%s%s", s_plDir, s_pl[i]);
     s_plCur = i;
@@ -349,7 +371,8 @@ static bool PlayerPlay(int i, int at = 0)
         s_bass.setPos(s_chan, (QWORD)((double)lenB * s_cfg.musicPos / lenS), 0);
         VLog(L"плеер: %s - с места %d:%02d", s_pl[i], s_cfg.musicPos / 60, s_cfg.musicPos % 60);
     }
-    s_bass.play(s_chan, FALSE);
+    if (!s_bass.play(s_chan, FALSE))   // (VL15: the starts that failed left no trace)
+        VLog(L"плеер: %s не запустился, BASS %d", s_pl[i], s_bass.error());
     MediaSource();
     PlayerReadTags();
     wcscpy(s_cfg.musicDir, s_plDir);
