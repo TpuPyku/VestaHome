@@ -3107,6 +3107,9 @@ static int VhArm()
 // its update screen (the flag armed).
 static void SilentLoaderArm()
 {
+    // (HU 2026-12-22: without the paths g_stubSrc was empty - the loader always "other", "stub on" armed on every
+    // silent update, the second restart asked and the stub's 3 minutes waited out)
+    SetPaths();
     int stubJob, proxyJob;
     SetupJobs(&stubJob, &proxyJob);
     if (!stubJob)
