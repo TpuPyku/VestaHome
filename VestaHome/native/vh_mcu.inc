@@ -815,7 +815,7 @@ static bool McuSend6(const char* name, int a, int b, int c, int d, int e, int f)
     return true;
 }
 
-static bool McuSend0(const char* name)
+static bool McuSend0(const char* name, bool log = true)
 {
 #ifndef UNDER_CE
     if (DemoMcuCall(name, 0, 0, 0))
@@ -827,7 +827,8 @@ static bool McuSend0(const char* name)
         return false;
     }
     f();
-    VLog(L"mcu: %S()", name);
+    if (log)
+        VLog(L"mcu: %S()", name);
     return true;
 }
 
@@ -845,7 +846,9 @@ static void MachineAsk()
     if (McuState(&attach, &wraps) <= 0 || (s_asked && GetTickCount() - s_asked < every))
         return;
     s_asked = GetTickCount();
-    McuSend0("SPApi_SendRadioRequestProductInfo");
+    static int s_asks;   // logged: the first 3 and every 30th (a silent MCU: 6 lines a minute before, 2026-12-22)
+    s_asks++;
+    McuSend0("SPApi_SendRadioRequestProductInfo", s_asks <= 3 || s_asks % 30 == 0);
 }
 
 static void MachineKnown()

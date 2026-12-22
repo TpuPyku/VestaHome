@@ -539,6 +539,10 @@ static void YaAsk(double lat, double lon, bool here, const char* key, Weather* w
     free(body);
 }
 
+// The last error logged ("" - the last answer was ok): the same error again (no place for an hour) is not logged
+// again, nor its request (2026-12-22: 3 lines every 5 min before)
+static wchar_t s_wxLogged[80];
+
 // The request's end: new weather kept (weather.dat written when the day changed, or 3 hours on), or the error
 static void WxStore(Weather w, int prov)
 {
@@ -561,7 +565,9 @@ static void WxStore(Weather w, int prov)
     LeaveCriticalSection(&s_wxCs);
     if (!w.ok)
         WxDayChanged();
-    VLog(L"погода: %s %s", w.ok ? L"ok" : L"ошибка", w.ok ? w.place : w.err);
+    if (w.ok || wcscmp(w.err, s_wxLogged))
+        VLog(L"погода: %s %s", w.ok ? L"ok" : L"ошибка", w.ok ? w.place : w.err);
+    wcscpy(s_wxLogged, w.ok ? L"" : w.err);
 }
 
 struct WxAt {
@@ -601,12 +607,15 @@ static void WxAsk(const WxConfig& c, const WxAt& at, Weather* w)
 
 static DWORD WINAPI WeatherThread(LPVOID)
 {
-    VLog(L"поток погоды: id %08X", (unsigned)GetCurrentThreadId());
+    bool again = s_wxLogged[0] != 0;
+    if (!again)
+        VLog(L"поток погоды: id %08X", (unsigned)GetCurrentThreadId());
     Weather w;
     memset(&w, 0, sizeof(w));
     const WxConfig& c = s_wxReq;
     WxAt at = WxPlace(c);
-    VLog(L"погода: запрос, провайдер %d, %s", c.prov, at.here ? L"по GPS" : at.home ? L"дом" : L"по адресу");
+    if (!again)
+        VLog(L"погода: запрос, провайдер %d, %s", c.prov, at.here ? L"по GPS" : at.home ? L"дом" : L"по адресу");
     WxAsk(c, at, &w);
     WxStore(w, c.prov);
     s_wxBusy = 0;

@@ -1125,9 +1125,9 @@ static int McuHost()
         }
         RingFlush();
         CardsTell();   // a card put in / taken out: the MCU is told (its sources)
-        Log(L"mcu: хост жив, всего %d", (int)s_ringPos);
-        if (GetTickCount() - s_cntTick >= 60000) {
+        if (GetTickCount() - s_cntTick >= 60000) {   // (2026-12-22: was every second, 5 MB a day)
             s_cntTick = GetTickCount();
+            Log(L"mcu: хост жив, всего %d", (int)s_ringPos);
             wchar_t b[280];
             int k = _snwprintf(b, 280, L"mcu: входящих за минуту:");
             for (int i = 0; i < (int)s_cntN && k < 250; i++)
