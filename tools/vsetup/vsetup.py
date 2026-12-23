@@ -22,7 +22,7 @@ import vbundle    # noqa: E402
 
 APP = 'VestaHome-Setup'
 RELEASE = '2.0'
-TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Логотипы радиостанций',
+TITLES = {'bootvideo': 'Ролик при загрузке ГУ (заменит свой boot.mpg)', 'widgets': 'Примеры виджетов', 'radiologos': 'Логотипы радиостанций',
           'vestaauto': 'Android Auto (VestaAuto)', 'vestatrip': 'Бортовой компьютер (VestaTrip)',
           'osmapsce': 'OSMapsCE — карты (программа)', 'vestafiles': 'Файлы и Блокнот (VestaFiles)',
           'citychase': 'Игра CityChase (погоня, только на стоянке)',

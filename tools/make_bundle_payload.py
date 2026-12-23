@@ -33,6 +33,9 @@ def theme_names(folder):
 PARTS = (
     # the themes (the user 2026-12-05): VHContent\\Skin\\<theme>, picked in the PC program or VestaHome's "Тема"
     ('themes', ((THEMES, VHC + 'Skin', theme_names(THEMES)),)),
+    # the boot animation (VestaStub's bootvid.h), with the car maker's emblem: in the set for everyone, a part one can
+    # leave out (the user 2026-12-23); the file is not in the repo
+    ('bootvideo', ((os.path.join(ROOT, 'VestaHome_extra', 'skin', 'bootanim'), VHC.rstrip('\\'), ('boot.mpg',)),)),
     ('widgets', ((os.path.join(VH, 'VestaWidgets'), VHC + 'VHWidgets',
                   ('README.txt', 'demo.ini', 'demo.txt', 'navi.ini', 'navi.mscr', 'probki.ini', 'assistant.ini')),)),
     ('radiologos', ((os.path.join(VH, 'VestaHome', 'VHContent'), VHC.rstrip('\\'), ('RadioLogos',)),)),

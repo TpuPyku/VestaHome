@@ -2087,7 +2087,7 @@ struct BundleIter { const char* p; const char* end; bool in; };
 static const wchar_t* BundlePartTitle(const char* id, wchar_t* buf, int cap)
 {
     static const struct { const char* id; const wchar_t* title; } k[] = {
-        { "themes", L"темы оформления" },
+        { "themes", L"темы оформления" }, { "bootvideo", L"ролик при загрузке" },
         { "widgets", L"виджеты" }, { "radiologos", L"логотипы радио" }, { "vestaauto", L"Android Auto (VestaAuto)" },
         { "vestatrip", L"бортовой компьютер (VestaTrip)" }, { "osmapsce", L"карты OSMapsCE" },
         { "vestafiles", L"файлы и заметки (VestaFiles, VestaNote)" },
