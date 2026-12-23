@@ -946,8 +946,12 @@ static void OnGuardTimer()
         return;
     }
     LogNewWindows();
-    if (GetForegroundWindow() == s_wnd || RvcShown())   // (the rear camera's: nothing over it - HU 2026-10-31, OSMapsCE
-        return;                                       // raised here covered the camera, not taking the focus)
+    DWORD fgPid = 0;
+    HWND fg = GetForegroundWindow();
+    if (fg)
+        GetWindowThreadProcessId(fg, &fgPid);
+    if (!GuardRaises(fg == s_wnd, RvcShown(), fgPid == s_guardPid, PlugOwnsPid(fgPid)))
+        return;
     if (GuardStuck())
         return;
     Guarded g;

@@ -105,6 +105,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "mdm.h"       // VestaModem: the operators' presets (Settings -> Network)
 #include "saverink.h"   // the screen saver's text dimmed at night (vh_diag.inc)
 #include "vhseen.h"     // VestaHome seen (drawn) with another program's small window in front
+#include "guardup.h"    // when a started program's windows are raised
 #include "navimix.h"    // Navitel's voice over the radio, as navione
 #include "canrec.h"     // the CAN panel's COM3 recorded (branch canrec)
 #include "com3.h"       // its thread: the recording, the bridge (vh_canrec.inc)

@@ -579,8 +579,21 @@ static void HomeStateKeep()
     HomeGridText();
 }
 
+// OSMapsCE's widget came: ours of the same key (OsmWidgetAppend's, the last of s_uw) off the list. Both kept (since
+// 2026-12-13), ours stayed in its place drawing nothing and the map went to another page (HU vhc24 2026-12-21).
+static void OsmWidgetDrop()
+{
+    Plugin* p = OsmPlug();
+    if (!p || !p->nw || !s_uwCount || wcscmp(s_uw[s_uwCount - 1].key, kOsmKey))
+        return;
+    EnterCriticalSection(&s_uwCs);
+    s_uwCount--;
+    LeaveCriticalSection(&s_uwCs);
+}
+
 static void PlugWgRefresh()   // the list's add-on part again, the order, hidden ones and places from the texts
 {
+    OsmWidgetDrop();
     PlugWgRefs();
     HomeWidgetsLoad(s_cfg.homeRaw);
     if (s_screen == S_WGEDIT) {   // (arranging: "Как было" by the ids of now)
