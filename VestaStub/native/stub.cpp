@@ -43,6 +43,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "callroute.h"
 #include "stubcount.h"   // when VestaHome is given up for the stock shell
+#include "bootvid.h"     // the boot animation
 #include "stubhang.h"    // VestaHome alive but hung: ended, counted as a fall
 #include "panelstub.h"   // in place of the CAN panel's can_panel.exe
 #include "clockfix.h"   // (VestaHome's native\: the MCU's clock without its date)
@@ -81,7 +82,10 @@ static bool There(const wchar_t* p)
 // the stock shell's own NEW_LOGO.PNG on the unit.
 static volatile bool s_splashEnd;
 static HBITMAP s_splashBmp;
+static DWORD*  s_splashPx;    // its pixels, 0x00RRGGBB, top down
 static int     s_splashDot;
+static bool    s_splashVid;   // the animation plays (no dots, the picture is its frame)
+static bool    s_splashTap;
 
 static void SplashGlow(DWORD* px);
 static bool SplashLoad(const wchar_t* path, bool glow);
@@ -123,6 +127,24 @@ static bool SplashPick()
     return false;
 }
 
+static bool SplashDib()   // s_splashBmp: a black 800 x 480 one
+{
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = 800;
+    bi.bmiHeader.biHeight = -480;   // top down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = NULL;
+    s_splashBmp = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    s_splashPx = (DWORD*)bits;
+    if (s_splashBmp)
+        memset(bits, 0, 800 * 480 * 4);
+    return s_splashBmp != NULL;
+}
+
 static bool SplashLoad(const wchar_t* path, bool glow)   // the picture into an 800 x 480 DIB (centred, cut)
 {
     HANDLE f = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
@@ -137,19 +159,9 @@ static bool SplashLoad(const wchar_t* path, bool glow)   // the picture into an 
     free(data);
     if (!px)
         return false;
-    BITMAPINFO bi;
-    memset(&bi, 0, sizeof(bi));
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = 800;
-    bi.bmiHeader.biHeight = -480;   // top down
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    void* bits = NULL;
-    s_splashBmp = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (s_splashBmp && bits) {
-        DWORD* dst = (DWORD*)bits;
-        memset(dst, 0, 800 * 480 * 4);
+    SplashDib();
+    if (s_splashBmp) {
+        DWORD* dst = s_splashPx;
         int ox = (w - 800) / 2, oy = (h - 480) / 2;
         for (int y = 0; y < 480; y++) {
             int sy = y + oy;
@@ -245,7 +257,8 @@ static LRESULT CALLBACK SplashProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT r = { 0, 0, 800, 480 };
             FillRect(mem, &r, (HBRUSH)GetStockObject(BLACK_BRUSH));
         }
-        SplashDots(mem);
+        if (!s_splashVid)
+            SplashDots(mem);
         BitBlt(dc, 0, 0, 800, 480, mem, 0, 0, SRCCOPY);
         SelectObject(mem, ob);
         DeleteObject(buf);
@@ -255,10 +268,13 @@ static LRESULT CALLBACK SplashProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_TIMER: {
         HWND vh = FindWindow(L"VestaHome_Wnd", NULL);
-        if (s_splashEnd || (vh && IsWindowVisible(vh)) || FindWindow(NULL, L"RadioCommWindow") || wp == 2) {
+        if (BootPicGone(s_splashVid, vh && IsWindowVisible(vh), s_splashEnd || FindWindow(NULL, L"RadioCommWindow"),
+                        s_splashTap, wp == 2)) {
             DestroyWindow(hwnd);
             return 0;
         }
+        if (s_splashVid)
+            return 0;
         s_splashDot++;
         if ((s_splashPick < 0 || s_splashPick == kSplashStock) && SplashPick()) {   // the card came: ours
             InvalidateRect(hwnd, NULL, FALSE);
@@ -268,6 +284,9 @@ static LRESULT CALLBACK SplashProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         InvalidateRect(hwnd, &r, FALSE);
         return 0;
     }
+    case WM_LBUTTONDOWN:   // the animation skipped
+        s_splashTap = s_splashVid;
+        return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -275,9 +294,80 @@ static LRESULT CALLBACK SplashProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
+// ---- the boot animation (the user 2026-12-23; bootvid.h): \ResidentFlash\VHContent\boot.mpg (800 x 480 MPEG-1) in
+// place of the boot picture, to its end, VestaHome loading behind it; its last frame stays (with the dots) if VestaHome
+// is not up yet. VestaHome's camera and call windows come over it (topmost too). No file - the picture as before.
+static const wchar_t kBootVid[] = L"\\ResidentFlash\\VHContent\\boot.mpg";
+
+static int BootFileRead(void* user, unsigned char* buf, int cap)
+{
+    DWORD got = 0;
+    return ReadFile((HANDLE)user, buf, cap, &got, NULL) ? (int)got : 0;
+}
+
+static bool SplashPump()   // the window's messages; false - it is gone
+{
+    MSG m;
+    while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) {
+        if (m.message == WM_QUIT)
+            return false;
+        DispatchMessage(&m);
+    }
+    return true;
+}
+
+static bool SplashPlay(HWND w, BootVid* v)   // false - the window went meanwhile
+{
+    double fps = BootVidFps(v);
+    DWORD t0 = GetTickCount();
+    int n = 0, shown = 0;
+    bool alive;
+    while ((alive = SplashPump()) == true) {
+        int step = BootVidStep(GetTickCount() - t0, n, fps, 14000);
+        if (step == BV_WAIT) {
+            Sleep(3);
+            continue;
+        }
+        if (step == BV_END || !BootVidNext(v, step == BV_SHOW ? (unsigned*)s_splashPx : NULL))
+            break;
+        n++;
+        if (step == BV_SHOW) {
+            shown++;
+            InvalidateRect(w, NULL, FALSE);
+            UpdateWindow(w);
+        }
+    }
+    Log(L"загрузка: ролик - кадров %d, показано %d, %u мс%s", n, shown, GetTickCount() - t0, alive ? L"" : L", прерван");
+    return alive;
+}
+
+static BootVid* SplashVidOpen(HANDLE* f)
+{
+    wchar_t path[MAX_PATH];
+    HuPath(path, kBootVid);
+    *f = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (*f == INVALID_HANDLE_VALUE)
+        return NULL;
+    BootVid* v = BootVidOpen(BootFileRead, *f);
+    if (v && SplashDib())
+        return v;
+    if (v)
+        BootVidClose(v);
+    else
+        Log(L"загрузка: %s - не MPEG-1 800x480", kBootVid);
+    CloseHandle(*f);
+    return NULL;
+}
+
 static DWORD WINAPI SplashThread(LPVOID)
 {
-    SplashPick();   // whatever is there now: at the very start the built-in card often is not yet
+    HANDLE vf;
+    BootVid* vid = SplashVidOpen(&vf);
+    s_splashVid = vid != NULL;
+    if (vid)
+        s_splashPick = 0;   // (no picture in its place)
+    else
+        SplashPick();   // whatever is there now: at the very start the built-in card often is not yet
     WNDCLASS wc;
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = SplashProc;
@@ -290,8 +380,17 @@ static DWORD WINAPI SplashThread(LPVOID)
         return 0;
     SetTimer(w, 1, 300, NULL);
     SetTimer(w, 2, 90000, NULL);   // at the most
+    bool alive = true;
+    if (vid) {
+        alive = SplashPlay(w, vid);
+        s_splashVid = false;
+        BootVidClose(vid);
+        CloseHandle(vf);
+        if (alive)
+            PostMessage(w, WM_TIMER, 1, 0);   // (VestaHome up already: gone now)
+    }
     MSG m;
-    while (GetMessage(&m, NULL, 0, 0))
+    while (alive && GetMessage(&m, NULL, 0, 0))
         DispatchMessage(&m);
     if (s_splashBmp)
         DeleteObject(s_splashBmp);

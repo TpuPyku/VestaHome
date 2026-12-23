@@ -46,6 +46,8 @@ PLAN = (
     # VestaHome's themes, a folder each (the user 2026-12-05; picked in "Настройки -> Экран -> Тема")
     (os.path.join(V, 'VestaHome', 'themes'), r'ResidentFlash\VHContent\Skin',
         ('Blue Mist',)),
+    # the boot animation (VestaStub bootvid.h; the user 2026-12-23): with the car maker's emblem - not in the repo
+    (os.path.join(ROOT, 'VestaHome_extra', 'skin', 'bootanim'), r'ResidentFlash\VHContent', ('boot.mpg',)),
     # the user widgets' examples and their guide (VestaHome reads \ResidentFlash\VHContent\VHWidgets\*.ini)
     (os.path.join(V, 'VestaHome', 'VestaWidgets'), r'ResidentFlash\VHContent\VHWidgets',
         ('README.txt', 'demo.ini', 'demo.txt', 'navi.ini', 'navi.mscr', 'probki.ini', 'assistant.ini')),
