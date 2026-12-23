@@ -3193,6 +3193,7 @@ static void BootRun()
     wchar_t dir[MAX_PATH], jobPath[MAX_PATH], m[256];
     char jb[64];
     int fb, haveJob = 0, canrec = 0, allOk = 1;
+    bool resetComing = false;
 
     SetPaths();                      // g_ownDir = the SD root this exe runs from
     Join(dir, g_ownDir, kBootSub);
@@ -3283,6 +3284,7 @@ static void BootRun()
         } else if (strstr(jb, "install")) {
             rc = DoInstall(logging, force);   // (1: the MCU reset is on its way - the result may not get written)
             allOk &= rc != 0;
+            resetComing = rc == 1;
             if (rc == 2) {
                 // no MCU reset: rather than wait for the heartbeat timeout, start Main.exe
                 // again - with the flag gone it is a normal boot, now on the proxy
@@ -3328,10 +3330,9 @@ static void BootRun()
         }
     }
 
-    // Main.exe still alive and no shell = nothing was killed (refused before the swap):
-    // Main.exe went down its update branch and will not start the shell itself.
-    if (ProcExists(kMain) == 1 && ProcExists(kShell) != 1) {
-        LogMsg(L"boot: nothing touched -> starting the shell");
+    // Main.exe went down its update branch and will not start the shell itself (it may have ended by now).
+    if (BootStartsShell(ProcExists(kShell), resetComing)) {
+        LogMsg(ProcExists(kMain) == 1 ? L"boot: no shell yet -> starting it" : L"boot: no shell, Main.exe gone -> starting it");
         StartSession(canrec != 0);
     }
 }

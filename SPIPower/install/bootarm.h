@@ -101,6 +101,14 @@ inline int SessionStartWhat(bool initExists, bool canrecJob)
     return initExists && !canrecJob ? START_INIT : START_SHELL;
 }
 
+// The end of the boot run: start the session ourselves? shellUp: 1 up, 0 not, -1 unknown; resetComing: the proxy's
+// install asked the MCU for a reset. Main.exe does not matter: it ends once it has started SwDnl.exe and never starts
+// the shell after it (the desk unit 2026-12-22, testers' logs: the logo till the MCU's reset, without the MCU for good).
+inline bool BootStartsShell(int shellUp, bool resetComing)
+{
+    return shellUp == 0 && !resetComing;
+}
+
 // Init.exe would not start (the tester 2026-11-27: err 87): we do its work - the shell, then the panel as it would:
 // its exe there and no SwUpdate.flag.
 inline bool InitFallbackPanel(bool panelExists, bool updateFlag)

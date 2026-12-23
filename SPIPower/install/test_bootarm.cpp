@@ -96,6 +96,12 @@ static void SessionChecks()
     Check(InitFallbackPanel(true, false), "Init.exe failed: the panel after the shell");
     Check(!InitFallbackPanel(false, false), "no can_panel.exe: no panel");
     Check(!InitFallbackPanel(true, true), "SwUpdate.flag there: no panel (as Init.exe)");
+    // the end of the boot run (the desk unit 2026-12-22: Main.exe gone by then, nobody started the shell - the logo
+    // for good without the MCU's reset)
+    Check(BootStartsShell(0, false), "no shell: started, Main.exe alive or not");
+    Check(!BootStartsShell(1, false), "the shell up (the rollback started it): not twice");
+    Check(!BootStartsShell(-1, false), "no toolhelp, unknown: not started twice");
+    Check(!BootStartsShell(0, true), "the MCU reset on its way: left alone");
 }
 
 static void ResultChecks()
