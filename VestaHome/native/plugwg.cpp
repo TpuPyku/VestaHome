@@ -184,6 +184,12 @@ bool PwImageTap(int rx, int ry, int iw, int ih, int* x, int* y)
     return *x >= 0 && *y >= 0 && *x < iw && *y < ih;
 }
 
+void PwImageSize(int w, int h, int* iw, int* ih)
+{
+    *iw = w - 2 * kPwImX < 16 ? 16 : w - 2 * kPwImX;
+    *ih = h - kPwImY - kPwImX < 16 ? 16 : h - kPwImY - kPwImX;
+}
+
 void PwNumText(float v, wchar_t* out, int cap)
 {
     long t = (long)floor(v * 10 + 0.5f), a = t < 0 ? -t : t;   // tenths

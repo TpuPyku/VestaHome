@@ -221,6 +221,12 @@ static void TestImageTap()
     Check(!PwImageTap(508, 100, 500, 120, &x, &y) && !PwImageTap(100, 164, 500, 120, &x, &y), "right of it, under it: no");
     Check(!PwImageTap(7, 100, 500, 120, &x, &y) && !PwImageTap(100, 30, 500, 120, &x, &y), "left of it, the caption: no");
     Check(!PwImageTap(-1000, -1000, 500, 120, &x, &y), "no tap (a list's): no");
+    PwImageSize(453, 198, &x, &y);
+    Check(x == 437 && y == 146, "the picture's size: the widget's, less its caption and edges");
+    PwImageSize(32, 68, &x, &y);
+    Check(x == 16 && y == 16, "the smallest exactly");
+    PwImageSize(10, 10, &x, &y);
+    Check(x == 16 && y == 16, "no room: the smallest");
 }
 
 static void TestGauge()

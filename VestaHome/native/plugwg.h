@@ -36,6 +36,8 @@ void PwGaugeLayout(int x, int y, int w, int h, const wchar_t* v, bool unit, PwWi
 // widget's corner: the point in the picture into x, y (plugin-api.md 4.1, taps=1); false - outside it (or no tap).
 enum { kPwImX = 8, kPwImY = 44 };
 bool PwImageTap(int rx, int ry, int iw, int ih, int* x, int* y);
+// The picture's size in a widget of w x h: what is left under its caption, 8 px around (16 x 16 at least).
+void PwImageSize(int w, int h, int* iw, int* ih);
 
 void PwNumText(float v, wchar_t* out, int cap);    // "7,4", "2566", "-40": one decimal at most, a comma
 void PwSpanText(int s, wchar_t* out, int cap);     // the chart's period: "45 с", "10 мин", "1 ч", "1 ч 30 мин"

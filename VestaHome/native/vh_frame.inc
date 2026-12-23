@@ -430,8 +430,15 @@ static int SlideTop()   // under what stays: the radio's frequency panel, the ta
     }
 }
 
-static int SlideLeft()   // right of what stays: the settings' tiles
+static bool SlideTall()   // the main screen with its bar on the left (screen.bar): down to the screen's bottom (the
+{                         // user 2026-12-23: the rows of the bottom bar, not there now, stood still under a turning page)
+    return s_screen == S_HOME && BarLeft();
+}
+
+static int SlideLeft()   // right of what stays: the settings' tiles, the main screen's bar on the left
 {
+    if (SlideTall())
+        return 94;   // (the bar 12..88, the widgets from 100)
     return s_screen == S_BT_PAIRED || s_screen == S_WIFI_SAVED ? 244 : 0;
 }
 
@@ -441,6 +448,8 @@ static int SlideBottom()   // above the page dots (396), the dock and the bottom
         return PhotoFull() ? 480 : 398;   // over its dock
     if (s_screen == S_TASKS)
         return 406;   // (its 4th row ends at 404; no dots)
+    if (SlideTall())
+        return 468;   // (the widgets' end; the dots at 472)
     return 392;
 }
 

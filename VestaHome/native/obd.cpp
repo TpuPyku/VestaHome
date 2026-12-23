@@ -431,8 +431,20 @@ static bool Monitor(HANDLE h, int id)   // false: the link lost
     return ok;
 }
 
-// ---- The adapter lent to another program (vobdgw.h, VestaTrip): its question n to the unit it names, the answer's
-// lines back as frames; the adapter pointed at a unit again only when it changes (*setFor: req << 12 | ans)
+// ---- The adapter lent to another program (vobdgw.h, VestaTrip)
+// Its settings: told alive between them (they take 3 s and more over Bluetooth)
+static bool GwSteps(HANDLE h, const char* const* cmds, int n)
+{
+    bool ok = true;
+    for (int i = 0; ok && i < n; i++) {
+        ok = ElmSteps(h, cmds + i, 1);
+        VObdGwBeat();
+    }
+    return ok;
+}
+
+// The other program's question n to the unit it names, the answer's lines back as frames; the adapter pointed at a unit
+// again only when it changes (*setFor: req << 12 | ans)
 static bool GwAsk(HANDLE h, LONG n, const unsigned char* q, int ans, int* setFor)
 {
     static unsigned char f[kVObdGwFrames][16];
@@ -449,7 +461,7 @@ static bool GwAsk(HANDLE h, LONG n, const unsigned char* q, int ans, int* setFor
         int k = VObdGwSetup(id, ans, cmd);
         for (int i = 0; i < k; i++)
             p[i] = cmd[i];
-        if (!ElmSteps(h, p, k))
+        if (!GwSteps(h, p, k))
             return false;
         *setFor = id << 12 | ans;
     }
@@ -484,7 +496,7 @@ static bool GwServe(HANDLE h)
     static const char* const on[1] = { "ATH1" };
     static const char* const off[4] = { "ATH0", "ATAR", "ATSH7DF", "ATFCSM0" };
     Say(L"адаптер отдан дополнению (вопросы через VestaHome)");
-    bool ok = ElmSteps(h, on, 1);
+    bool ok = GwSteps(h, on, 1);
     int setFor = -1;
     DWORD voltAt = GetTickCount();
     while (ok && !s_stop && s_monWant < 0 && VObdGwWanted()) {
@@ -501,7 +513,7 @@ static bool GwServe(HANDLE h)
             ok = GwVolt(h);
         }
     }
-    ok = ok && ElmSteps(h, off, 4);
+    ok = ok && GwSteps(h, off, 4);
     Say(L"адаптер снова у VestaHome");
     return ok;
 }

@@ -126,6 +126,7 @@ static const wchar_t* kShellPath = L"\\ResidentFlash\\navigation\\app\\G3NavHMI.
 // the stub in place of the shell (VestaStub/): the shell renamed beside it, the stub's failed-start counter
 static const wchar_t* kShellOrig = L"\\ResidentFlash\\navigation\\app\\G3NavHMI_orig.exe";
 static const wchar_t* kStubCnt   = L"\\ResidentFlash\\navigation\\app\\VestaStub.cnt";
+static const wchar_t* kUpdRes    = L"\\SDMMC\\VestaUpdate.res";   // the last update's outcome (VestaHome's screen shows it)
 static const wchar_t* kStubExe   = L"VestaStub.exe";   // embedded (resource 105), staged on the SD for the boot run
 static const wchar_t* kMain      = L"Main.exe";
 static const wchar_t* kMainPath  = L"\\ResidentFlash\\Main.exe";
@@ -1608,6 +1609,7 @@ static int DoVhInstall()
     // left by a loop - the loader ran the stock shell at every boot, the new VestaHome never started)
     if (FileExists(kStubCnt) && DeleteFile(kStubCnt))
         LogMsg(L"vh: the loader's failed-start counter (VestaStub.cnt) reset");
+    DeleteFile(kUpdRes);   // (HU 2026-12-23: «Последнее обновление не удалось» still said after this install by hand)
 
     // 3. the old copies go
     for (i = 0; i < n; i++)

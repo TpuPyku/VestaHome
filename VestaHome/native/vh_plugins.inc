@@ -12,7 +12,7 @@ enum { TIMER_PLUGDRAW = 49, kPlugDrawMs = 40 };   // (its rows' frame: PlugDrawD
 #include "plugvol.h"   // the volumes add-ons start from
 #include "plugwg.h"    // an add-on widget's fields and drawing numbers (API 3)
 // (api 2: type=text; 3: the widgets' cells=, kind= gauge / chart, short=, hidden=, widget.del)
-enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 4 };
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 5 };
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[128], value[48], options[64], link[24]; bool secret; };
 // (sub: 127 characters - a trouble code's meaning, VestaTrip; cut in its row, whole in the full text's window)
@@ -1102,13 +1102,13 @@ static void PlugWidgetFree(PlugWidget& g)
     g.npts = 0;
 }
 
-static void PlugWidgetImage(Plugin& p, PlugWidget& g)
+// ... for a widget of w x h px. Its size in the memory's name: the add-on may still hold the memory of before.
+static void PlugWidgetImage(Plugin& p, PlugWidget& g, int w, int h)
 {
     PlugWidgetFree(g);
-    g.iw = kWgW2 - 16;
-    g.ih = (g.big ? kWgH2 : kWgH) - 52;
+    PwImageSize(w, h, &g.iw, &g.ih);
     wchar_t name[64];
-    _snwprintf(name, 64, L"VHAP_%s_%s", p.id, PwIdOf(g));
+    _snwprintf(name, 64, L"VHAP_%s_%s_%dx%d", p.id, PwIdOf(g), g.iw, g.ih);
     name[63] = 0;
     DWORD size = sizeof(PlugImHead) + g.iw * g.ih * 2;
     g.map = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, size, name);
@@ -1118,11 +1118,11 @@ static void PlugWidgetImage(Plugin& p, PlugWidget& g)
         PlugWidgetFree(g);
         return;
     }
-    PlugImHead* h = (PlugImHead*)g.view;
-    h->magic = 0x4D494856;   // 'VHIM'
-    h->w = g.iw;
-    h->h = g.ih;
-    h->seq = 0;
+    PlugImHead* hd = (PlugImHead*)g.view;
+    hd->magic = 0x4D494856;   // 'VHIM'
+    hd->w = g.iw;
+    hd->h = g.ih;
+    hd->seq = 0;
     g.shown = false;
     PlugSend(p, L"widget.size	id=%s	w=%d	h=%d	shm=%s", PwIdOf(g), g.iw, g.ih, name);
 }
@@ -1447,8 +1447,11 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
             PwRedraw(g);
         } else if (!wcscmp(verb, L"widget") && (g = PlugWgNew(*p, id)) != NULL) {
             PlugWidgetSet(*g, cmd);   // a new one: on the list (and in "Widgets of home"), hidden or not as set
-            if (g->image)
-                PlugWidgetImage(*p, *g);
+            if (g->image) {   // (as its cells are now; as it is placed or made bigger - PlugImageFit)
+                WgBox b = { 0, 0, 0, g->cw ? g->cw : 4, g->ch ? g->ch : g->big ? 4 : 2 };
+                WgPlace at = WgPlaceOf(b);
+                PlugWidgetImage(*p, *g, at.w, at.h);
+            }
         }
     } else if (!wcscmp(verb, L"widget.del")) {   // (API 3) taken away: its place kept in home.grid as a gone add-on's
         VhapField(cmd, L"id", id, 24);
@@ -1560,6 +1563,16 @@ static void PlugDrawDue()
         Redraw();
 }
 
+// The picture made anew when its widget is of another size than it (resized, the bar moved: the user 2026-12-23 -
+// BoomboxCE's went over its card's edge)
+static void PlugImageFit(Plugin& p, PlugWidget& g, const RECT& r)
+{
+    int w, h;
+    PwImageSize(r.right - r.left, r.bottom - r.top, &w, &h);
+    if (w != g.iw || h != g.ih)
+        PlugWidgetImage(p, g, r.right - r.left, r.bottom - r.top);
+}
+
 // Each second (and on leaving the screen): "screen.open" / "screen.close" to the add-on whose screen came / went;
 // "widget.show" to the picture widgets that came into sight or left it (no frames drawn for nothing).
 static void PlugScreenWatch()
@@ -1579,6 +1592,8 @@ static void PlugScreenWatch()
         RECT r;
         int id = WG_COUNT + s_uwCount + k;
         bool shown = s_screen == S_HOME && VhSeen() && WgShown(id) && HomeRect(id, &r);
+        if (shown)
+            PlugImageFit(*pp, *g, r);
         if (shown != g->shown) {
             g->shown = shown;
             PlugSend(*pp, L"widget.show	id=%s	value=%d", PwIdOf(*g), shown ? 1 : 0);
