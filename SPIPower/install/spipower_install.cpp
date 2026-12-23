@@ -742,13 +742,17 @@ static int KillProcess(const wchar_t* exeName, int log)
     return killed;
 }
 
+// The path as the image, never as the command line alone: this firmware answers that with err 87 (the desk unit
+// 2026-12-23: the shell never started after a boot install, the unit stayed on the progress text).
 static void StartShell()
 {
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof(pi));
-    wchar_t cmd[MAX_PATH];
-    wcscpy(cmd, kShellPath);
-    CreateProcess(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi);
+    if (!CreateProcess(kShellPath, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi)) {
+        wchar_t m[160];
+        _snwprintf(m, 160, L"the shell failed to start err=%u", (unsigned)GetLastError());
+        LogMsg(m);
+    }
     if (pi.hThread) CloseHandle(pi.hThread);
     if (pi.hProcess) CloseHandle(pi.hProcess);
 }
