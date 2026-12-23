@@ -823,12 +823,35 @@ static void DrawPlugins(HDC dc)
     }
 }
 
+static bool PlugRun(const Plugin& p)   // its program started (it connects by itself: "hello")
+{
+    wchar_t exe[MAX_PATH];
+    _snwprintf(exe, MAX_PATH, L"%s%s.exe", p.dir, p.id);
+    exe[MAX_PATH - 1] = 0;
+    PROCESS_INFORMATION pi;
+    if (!CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi))
+        return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
+// Its tile. An add-on that ended by itself (crashed) is started again: its tile used to lead to its switch only, off
+// and on by hand (the desk unit 2026-12-23).
 static void PlugTileTap(int i)
 {
     if (i < 0 || i >= s_plugN)
         return;
-    int t = PlugTileOf(s_plug[i]);
-    if (t == kPlugTileSettings)
+    Plugin& p = s_plug[i];
+    if (p.hwnd && !IsWindow(p.hwnd))
+        p.hwnd = NULL;
+    int t = PlugTileOf(p);
+    if (!p.hwnd && !p.off && p.ns && p.dir[0]) {
+        bool ok = PlugRun(p);
+        VLog(L"дополнение: %s не работало - %s", p.id, ok ? L"запущено заново" : L"не запустилось");
+        _snwprintf(s_status, 96, ok ? L"%s запускается, нажмите ещё раз" : L"%s не запускается", p.name);
+        s_status[95] = 0;
+    } else if (t == kPlugTileSettings)
         Go(S_SET_PLUGINS, true);
     else
         PlugOpen(s_plug[i], t);
@@ -1719,13 +1742,7 @@ static void PlugSwitch(int i)   // "Add-ons": on / off (the file "disabled" in i
     if (p.off) {
         DeleteFile(off);
         p.off = false;
-        wchar_t exe[MAX_PATH];
-        _snwprintf(exe, MAX_PATH, L"%s%s.exe", p.dir, p.id);
-        PROCESS_INFORMATION pi;
-        if (CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi)) {
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-        }
+        PlugRun(p);
     } else {
         HANDLE h = CreateFile(off, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
         if (h != INVALID_HANDLE_VALUE)
