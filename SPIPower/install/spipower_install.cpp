@@ -1640,6 +1640,11 @@ static int DoVhInstall()
         if (WriteBytes(t, data, len))
             exNew++;
     }
+    // the boot animation's first place (2.0.261223.3): our own file there is only a second copy; one's own stays
+    static const wchar_t kVidOld[] = L"\\ResidentFlash\\VHContent\\boot.mpg";
+    for (i = 0; i < n; i++)
+        if (VhEntry(pl, i, name, MAX_PATH, &data, &len) && !_stricmp(name, "Skin\\boot.mpg") && SameBytes(kVidOld, data, len))
+            DeleteFile(kVidOld);
     wchar_t exLine[160] = L"";
     if (exAll)
         _snwprintf(exLine, 160, L"Пример своего виджета (пробки) — \\ResidentFlash\\VHContent\\VHWidgets: новых файлов %d, "
@@ -2087,7 +2092,7 @@ struct BundleIter { const char* p; const char* end; bool in; };
 static const wchar_t* BundlePartTitle(const char* id, wchar_t* buf, int cap)
 {
     static const struct { const char* id; const wchar_t* title; } k[] = {
-        { "themes", L"темы оформления" }, { "bootvideo", L"ролик при загрузке" },
+        { "themes", L"темы оформления" },
         { "widgets", L"виджеты" }, { "radiologos", L"логотипы радио" }, { "vestaauto", L"Android Auto (VestaAuto)" },
         { "vestatrip", L"бортовой компьютер (VestaTrip)" }, { "osmapsce", L"карты OSMapsCE" },
         { "vestafiles", L"файлы и заметки (VestaFiles, VestaNote)" },

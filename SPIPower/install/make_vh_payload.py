@@ -18,6 +18,9 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 VH = os.path.normpath(os.path.join(HERE, '..', '..', 'VestaHome', 'VestaHome'))       # the build output folder
 BASS = os.path.normpath(os.path.join(HERE, '..', '..', 'third_party', 'bass-ce'))   # BASS 2.4.17 CE/ARM
+# the boot animation (VestaStub's bootvid.h), with the car maker's emblem: not in the repo; a build without it shows
+# Skin\\boot.png
+BOOT_VIDEO = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'VestaHome_extra', 'skin', 'bootanim', 'boot.mpg'))
 BASS_FILES = ('bass.dll', 'bass_aac.dll', 'bassflac.dll', 'bassalac.dll', 'bass_mpc.dll', 'bassopus.dll', 'basswv.dll',
               'tags.dll')
 
@@ -51,6 +54,10 @@ def main():
     for name in sorted(os.listdir(skin)):
         if os.path.isfile(os.path.join(skin, name)):
             entries.append(('Skin/' + name, os.path.join(skin, name)))
+    if os.path.isfile(BOOT_VIDEO):
+        entries.append(('Skin/boot.mpg', BOOT_VIDEO))
+    else:
+        print('no boot animation (%s): the boot picture instead' % BOOT_VIDEO)
     for name in BASS_FILES:
         entries.append(('bass/' + name, os.path.join(BASS, name)))
     widgets = os.path.join(VH, '..', 'VestaWidgets')   # the example: the traffic score and the guide

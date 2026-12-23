@@ -84,8 +84,6 @@ class Text(unittest.TestCase):
 
 
     def test_the_themes_a_folder_each(self):   # (the user 2026-12-05: VHContent\Skin\<theme>, picked in "Тема")
-        (src, where, names), = dict(mbp.PARTS)['bootvideo']
-        self.assertEqual((where, names), ('ResidentFlash\\VHContent', ('boot.mpg',)))
         (src, where, names), = dict(mbp.PARTS)['themes']
         self.assertEqual(where, 'ResidentFlash\\VHContent\\Skin')
         self.assertIn('Blue Mist', names)

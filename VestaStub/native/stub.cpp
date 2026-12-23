@@ -294,10 +294,11 @@ static LRESULT CALLBACK SplashProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
-// ---- the boot animation (the user 2026-12-23; bootvid.h): \ResidentFlash\VHContent\boot.mpg (800 x 480 MPEG-1) in
-// place of the boot picture, to its end, VestaHome loading behind it; its last frame stays (with the dots) if VestaHome
-// is not up yet. VestaHome's camera and call windows come over it (topmost too). No file - the picture as before.
-static const wchar_t kBootVid[] = L"\\ResidentFlash\\VHContent\\boot.mpg";
+// ---- the boot animation (the user 2026-12-23; bootvid.h): VestaHome's Skin\boot.mpg (800 x 480 MPEG-1) - what the boot
+// shows by default; one's own - VHContent\user_boot.mpg, or a picture of one's own (bootmy). It plays to its end, VestaHome loading behind it; its last frame stays (with the dots) if VestaHome
+// is not up yet. VestaHome's camera and call windows come over it (topmost too). None of them plays - the picture.
+static const wchar_t kBootVidMy[] = L"\\ResidentFlash\\VHContent\\user_boot.mpg";
+static const wchar_t kBootVid[] = L"\\ResidentFlash\\VestaHome\\Skin\\boot.mpg";
 
 static int BootFileRead(void* user, unsigned char* buf, int cap)
 {
@@ -341,10 +342,10 @@ static bool SplashPlay(HWND w, BootVid* v)   // false - the window went meanwhil
     return alive;
 }
 
-static BootVid* SplashVidOpen(HANDLE* f)
+static BootVid* SplashVidFile(const wchar_t* name, HANDLE* f)
 {
     wchar_t path[MAX_PATH];
-    HuPath(path, kBootVid);
+    HuPath(path, name);
     *f = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     if (*f == INVALID_HANDLE_VALUE)
         return NULL;
@@ -354,9 +355,18 @@ static BootVid* SplashVidOpen(HANDLE* f)
     if (v)
         BootVidClose(v);
     else
-        Log(L"загрузка: %s - не MPEG-1 800x480", kBootVid);
+        Log(L"загрузка: %s - не MPEG-1 800x480", name);
     CloseHandle(*f);
     return NULL;
+}
+
+static BootVid* SplashVidOpen(HANDLE* f)   // one's own video; else VestaHome's, unless there is a picture of one's own
+{
+    BootVid* v = SplashVidFile(kBootVidMy, f);
+    wchar_t png[MAX_PATH], jpg[MAX_PATH];
+    HuPath(png, kSplashPics[0]);
+    HuPath(jpg, kSplashPics[1]);
+    return v || There(png) || There(jpg) ? v : SplashVidFile(kBootVid, f);
 }
 
 static DWORD WINAPI SplashThread(LPVOID)
