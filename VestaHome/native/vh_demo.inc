@@ -221,7 +221,11 @@ static void DmPresetSave(int i)   // the station playing into preset i: 0x0909 0
 // (FM only here: the same station again), seek (extended 0x3B / 0x3C), its settings (extended 0x90); the details 0x9B.
 static void DmMenu() { DmPost4(0x1102, 2, 0, 0x16); }
 static void DmSettings() { DmPost4(0x3903, 2, 0, 0); }
-static void DmEqPage() { DmPost4(0x4102, 2, 0, 0x10); }
+static int s_dmLoud;   // the loudness: told as its page opens and by its keys 0x93 / 0x94
+static void DmLoudTell() { DmPost4(0x310A, 2, 0, s_dmLoud); }
+static void DmLoudOn() { s_dmLoud = 1; DmLoudTell(); }
+static void DmLoudOff() { s_dmLoud = 0; DmLoudTell(); }
+static void DmEqPage() { DmLoudTell(); DmPost4(0x4102, 2, 0, 0x10); }
 static void DmBalPage() { DmPost4(0x4102, 2, 0, 0x0C); }
 static void DmRetune() { DmTune(s_dmF10); }
 static void DmSrcRadio() { DmPost4(0x4904, 2, 0, 0); DmRetune(); }
@@ -233,6 +237,7 @@ static void DmRadioSets() { DmPostAll(kDmRadioSets, sizeof(kDmRadioSets) / sizeo
 struct DmKey { int code; bool ext; void (*fn)(); };
 static const DmKey kDmKeys[] = {
     { 0x30, false, DmMenu }, { 0x13, false, DmSettings }, { 0xE6, false, DmEqPage }, { 0xE4, false, DmBalPage },
+    { 0x93, false, DmLoudOn }, { 0x94, false, DmLoudOff },
     { 0x7F, false, DmSrcRadio }, { 0x54, false, DmSrcBt }, { 0x3C, false, DmList }, { 0x3B, false, DmRetune },
     { 0x3A, false, DmRetune }, { 0x9B, false, DmInfo }, { 0x3B, true, DmSeekDown }, { 0x3C, true, DmSeekUp },
     { 0x90, true, DmRadioSets } };

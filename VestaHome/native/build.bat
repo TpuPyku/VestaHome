@@ -44,6 +44,8 @@ call "%~dp0test_obdtake.bat"
 if errorlevel 1 goto fail
 call "%~dp0test_carcan.bat"
 if errorlevel 1 goto fail
+call "%~dp0test_soundpage.bat"
+if errorlevel 1 goto fail
 call "%~dp0test_wavclip.bat"
 if errorlevel 1 goto fail
 call "%~dp0test_lightnight.bat"

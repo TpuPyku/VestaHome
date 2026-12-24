@@ -79,6 +79,7 @@
 #include "zonepart.h"  // a partial frame's buttons against the full frame's
 #include "vsecret.h"
 #include "soundlost.h"
+#include "soundpage.h"
 #include "pbcache.h"   // the phone book kept beside VestaHome, sealed
 #include "netmirror.h" // the radio catalogue's mirror (VestaCore's release "radio")
 #include "vrvc.h"   // VestaCore: the rear view camera
@@ -269,7 +270,7 @@ struct Btn {
 // in VestaHome.ini (T_GPS_TIME, T_W_GPS .. T_CAM_ALERT, G_WPROV, G_CAMDIST, G_CAMSND: see CfgToControls).
 enum { T_GPS_TIME, T_NOISE, T_MW, T_RDS, T_AF, T_CT, T_TA, T_BT, T_AUTOCONNECT, T_AUTOANSWER,
        T_WIFI, T_VIDEO_MOVING, T_SLIDES_OPEN, T_AUTOROTATE,
-       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_NAVI_MIX, T_COEX, T_CANPANEL, T_OBD_WIFI, T_GPS_GUARD, T_NAVI_VOLFIX, T_COUNT };
+       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_LOUDNESS, T_NAVI_MIX, T_COEX, T_CANPANEL, T_OBD_WIFI, T_GPS_GUARD, T_NAVI_VOLFIX, T_COUNT };
 static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, true, true, false,
                               true, false, false, true };
 enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
@@ -567,9 +568,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         LoadCfg();
         // the sound's settings at the start (the hiss after a reboot, 2026-12-01: the bad boot had to be guessed)
-        VLog(L"звук при запуске: эквалайзер %s (%d %d %d), навигация и кнопки %d, громче с ростом скорости %d, "
+        VLog(L"звук при запуске: эквалайзер %s (%d %d %d), тонкомпенсация %d, навигация и кнопки %d, громче с ростом скорости %d, "
              L"навигатор поверх радио %d, громкость при запуске до %d", s_cfg.eqMode ? L"точный" : L"MCU", s_cfg.eq[0],
-             s_cfg.eq[1], s_cfg.eq[2], s_cfg.keyVol, s_cfg.volAlgo, s_cfg.naviMix, s_cfg.startMax);
+             s_cfg.eq[1], s_cfg.eq[2], s_cfg.loud, s_cfg.keyVol, s_cfg.volAlgo, s_cfg.naviMix, s_cfg.startMax);
         UpdResultLoad();   // the last update's outcome (vh_update.inc)
         SetResultLoad();   // the set's from the card: the screen once the cards are looked at
         ApplyAccent();
@@ -1340,12 +1341,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == WP_MCU_SOUND) {   // the MCU's EQ / balance (the shell's too): ours follow
+            McuSound m = McuSoundGet();
+            bool changed = LoudTake(m.loud, s_sndDirty, &s_cfg.loud);
+            if (changed) {
+                SaveCfg();
+                Redraw();
+            }
             if (GetTickCount() - s_sndSentTick < 1500)
                 return 0;
-            EnterCriticalSection(&s_mcuCs);
-            McuSound m = s_mcuSnd;
-            LeaveCriticalSection(&s_mcuCs);
-            bool changed = false;
+            changed = false;
             for (int i = 0; i < 3; i++)
                 if (m.eq[i] != 99 && m.eq[i] != s_cfg.eq[i]) {
                     s_cfg.eq[i] = m.eq[i];

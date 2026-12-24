@@ -681,6 +681,11 @@ static void DoActionOn(const Btn& b)
             s_cfg.volAlgo = s_on[T_VOLALGO];
             SaveCfg();
         }
+        if (b.arg == T_LOUDNESS) {   // the shell's "Тонкомпенсация" (CAudioEffectDlg), on the MCU's equalizer page
+            s_cfg.loud = s_on[T_LOUDNESS];
+            SaveCfg();
+            SoundGo(SND_PAGE_EQ, SND_LOUD);
+        }
         if (b.arg == T_NAVI_MIX) {   // Navitel's voice over the radio (NaviMixTick follows it)
             s_cfg.naviMix = s_on[T_NAVI_MIX];
             SaveCfg();

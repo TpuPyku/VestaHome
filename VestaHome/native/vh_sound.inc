@@ -22,7 +22,7 @@ static int   s_sndWant;     // the page wanted (0: idle)
 static int   s_sndPhase;    // 1 to the settings (MainMenuKey 0x13), 2 the page's key sent, 3 on the page
 static int   s_sndTries;
 static DWORD s_sndT;        // the phase's start
-static int   s_sndDirty;    // bits 0..2 the bands, 4 the balance
+static int   s_sndDirty;    // what waits for its page (soundpage.h)
 
 static void SoundFlush()   // on the page: what changed
 {
@@ -32,6 +32,10 @@ static void SoundFlush()   // on the page: what changed
             if (McuSend2("SPApi_SendRadioAudioHMLData", kEqBand[i], s_cfg.eq[i] + 6))
                 wcscpy(s_status, L"эквалайзер → MCU");
         }
+    if ((s_sndDirty & SND_LOUD) && s_sndWant == SND_PAGE_EQ) {
+        s_sndDirty &= ~SND_LOUD;
+        McuKey(LoudKey(s_cfg.loud), false);
+    }
     if ((s_sndDirty & 16) && s_sndWant == 0xE4) {
         s_sndDirty &= ~16;
         McuKey(0x97, false);   // the slider pressed
@@ -53,7 +57,7 @@ static void SoundStep()   // TIMER_SOUND, every 100 ms
 {
     DWORD now = GetTickCount();
     if (!s_sndWant) {
-        int next = s_sndDirty & 7 ? 0xE6 : s_sndDirty & 16 ? 0xE4 : 0;   // the other page's values left
+        int next = SndPageNext(s_sndDirty);   // the other page's values left
         if (!next) {
             KillTimer(s_wnd, TIMER_SOUND);
             return;
@@ -68,7 +72,7 @@ static void SoundStep()   // TIMER_SOUND, every 100 ms
             s_sndPhase = 3;
             s_sndT = now;
             SoundFlush();
-            if (!(s_sndDirty & (s_sndWant == 0xE6 ? 7 : 16)))
+            if (!(s_sndDirty & SndPageBits(s_sndWant)))
                 s_sndWant = 0;
         }
         return;
@@ -84,7 +88,7 @@ static void SoundStep()   // TIMER_SOUND, every 100 ms
     if (s_sndPhase && ++s_sndTries >= 3) {
         VLog(L"звук: MCU не открыл страницу 0x%02X - значения не применены", s_sndWant);
         wcscpy(s_status, L"MCU не открыл страницу звука");
-        s_sndDirty &= s_sndWant == 0xE6 ? ~7 : ~16;
+        s_sndDirty &= ~SndPageBits(s_sndWant);
         s_sndWant = 0;
         return;
     }
@@ -196,6 +200,8 @@ static void ScrSetSound(HDC dc)
     if (s_seen != s_screenTick) {   // (HU 2026-10-18-2: ours alone had no answer, the shell's 0xE6 first had)
         s_seen = s_screenTick;
         McuKey(0xE6, false);
+        if (McuSoundGet().loud < 0)
+            SoundGo(SND_PAGE_EQ, 0);   // the MCU's loudness not known yet: its page opened, it tells (0x310A)
     }
     Settings(dc, S_SET_SOUND);
     T(dc, 42, 92, L"Эквалайзер", 19, kText, 700);   // the two kinds (vh_eq.inc, 2026-11-25)
@@ -205,6 +211,9 @@ static void ScrSetSound(HDC dc)
     // Volume at the bottom (338..382) - the page in 2026-11-26 had them overlapping
     Button(dc, 42, 338, 140, 44, L"Баланс", B_N, IC_EQ, 15, 24, A_SCREEN, S_SET_BALANCE);
     Button(dc, 190, 338, 148, 44, L"Громкость", B_N, IC_VOL, 15, 24, A_SCREEN, S_SET_VOLUME);
+    s_on[T_LOUDNESS] = s_cfg.loud;   // the MCU's own, over every source: with both kinds
+    T(dc, 352, 366, L"Тонкомпенсация", 14, kText, 400);
+    Toggle(dc, 472, 342, T_LOUDNESS);
     if (s_cfg.eqMode) {
         EqFineDraw(dc);
         return;
