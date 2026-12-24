@@ -5,7 +5,7 @@ VestaHome — оболочка для головного устройства (�
 и многое другое. Программа бесплатная.
 
 Версия программы видна в «Настройки → О системе». Номер вида `1.3.ГГММДД.N`: дата сборки и номер сборки
-за этот день (например, `1.3.261129.24`).
+за этот день (например, `2.0.261224.4`).
 
 **Содержание**
 
@@ -1158,6 +1158,15 @@ VestaHome установлена в `\ResidentFlash\VestaHome\VestaHome.exe`, п
 - **YaMapsCE** — карта Яндекса с пробками. [github.com/TpuPyku/YaMaps](https://github.com/TpuPyku/YaMaps)
 - **VestaLaunch** — запуск программ с кнопки «Навигация» штатной оболочки.
   [github.com/TpuPyku/VestaLaunch](https://github.com/TpuPyku/VestaLaunch)
+- **BoomboxCE** — музыкальный плеер: файлы с карты и USB, Яндекс Музыка прямо с ГУ. YouTube Music, YouTube и VK Видео —
+  через приложение для Android
+  [github.com/TpuPyku/BoomboxCE-Phone](https://github.com/TpuPyku/BoomboxCE-Phone). Плееру нужен ключ уровня «Соавторы».
+- **CityChase** — игра-погоня с видом сверху по карте вашего города. Управление — рулём машины или экранными кнопками.
+  Только на стоянке. [github.com/TpuPyku/CityChase](https://github.com/TpuPyku/CityChase)
+- **RetroCE** — игры NES (Dendy) и Sega для пассажиров, с USB-геймпадом или кнопками на экране.
+  [github.com/TpuPyku/RetroCE](https://github.com/TpuPyku/RetroCE)
+- **DoomCE** — DOOM с управлением рулём, экранными кнопками или USB-геймпадом. Только на стоянке. Ставится из набора
+  VestaHome-Setup.
 
 **Поддержать проект.** Поставьте ⭐ звезду репозиторию [VestaHome](https://github.com/TpuPyku/VestaHome) — так его
 проще найти другим. Поддержать разработку можно на [Boosty](https://boosty.to/vesta_home): это добровольно, VestaHome остаётся бесплатным.
