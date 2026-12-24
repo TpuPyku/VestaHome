@@ -58,3 +58,8 @@ int BtOwnerStep(const BtOwnerIn& in);   // BTA_*
 // phone then cut the adapter off - five times in one drive): the adapter's own (the same address, the case and the
 // separators aside) keeps it the adapter's, any other device's is a phone's.
 int BtOwnerForPair(const char* asked, const char* obdAddr);   // BTO_*
+
+// The add-ons' Bluetooth services (Android Auto's) shown now ("bt.pair on=1"): a phone keeps the services it saw at
+// its pairing (HU 2026-12-24). shown - one of our pairing screens is up; until - kept by the caller, 0 at first.
+enum { kBtPairOfferMs = 30000 };   // after the screen too: the phone reads the list once paired
+bool BtPairOffer(bool shown, DWORD now, DWORD* until);

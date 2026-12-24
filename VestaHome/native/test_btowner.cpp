@@ -268,8 +268,22 @@ static void PairOwner()
     Check(BtOwnerForPair("", "") == BTO_PHONE, "pair: no address at all - the phone's");
 }
 
+// The add-ons' Bluetooth services shown to a phone being paired (it keeps the list it saw then), 30 s after our
+// pairing screens too: it reads the list once the pairing is over
+static void PairServices()
+{
+    DWORD until = 0;
+    Check(!BtPairOffer(false, 1000, &until), "services: no pairing - not shown");
+    Check(BtPairOffer(true, 2000, &until), "services: a pairing screen - shown");
+    Check(BtPairOffer(false, 2000 + kBtPairOfferMs - 1, &until), "services: the screen just left - still shown");
+    Check(!BtPairOffer(false, 2001 + kBtPairOfferMs, &until), "services: long left - not shown");
+    Check(!BtPairOffer(false, 0x90000000u, &until), "services: over for good (the tick far on)");
+    Check(BtPairOffer(true, 0xFFFFFF00u, &until) && BtPairOffer(false, 100, &until), "services: the tick wraps");
+}
+
 int main()
 {
+    PairServices();
     PairOwner();
     PhoneOwner();
     PhoneBackWaits();

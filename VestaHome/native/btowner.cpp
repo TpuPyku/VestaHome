@@ -106,3 +106,12 @@ int BtOwnerStep(const BtOwnerIn& in)
 {
     return in.owner == BTO_OBD ? ObdStep(in) : PhoneStep(in);
 }
+
+bool BtPairOffer(bool shown, DWORD now, DWORD* until)
+{
+    if (shown)
+        *until = (now + kBtPairOfferMs) | 1;   // (0: none)
+    if (*until && (int)(*until - now) <= 0)
+        *until = 0;
+    return *until != 0;
+}

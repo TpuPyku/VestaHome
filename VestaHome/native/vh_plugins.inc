@@ -957,6 +957,28 @@ static void PlugSoundWatch()
 
 // The data an add-on subscribed to (7): each second; gps while a fix is fresh, car - the sensors with data (their
 // number as the key, VestaHome/docs/plugin-api.md), media and night when they change.
+static bool s_pairOffer;   // the add-ons told to show their Bluetooth services
+
+static void PlugPairTell(Plugin& p)
+{
+    if (p.hwnd)
+        PlugSend(p, L"bt.pair\ton=%d", s_pairOffer ? 1 : 0);
+}
+
+// A phone being paired: the add-ons' Bluetooth services shown (the user 2026-12-24: "all the services at the pairing")
+static void PlugPairOffer()
+{
+    static DWORD s_until;
+    bool on = BtPairOffer(s_screen == S_BT_PAIRED || s_screen == S_BT_PAIRNEW || s_screen == S_BT_PAIRASK,
+                          GetTickCount(), &s_until);
+    if (on == s_pairOffer)
+        return;
+    s_pairOffer = on;
+    VLog(L"bt: службы дополнений для сопряжения %s", on ? L"показаны" : L"убраны");
+    for (int i = 0; i < s_plugN; i++)
+        PlugPairTell(s_plug[i]);
+}
+
 static void PlugData()
 {
     static int s_night0 = -1;
@@ -1383,6 +1405,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
                  (unsigned)(GetRValue(kOrange) << 16 | GetGValue(kOrange) << 8 | GetBValue(kOrange)), s_support,
                  s_unitId);
         PlugEqTell();   // (the fine equalizer's gains: an add-on that plays sound filters it the same)
+        if (s_pairOffer)
+            PlugPairTell(*p);
         if (s_screen == S_SET_PLUGINS && IsWindowVisible(s_wnd))
             Redraw();
         return;
@@ -1600,6 +1624,7 @@ static void PlugImageFit(Plugin& p, PlugWidget& g, const RECT& r)
 // "widget.show" to the picture widgets that came into sight or left it (no frames drawn for nothing).
 static void PlugScreenWatch()
 {
+    PlugPairOffer();
     PlugData();
     PlugSoundWatch();
     if (s_plugOwnP >= 0 && GetForegroundWindow() == s_wnd && IsWindowVisible(s_wnd))
