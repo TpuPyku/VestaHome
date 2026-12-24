@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include "wifi.h"
+#include "apchan.h"   // the access point's channel
 #include "wifiie.h"
 #include "radiowait.h"
 #include "wifiboot.h"
@@ -188,7 +189,7 @@ static DkAutoSetFn s_dkAutoSet;
 enum { DK_OFF = 0, DK_AP = 1, DK_STA = 2,
        APS_SIZE = 0x140, APS_SSID = 0x04, APS_BEACON = 0x28, APS_CHANNEL = 0x30, APS_CIPHER = 0x34, APS_WPA = 0x38,
        APS_WEPKEYID = 0x40, APS_KEY = 0xB0, APS_HIDE = 0x134, APS_AUTHTO = 0x138, APS_ASSOCTO = 0x13C,
-       CIPHER_AES = 0x20, WPA_MODE2 = 2, kApChannel = 6,
+       CIPHER_AES = 0x20, WPA_MODE2 = 2,
        kAutoIdleMs = 30000,    // not connected, no known network in sight that long: the access point
        kApWaitMs = 180000,     // no phone joins it: back to a client
        kHandoverMs = 20000,    // a phone joined: time for it to raise its hotspot (on 2.4 GHz now)
@@ -728,6 +729,9 @@ static void ApRadio(DWORD v)
     Log(L"wifi: точка: EnableRadio %d -> %u (%ld)", (int)was, (unsigned)v, rr);
 }
 
+static ApScan s_apScan;               // the neighbours at the client's last scan (the worker's thread)
+static int    s_apCh = kApChannel;    // the access point's channel now
+
 // The access point with our network: its settings as the adapter's defaults (the registry, read when it starts)
 // and, once started, as its current ones.
 static bool ApStart(LONG gen)
@@ -750,7 +754,8 @@ static bool ApStart(LONG gen)
     memset(s + APS_KEY, 0, 65);
     strncpy((char*)s + APS_KEY, s_apPass, 64);
     LeaveCriticalSection(&s_cs);
-    *(DWORD*)(s + APS_CHANNEL) = kApChannel;
+    s_apCh = ApChannelPick(s_apScan);
+    *(DWORD*)(s + APS_CHANNEL) = s_apCh;
     *(DWORD*)(s + APS_CIPHER) = CIPHER_AES;
     *(DWORD*)(s + APS_WPA) = WPA_MODE2;
     *(DWORD*)(s + APS_HIDE) = 0;
@@ -759,8 +764,10 @@ static bool ApStart(LONG gen)
     if (!DkModeAt(DK_AP, gen))
         return false;
     LONG cur = s_dkApSetCur(s);
+    Log(L"wifi: соседи на каналах %d / %d / %d: %d / %d / %d", kApTry[0], kApTry[1], kApTry[2], s_apScan.load[0],
+        s_apScan.load[1], s_apScan.load[2]);
     Log(L"wifi: точка %S, канал %d (GetDefault 0x%08X, SetDefault 0x%08X, SetCurrent 0x%08X)", (char*)s + APS_SSID,
-        kApChannel, (unsigned)hr, (unsigned)def, (unsigned)cur);
+        s_apCh, (unsigned)hr, (unsigned)def, (unsigned)cur);
     return true;
 }
 
@@ -1178,6 +1185,7 @@ static DWORD WINAPI WifiThread(LPVOID)
                 }
                 w.state = WIFI_AP;
                 w.apClients = n;
+                w.apCh = s_apCh;
                 w.apAuto = autoAp && !s_wantAp;
                 w.count = 0;
                 w.ssid[0] = 0;
@@ -1243,7 +1251,10 @@ static DWORD WINAPI WifiThread(LPVOID)
         int seen = 0;
         WlanConfig* list = ListItems(e.bssidList, &seen);
         w.count = 0;
+        if (seen)
+            memset(&s_apScan, 0, sizeof(s_apScan));
         for (int i = 0; i < seen; i++) {
+            ApScanAdd(&s_apScan, ChannelOf(list[i]), list[i].rssi);
             wchar_t s[33];
             SsidText(list[i].ssid, s);
             if (!s[0])
@@ -1492,6 +1503,7 @@ static DWORD WINAPI WifiThread(LPVOID)
                 s_apTick = GetTickCount();
             w.state = WIFI_AP;
             w.apClients = GetTickCount() - s_apTick > 5000 ? 1 : 0;
+            w.apCh = 11;
             w.apAuto = false;
             w.count = 0;
             PublishAt(w, gen);

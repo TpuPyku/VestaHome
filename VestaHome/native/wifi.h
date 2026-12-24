@@ -31,6 +31,7 @@ struct WifiInfo {
     WifiNet nets[kWifiNets];
     wchar_t msg[96];   // the last action's result or error
     int     apClients; // WIFI_AP: the stations connected to it
+    int     apCh;      // WIFI_AP: its channel (apchan.h)
     bool    apAuto;    // WIFI_AP: raised by the automatic hand-over (not by hand)
     wchar_t apSsid[33], apPass[65];   // the access point's network (WifiApSetup)
 };

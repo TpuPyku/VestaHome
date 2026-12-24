@@ -77,6 +77,11 @@ int main()
     CoexStep(&c, false, true, &w, true, 61000, &ch);
     Check(CoexStep(&c, false, true, &w, true, 61000 + kCoexKickMs, &ch) == CX_FINE, "the unit's own access point: alone");
 
+    // our own access point (2026-12-24): Bluetooth keeps off its channel too
+    w.state = WIFI_AP;
+    w.apCh = 11;
+    Check(CoexWifiChannel(&w) == 11, "the unit's own access point: its channel");
+
     // the first network of the list; a stale one past the count never read
     wcscpy(w.ssid, L"Home");
     w.state = WIFI_CONNECTED;

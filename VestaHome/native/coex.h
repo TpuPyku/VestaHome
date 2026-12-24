@@ -13,9 +13,11 @@ enum { CX_AFH = 1,     // send *ch to the proxy
        CX_KICK = 2,    // restart Wi-Fi (off, on)
        CX_FINE = 4 };  // Bluetooth's off looked at: Wi-Fi left alone (for the log)
 
-// The Wi-Fi channel Bluetooth should keep off: the network being joined or joined; 0 - none
+// The Wi-Fi channel Bluetooth should keep off: our access point's, the network's being joined or joined; 0 - none
 inline int CoexWifiChannel(const WifiInfo* w)
 {
+    if (w->state == WIFI_AP)
+        return w->apCh;
     if (w->state != WIFI_CONNECTING && w->state != WIFI_CONNECTED)
         return 0;
     for (int i = 0; i < w->count; i++)

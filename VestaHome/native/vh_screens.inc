@@ -2266,7 +2266,8 @@ static void ScrSetWifi(HDC dc)
         T(dc, 52, 198, s, 22, kText, 700, AL_START, 470);
         _snwprintf(s, 120, L"Пароль: %s", w.apPass);
         T(dc, 52, 232, s, 22, kText, 700, AL_START, 470);
-        _snwprintf(s, 120, L"Подключено телефонов: %d (2,4 ГГц, канал 6)", w.apClients < 0 ? 0 : w.apClients);
+        _snwprintf(s, 120, L"Подключено телефонов: %d (2,4 ГГц, канал %d)", w.apClients < 0 ? 0 : w.apClients,
+                   w.apCh);
         T(dc, 52, 270, s, 15, w.apClients > 0 ? kOrange : kMuted, 600, AL_START, 470);
     }
     // the networks: a list the finger scrolls (the user 2026-11-08: no pages in the settings), its arrows at the right
