@@ -910,6 +910,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ObdWifiTick();
             ClockWatchTick();
             ApAaTickNow();
+            PlugStartTick();
             static int s_mixTicks;
             if (++s_mixTicks % 2 == 0)
                 NaviMixTick();

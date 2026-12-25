@@ -31,6 +31,9 @@ struct Plugin {
     wchar_t    id[24], name[48], ver[16], dir[MAX_PATH];   // dir: its folder ("" - started from elsewhere)
     HWND       hwnd;                                       // its window (0 - not connected)
     bool       off;                                        // switched off: not started with VestaHome
+    bool       met;                                        // it was connected since VestaHome started
+    DWORD      startTick;                                  // started by its tile: opened once connected (plugpage.h)
+    Icon       icon;                                       // its tile's, kept while it is not connected
     int        sub;                                        // subscribed: 1 gps, 2 car, 4 media, 8 night, 16 keys
     int        minS1;                                      // its own screen + 1 it went back from with "back min=1"
                                                            // (minimized: its icon in the top bar), 0 none
@@ -809,16 +812,18 @@ static int PlugTileOf(const Plugin& p)
 }
 
 // The add-ons page: the tiles as the programs', 4 x 2 (kPlugMax); the icon of the screen the tap opens (none yet - a
-// puzzle piece); switched off or not connected - dim, its tap opens "Settings -> Add-ons" (its switch there).
+// puzzle piece); switched off or not connected - dim, its tap opens "Settings -> Add-ons" (its switch there); ended
+// by itself - as a live one, the tap starts it.
 static void DrawPlugins(HDC dc)
 {
     Frame(dc, L"Дополнения", A_BACK);
     for (int i = 0; i < s_plugN; i++) {
         const Plugin& p = s_plug[i];
         int x = 16 + (i % 4) * 194, y = kAppY + (i / 4) * kAppStep, t = PlugTileOf(p);
-        bool live = t != kPlugTileSettings, d = Zone(x, y, 184, kAppH, A_PLUGTILE, i);
+        bool starts = PlugTileStarts(p.hwnd != NULL, p.off, p.met, p.dir[0] != 0);
+        bool live = t != kPlugTileSettings || starts, d = Zone(x, y, 184, kAppH, A_PLUGTILE, i);
         AppTile(dc, x, y, d, false);
-        Ico(dc, p.ns ? PlugIcon(p.sc[live ? t : 0].icon) : IC_PLUGIN, x + 60, y + 16, 64, d ? kInk : live ? kText : kDim);
+        Ico(dc, p.ns ? PlugIcon(p.sc[t != kPlugTileSettings ? t : 0].icon) : p.met ? p.icon : IC_PLUGIN, x + 60, y + 16, 64, d ? kInk : live ? kText : kDim);
         T(dc, x + 92, y + 110, p.name, 15, d ? kInk : live ? kMuted : kDim, d ? 700 : 600, AL_MID, 168);
     }
 }
@@ -829,7 +834,15 @@ static bool PlugRun(const Plugin& p)   // its program started (it connects by it
     _snwprintf(exe, MAX_PATH, L"%s%s.exe", p.dir, p.id);
     exe[MAX_PATH - 1] = 0;
     PROCESS_INFORMATION pi;
-    if (!CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi))
+#ifdef UNDER_CE
+    bool ok = CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi) != 0;
+#else
+    STARTUPINFO si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    bool ok = CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, p.dir, &si, &pi) != 0;
+#endif
+    if (!ok)
         return false;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
@@ -846,15 +859,34 @@ static void PlugTileTap(int i)
     if (p.hwnd && !IsWindow(p.hwnd))
         p.hwnd = NULL;
     int t = PlugTileOf(p);
-    if (!p.hwnd && !p.off && p.ns && p.dir[0]) {
+    if (PlugTileWaits(p.startTick, GetTickCount()))   // (starting: a second tap would start another copy)
+        return;
+    if (PlugTileStarts(p.hwnd != NULL, p.off, p.met, p.dir[0] != 0)) {
         bool ok = PlugRun(p);
         VLog(L"дополнение: %s не работало - %s", p.id, ok ? L"запущено заново" : L"не запустилось");
-        _snwprintf(s_status, 96, ok ? L"%s запускается, нажмите ещё раз" : L"%s не запускается", p.name);
+        _snwprintf(s_status, 96, ok ? L"%s запускается…" : L"%s не запускается", p.name);
         s_status[95] = 0;
+        if (ok)
+            p.startTick = GetTickCount() | 1;
     } else if (t == kPlugTileSettings)
         Go(S_SET_PLUGINS, true);
     else
         PlugOpen(s_plug[i], t);
+}
+
+// Once a second: an add-on started by its tile has connected and declared its screen - opened, if the page is still shown
+static void PlugStartTick()
+{
+    for (int i = 0; i < s_plugN; i++) {
+        Plugin& p = s_plug[i];
+        int t = PlugTileOf(p);
+        if (!p.startTick || (PlugTileWaits(p.startTick, GetTickCount()) &&
+                             (t == kPlugTileSettings || (p.sc[t].own && !p.sc[t].win))))
+            continue;
+        p.startTick = 0;
+        if (t != kPlugTileSettings && s_screen == S_PLUGINS && IsWindowVisible(s_wnd))
+            PlugOpen(p, t);
+    }
 }
 
 // An add-on's own sound (Android Auto, "sound"): the MCU's source watched; another source taken (MODE) - the add-on
@@ -1393,6 +1425,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         if (!p->name[0])
             wcscpy(p->name, id);
         VhapField(cmd, L"ver", p->ver, 16);
+        p->met = true;
+        p->icon = IC_PLUGIN;
         p->minS1 = 0;
         bool had = p->nw > 0;
         PlugWgDrop(*p);   // (declared again after each hello)
@@ -1477,6 +1511,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
             NaviVoice(false);
         s_plugVoice = false;
         PlugWgDrop(*p);
+        if (PlugTileOf(*p) != kPlugTileSettings)   // (its tile stays as it was: the tap starts it again)
+            p->icon = PlugIcon(p->sc[PlugTileOf(*p)].icon);
         p->hwnd = NULL;
         p->ns = 0;
         p->minS1 = 0;
@@ -1695,19 +1731,7 @@ static void PluginsIn(const wchar_t* dir)
         p.off = GetFileAttributes(off) != 0xFFFFFFFF;
         if (p.off)
             continue;
-        PROCESS_INFORMATION pi;
-#ifdef UNDER_CE
-        bool ok = CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi) != 0;
-#else
-        STARTUPINFO si;
-        memset(&si, 0, sizeof(si));
-        si.cb = sizeof(si);
-        bool ok = CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, p.dir, &si, &pi) != 0;
-#endif
-        if (ok) {
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-        }
+        bool ok = PlugRun(p);
         VLog(L"дополнение: %s %s", exe, ok ? L"запущено" : L"не запустилось");
     } while (FindNextFile(f, &fd));
     FindClose(f);

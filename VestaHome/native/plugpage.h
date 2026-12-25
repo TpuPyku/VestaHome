@@ -6,3 +6,9 @@
 
 enum { kPlugTileSettings = -1 };
 int PlugTileScreen(bool connected, bool off, int ns, const bool* nav);   // the screen's index, or kPlugTileSettings
+
+// An add-on that ended by itself - its "Exit" ("bye"), a crash - is started again by its tile and opens then (the
+// tester 2026-12-25: after "Exit" the tile led to its switch, off and on by hand). met: it was connected since
+// VestaHome started; one never seen alive still leads to the settings.
+bool PlugTileStarts(bool connected, bool off, bool met, bool ours);   // ours: its folder known, it can be started
+bool PlugTileWaits(unsigned long since, unsigned long now);           // since: its start by the tile (0 none)

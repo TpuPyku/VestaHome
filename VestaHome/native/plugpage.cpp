@@ -10,3 +10,13 @@ int PlugTileScreen(bool connected, bool off, int ns, const bool* nav)
             return s;
     return 0;
 }
+
+bool PlugTileStarts(bool connected, bool off, bool met, bool ours)
+{
+    return !connected && !off && met && ours;
+}
+
+bool PlugTileWaits(unsigned long since, unsigned long now)
+{
+    return since && now - since < 15000;
+}

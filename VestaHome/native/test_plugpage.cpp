@@ -31,9 +31,23 @@ static void ToSettings()
     Check(PlugTileScreen(true, false, 0, nav) == kPlugTileSettings, "no screen (widgets only) - the settings");
 }
 
+static void StartsAgain()
+{
+    Check(PlugTileStarts(false, false, true, true), "ended by itself - started again");
+    Check(!PlugTileStarts(true, false, true, true), "connected - opened, not started");
+    Check(!PlugTileStarts(false, true, true, true), "switched off - the settings");
+    Check(!PlugTileStarts(false, false, false, true), "never connected - the settings");
+    Check(!PlugTileStarts(false, false, true, false), "started from elsewhere - the settings");
+    Check(!PlugTileWaits(0, 5000), "nothing waited for");
+    Check(PlugTileWaits(1000, 15999), "its screen waited for");
+    Check(!PlugTileWaits(1000, 16000), "not later: the user went on");
+    Check(PlugTileWaits(0xFFFFFFF0UL, 100), "over the tick's wrap");
+}
+
 int main()
 {
     Opens();
+    StartsAgain();
     ToSettings();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
