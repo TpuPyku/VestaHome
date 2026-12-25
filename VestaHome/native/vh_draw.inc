@@ -1971,6 +1971,13 @@ static void Panel(HDC dc, int x, int y, int w, int h, int rx = 18)
     R(dc, x, y, w, h, rx, kPanel);
 }
 
+// A window over a screen: the panel's colour with an edge. The edge also keeps a skin's card picture out (R): Dusk's
+// glass let the screen under the window through (the user 2026-12-25: the volume, then the update's).
+static void WindowPanel(HDC dc, int x, int y, int w, int h, int rx)
+{
+    R(dc, x, y, w, h, rx, kPanel, kLine);
+}
+
 // Button states: plain, selected (source, tab), pressed / active, unavailable, filled, the dialog's main action.
 // Design 0.6: pills without borders; selected = the soft orange with orange text, pressed and the main action =
 // the full orange.

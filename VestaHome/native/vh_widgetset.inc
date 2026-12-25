@@ -693,7 +693,7 @@ static void TextWindow(HDC dc, const wchar_t* title, const LicItem* items, int n
 {
     Zone(0, 0, 800, 480, A_BACK);   // a tap beside the window closes it
     Zone(40, 40, 720, 400, A_NONE);
-    Panel(dc, 40, 40, 720, 400, 16);
+    WindowPanel(dc, 40, 40, 720, 400, 16);
     T(dc, 64, 82, title, 17, kText, 700);
     Button(dc, 696, 52, 52, 44, NULL, B_N, IC_CLOSE, 15, 24, A_BACK);
     Sep(dc, 56, kLicTop - 6, 688);

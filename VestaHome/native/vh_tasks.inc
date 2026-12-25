@@ -1677,7 +1677,7 @@ static void DtcInfo(const char* code)
 static void DtcInfoWindow(HDC dc)
 {
     Zone(0, 0, 800, 480, A_DTCINFO, -1);   // a tap beside it closes it (and the codes under it take none)
-    Panel(dc, 64, 64, 672, 352);
+    WindowPanel(dc, 64, 64, 672, 352, 18);
     wchar_t s[64], code[8];
     MultiByteToWideChar(CP_ACP, 0, s_dtcCode, -1, code, 8);
     T(dc, 88, 104, code, 26, kOrange, 700);

@@ -359,7 +359,7 @@ static int Sheet(HDC dc, int h)
     int top = kSheetBottom - h;
     Shade(kSheetX, top - kSheetShadow, kSheetW, kSheetShadow, 0, kSheetDark);
     Shade(kSheetX, kSheetBottom, kSheetW, kSheetShadow, kSheetDark, 0);
-    Panel(dc, kSheetX, top, kSheetW, h, 22);
+    WindowPanel(dc, kSheetX, top, kSheetW, h, 22);
     return top;
 }
 
@@ -440,8 +440,7 @@ enum { kVolTop = 30, kVolRx = 16 };   // the shell's volume scale (user 2026-10-
 
 static void VolumePanel(HDC dc)   // at (150, 150), 500 x 180: its own window's too (vh_volpop.inc)
 {
-    // (the edge drawn: a skin's card picture is not taken - Dusk's glass let the screen under it through, the user 2026-12-25)
-    R(dc, 150, 150, 500, 180, kVolRx, kPanel, kLine);
+    WindowPanel(dc, 150, 150, 500, 180, kVolRx);
     // the MCU's volume of the current source, 0..30 as the shell's (30 bars, one a step), as it comes (the knob,
     // the wheel)
     int vol, mute, src;
