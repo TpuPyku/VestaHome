@@ -756,6 +756,7 @@ static void DoActionOn(const Btn& b)
         break;
     }
     case A_UPDOPEN:   // "О системе" -> "Обновить": the screen, the cards looked at (vh_update.inc)
+        s_updPop = UPDPOP_NONE;
         Go(S_UPDATE, true);
         UpdCheckStart();
         break;
@@ -764,6 +765,9 @@ static void DoActionOn(const Btn& b)
         break;
     case A_UPDGO:
         UpdGo();
+        break;
+    case A_UPDPOPOK:
+        s_updPop = UPDPOP_NONE;
         break;
     case A_RVCLINES:   // the camera's guide lines: the arrows go round the four looks
         s_cfg.rvcLines = (s_cfg.rvcLines + b.arg + RVC_LINES_COUNT) % RVC_LINES_COUNT;

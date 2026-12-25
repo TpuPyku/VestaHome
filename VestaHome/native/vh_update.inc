@@ -27,6 +27,9 @@ static wchar_t       s_setLast[600];   // the set's outcome (VestaBundle.res), "
 static bool          s_setShow;        // the screen opened for it once the cards are looked at
 static bool          s_updAuto;        // the look started by a card put in (UpdOnCard)
 static char          s_updOffered[64]; // what that offered already this run ("" none): not again for the same
+// The window over the update screen (the user 2026-12-25: the bar's line is small, nobody sees it)
+enum UpdPop { UPDPOP_NONE, UPDPOP_WAIT, UPDPOP_READY, UPDPOP_SLOW, UPDPOP_FAIL };
+static UpdPop        s_updPop;
 static bool          s_updArmed;       // "Обновить" armed the boot install (UpdGo): the card must stay in
 
 static void UpdCheckStart()
@@ -99,6 +102,8 @@ static void UpdByHand()
     }
     VLog(L"обновление: загрузчик старый (не знает задания) - установщик %s %s", s_upd.exe, run ? L"открыт" : L"не запустился");
     wcscpy(s_status, run ? L"загрузчик старый: открыт установщик, обновите в нём" : L"установщик не запустился");
+    if (!run)
+        s_updPop = UPDPOP_FAIL;
 }
 
 // At the start: our boot install still armed (the factory flag with our SwDnl.exe on the card: the silent update's
@@ -109,6 +114,7 @@ static void UpdArmedLook()
         GetFileAttributes(L"\\SDMemory\\SwDnl.exe") == 0xFFFFFFFF)
         return;
     s_updArmed = true;
+    s_updPop = UPDPOP_READY;
     VLog(L"обновление: установка при загрузке заряжена - экран обновления, карту не вынимать");
     Go(S_UPDATE, true);
     UpdCheckStart();
@@ -119,6 +125,7 @@ static void UpdArmedLook()
 static int UpdArmAskShown()
 {
     wcscpy(s_status, L"готовлю установку…");
+    s_updPop = UPDPOP_WAIT;
     Redraw();
     UpdateWindow(s_wnd);
     bool started, finished;
@@ -145,6 +152,7 @@ static void UpdGo()
     int arm = go == UPDGO_SET ? UPDARM_SILENT_ONLY : UpdArmAskShown();
     if (arm == UPDARM_ARMED || arm == UPDARM_UNKNOWN) {   // (unknown: it may arm yet - the card stays in all the same)
         s_updArmed = true;
+        s_updPop = arm == UPDARM_ARMED ? UPDPOP_READY : UPDPOP_SLOW;
         VLog(L"обновление: до %S с загрузчиком - установка при загрузке, как первая", s_upd.ver);
         _snwprintf(s_status, 96, L"%s - установка пройдёт при загрузке", kOffOn);
         s_status[95] = 0;
@@ -152,9 +160,11 @@ static void UpdGo()
     }
     if (!UpdJobPut(&s_upd, go, kUpdJob, kSetOnly)) {   // (on the disk at once: the MCU's reset is a power cut)
         wcscpy(s_status, L"не удалось записать задание обновления");
+        s_updPop = UPDPOP_FAIL;
         return;
     }
     DeleteFile(kUpdRes);
+    s_updPop = UPDPOP_READY;
     VLog(L"обновление: задание до %S%s%S (%s), просьба перезагрузить ГУ", s_upd.ver,
          go == UPDGO_SET ? L", только программы набора " : L"", go == UPDGO_SET ? s_upd.set : "", s_upd.exe);
     _snwprintf(s_status, 96, go == UPDGO_SET ? L"%s - поставятся программы набора" :
@@ -180,6 +190,26 @@ static void SetResultLoad()
     VLog(L"набор с карты: %s", s_setLast);
     s_setShow = true;
     UpdCheckStart();
+}
+
+static void UpdPopDraw(HDC dc)
+{
+    static const struct { const wchar_t *title, *text; } k[] = {
+        { L"", L"" },
+        { L"Готовлю установку…", L"Не перезагружайте ГУ: дождитесь сообщения, что можно." },
+        { L"Готово: можно перезагружать", L"Зажмите крутилку громкости на 10 секунд. Обновление установится при загрузке." },
+        { L"Подготовка затянулась", L"Подождите ещё минуту, затем зажмите крутилку громкости на 10 секунд." },
+        { L"Обновление не подготовлено", L"Нажмите «Обновить» ещё раз. Не помогло — перезагрузите ГУ и повторите." } };
+    bool fail = s_updPop == UPDPOP_FAIL;
+    int top = Sheet(dc, 316);
+    Ico(dc, fail || s_updPop == UPDPOP_SLOW ? IC_WARN : s_updPop == UPDPOP_WAIT ? IC_DOWN : IC_POWER, kSheetInX, top + 18, 56,
+        fail ? kStop : kOrange);
+    T(dc, kSheetInX + 72, top + 58, k[s_updPop].title, 32, kText, 700, AL_START, kSheetInW - 72);
+    TWrap(dc, kSheetInX, top + 112, k[s_updPop].text, 24, kText, 400, kSheetInW, 2, 32);
+    if (!fail)
+        T(dc, kSheetInX, top + 190, L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 22, kStop, 700, AL_START, kSheetInW);
+    if (s_updPop != UPDPOP_WAIT)
+        Button(dc, kSheetInX + kSheetInW - 240, kSheetBtnY, 240, kSheetBtnH, L"Понятно", B_PRI, IC_NONE, 18, 0, A_UPDPOPOK);
 }
 
 static void ScrUpdate(HDC dc)
@@ -231,6 +261,10 @@ static void ScrUpdate(HDC dc)
         TWrap(dc, 40, 250, s_setLast, 13, kMuted, 400, 720, 4, 17);
     else if (s_updLast[0])
         TWrap(dc, 40, 266, s_updLast, 14, kMuted, 400, 720, 2, 20);
+    if (s_updPop != UPDPOP_NONE) {   // (over the buttons: they are not there under it)
+        UpdPopDraw(dc);
+        return;
+    }
     bool ready = UpdReady() && !s_updArmed;
     if (ready || s_updArmed)   // (the user 2026-12-06: red, the card out before the end - the factory updater's screen)
         T(dc, 40, 288, L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 17, kStop, 700);
