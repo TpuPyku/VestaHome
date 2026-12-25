@@ -340,6 +340,8 @@ static char*    s_wavFile;          // an add-on's WAV file ("play", ClipPlay): 
 static WavClip  s_wav;               // its samples (in s_wavFile; data NULL - none: the next BeepPlay the beep)
 static int      s_beepDevNow = -1;   // the next BeepPlay's device (BeepRoute; -1: WAVE_MAPPER)
 
+static DWORD    s_beepAt;            // the last one's start (its tick)
+
 static void BeepPlay();
 static void BeepClose(bool clipToo);
 
@@ -454,6 +456,12 @@ static void ClipPlay(const wchar_t* path, int vol)
     Beep2();
 }
 
+static void BeepSaid()   // how long an add-on's clip really played (the user 2026-12-25: the engine's phrases not heard)
+{
+    if (s_wav.data)
+        VLog(L"звук дополнения: доиграл за %lu мс из %d", GetTickCount() - s_beepAt, WavClipMs(&s_wav));
+}
+
 // MM_WOM_DONE: the sound has been played.
 static void VoiceDone()
 {
@@ -494,7 +502,9 @@ static void BeepPlay()
     wf.nBlockAlign = (WORD)(2 * wf.nChannels);
     wf.nAvgBytesPerSec = wf.nSamplesPerSec * wf.nBlockAlign;
     UINT dev = s_beepDevNow < 0 ? WAVE_MAPPER : (UINT)s_beepDevNow;
-    if (waveOutOpen(&s_beepOut, dev, &wf, (DWORD)s_wnd, 0, CALLBACK_WINDOW) != MMSYSERR_NOERROR) {
+    MMRESULT e = waveOutOpen(&s_beepOut, dev, &wf, (DWORD)s_wnd, 0, CALLBACK_WINDOW);
+    if (e != MMSYSERR_NOERROR) {
+        VLog(L"писк: устройство %d не открылось, ошибка %u", s_beepDevNow, e);
         s_beepOut = NULL;
         VoiceDone();
         return;
@@ -511,7 +521,10 @@ static void BeepPlay()
     s_beepHdr.lpData = clip ? s_wav.data : glass ? (LPSTR)s_glass : (LPSTR)s_beep;
     s_beepHdr.dwBufferLength = clip ? s_wav.bytes : glass ? s_glassN * sizeof(short) : sizeof(s_beep);
     waveOutPrepareHeader(s_beepOut, &s_beepHdr, sizeof(s_beepHdr));
-    waveOutWrite(s_beepOut, &s_beepHdr, sizeof(s_beepHdr));
+    s_beepAt = GetTickCount();
+    e = waveOutWrite(s_beepOut, &s_beepHdr, sizeof(s_beepHdr));
+    if (e != MMSYSERR_NOERROR)
+        VLog(L"писк: не играет, ошибка %u", e);
 }
 
 // The keypad's tones (DTMF, 120 ms) on "Audio Output" 1 - the user's choice (2026-10-20), as the beep's device.

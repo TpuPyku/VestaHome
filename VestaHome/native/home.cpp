@@ -1742,7 +1742,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return TRUE;
     }
     case MM_WOM_DONE:   // the camera beep has been played
-        VoiceDone();
+        if ((HWAVEOUT)wp == s_beepOut && (s_beepHdr.dwFlags & WHDR_DONE)) {   // (not the keypad's tone, not one before)
+            BeepSaid();
+            VoiceDone();
+        }
         return 0;
     case WM_CLOSE: {   // HU 2026-11-15-2: closed twice ~10 s after the start, code 0, by whom unknown - said here
         HWND f = GetForegroundWindow();
