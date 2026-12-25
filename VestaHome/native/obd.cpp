@@ -581,9 +581,17 @@ static void HciEvents(DWORD t0, DWORD wait)   // the stack's 200 / 201 that came
     }
 }
 
+static volatile bool s_refused;   // (obd.h ObdRefused)
+
+bool ObdRefused()
+{
+    return s_refused;
+}
+
 // Bluetooth's link: the stack's serial port (*h), else the direct channel (s_rf). false: none.
 static bool BtLink(HANDLE* ph)
 {
+    s_refused = false;
     if (s_sppAddr)
         Say(L"адрес через SDK оболочки (Spp_SetAddr): %d", s_sppAddr(s_devAddr));
     HKEY k;
@@ -649,7 +657,9 @@ static bool BtLink(HANDLE* ph)
         PortRelease(h);
         CloseHandle(h);
         *ph = INVALID_HANDLE_VALUE;
-        return DirectChannel();
+        bool direct = DirectChannel();
+        s_refused = refused && !direct;
+        return direct;
     }
     return true;
 }

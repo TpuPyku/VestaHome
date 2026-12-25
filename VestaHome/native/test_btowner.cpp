@@ -32,7 +32,8 @@ static BtOwnerIn Obd()
     in.hfStuckMs = 0;
     in.restarted = false;
     in.keyLost = false;
-    in.repaired = false;
+    in.unpaired = false;
+    in.repairs = 0;
     return in;
 }
 
@@ -157,7 +158,7 @@ static void ObdKeyLost()
     in.hold = true;
     Check(BtOwnerStep(in) == BTA_NONE, "key: a pairing on its way - waited");
     in.hold = false;
-    in.repaired = true;
+    in.repairs = 1;
     in.sinceAct = kBtoObdRetryMs;
     Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "key: paired anew once already - connected");
     in.lastAct = BTA_OBD_PAIR;
@@ -165,6 +166,45 @@ static void ObdKeyLost()
     Check(BtOwnerStep(in) == BTA_NONE, "key: just paired - waited");
     in.sinceAct = kBtoObdWaitMs;
     Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "key: paired - connected");
+}
+
+// the adapter refuses and is not among the paired ones (VL17 2026-12-25: chosen in the list, never paired - the link
+// refused three times, Bluetooth back to the phone): paired by ourselves, once with each PIN
+static void ObdUnpaired()
+{
+    BtOwnerIn in = Obd();
+    in.lastAct = BTA_OBD_CONNECT;
+    in.tries = 1;
+    in.unpaired = true;
+    Check(BtOwnerStep(in) == BTA_OBD_PAIR, "unpaired: refused - paired");
+    in.obdBusy = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "unpaired: still connecting - no pairing");
+    in.obdBusy = false;
+    in.hold = true;
+    Check(BtOwnerStep(in) == BTA_NONE, "unpaired: a pairing on its way - waited");
+    in.hold = false;
+    in.lastAct = BTA_OBD_PAIR;
+    in.repairs = 1;
+    in.sinceAct = kBtoObdWaitMs;
+    Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "unpaired: after the pairing - connected");
+    in.lastAct = BTA_OBD_CONNECT;
+    in.tries = 2;
+    Check(BtOwnerStep(in) == BTA_OBD_PAIR, "unpaired: refused again - the other PIN");
+    in.repairs = kBtoObdPins;
+    in.sinceAct = kBtoObdRetryMs;
+    Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "unpaired: both PINs tried - the last connect");
+    in.tries = kBtoObdTries;
+    Check(BtOwnerStep(in) == BTA_PHONE_BACK, "unpaired: tries used up - back to the phone");
+}
+
+static void ObdUnpairedList()   // refused and not in the stack's list, the list being known
+{
+    static const char list[2][18] = { "11:22:33:44:55:66", "00:1d:a5:04:99:4b" };
+    Check(!BtObdUnpaired(false, true, list[0], 2, 18, "00:00:00:00:00:01"), "list: not refused - nothing");
+    Check(!BtObdUnpaired(true, false, list[0], 0, 18, "00:00:00:00:00:01"), "list: not asked yet - nothing");
+    Check(!BtObdUnpaired(true, true, list[0], 2, 18, "00:1D:A5:04:99:4B"), "list: there (the case aside) - paired");
+    Check(BtObdUnpaired(true, true, list[0], 1, 18, "00:1D:A5:04:99:4B"), "list: only the first one looked at - not there");
+    Check(BtObdUnpaired(true, true, list[0], 0, 18, "00:1D:A5:04:99:4B"), "list: empty - not paired");
 }
 
 // the adapter being stopped (its thread closing the port, up to 5 s): not stopped again, not connected meanwhile
@@ -298,6 +338,8 @@ int main()
     PhoneLinked();
     ObdPhoneStuck();
     ObdKeyLost();
+    ObdUnpaired();
+    ObdUnpairedList();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

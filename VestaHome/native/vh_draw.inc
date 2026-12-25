@@ -2483,10 +2483,13 @@ static void NavChip(HDC dc, int x, int right, const VNav& n)
         T(dc, end + 10, 33, s, 13, kMuted, 400, AL_START, x + w - 14 - (end + 10));
 }
 
+static bool s_barDrawn;   // the last frame had the top bar (vh_volpop.inc)
+
 static void Frame(HDC dc, const wchar_t* title, Action back = A_BACK, Icon act = IC_NONE, Action a = A_NONE,
                   bool sel = false, Icon act2 = IC_NONE, Action a2 = A_NONE, int arg2 = 0)
 {
     int vol, mute, src, marksEnd;   // design 0.6: no line under the bar
+    s_barDrawn = true;
     wchar_t s[40];
     {   // the volume (MCU, through the proxy): a speaker and the level, "–" before the first value; opens its window
         bool have = VolGet(&vol, &mute, &src);

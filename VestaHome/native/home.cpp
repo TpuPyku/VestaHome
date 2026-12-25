@@ -105,6 +105,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "vfavs.h"     // VestaCore: OSMapsCE's favourite places (its map widget before it runs)
 #include "mdm.h"       // VestaModem: the operators' presets (Settings -> Network)
 #include "saverink.h"   // the screen saver's text dimmed at night (vh_diag.inc)
+#include "volpop.h"
 #include "vhseen.h"     // VestaHome seen (drawn) with another program's small window in front
 #include "guardup.h"    // when a started program's windows are raised
 #include "navimix.h"    // Navitel's voice over the radio, as navione
@@ -465,6 +466,7 @@ static bool VhSeen()
 #include "vh_frame.inc"
 #include "vh_resume.inc"
 #include "vh_photo.inc"
+#include "vh_volpop.inc"   // (after vh_photo.inc: SaverBlack)
 #include "vh_skin.inc"
 
 // ---------------------------------------------------------------- window
@@ -637,6 +639,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_TIMER: {
+        if (wp == TIMER_VOLPOP) {
+            VolPopTick();
+            return 0;
+        }
         if (wp == TIMER_WGHOLD) {   // a finger held still on the main screen: arranging its widgets
             KillTimer(hwnd, TIMER_WGHOLD);
             if (s_screen == S_HOME && !s_drag && !s_listDrag) {
@@ -1420,10 +1426,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     s_muteWas = mu;
                 }
             }
+            VolPopNews(v, mu, src);
             if (!IsWindowVisible(hwnd))
                 return 0;
-            // no window by itself (the user 2026-11-04: it held the whole screen while up; the level and the mute
-            // are in the top bar) - only the speaker there opens it
+            // no window by itself over our screens (the user 2026-11-04: it held the whole screen while up; the level
+            // and the mute are in the top bar) - only the speaker there opens it
             if (s_screen == S_VOLUME)
                 s_screenTick = GetTickCount();   // kept open while it keeps changing
             BuildButtons();
@@ -1688,7 +1695,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         BuildButtons();
         Redraw();
         return 0;
-    case WM_KEYDOWN:   // PC test: N = night, R = reverse, C = a demo call (again: its end), Esc = exit (not while typing)
+    case WM_KEYDOWN:   // PC test: N = night, R = reverse, num + / - = the volume, C = a demo call (again: its end), Esc = exit (not while typing)
         if (s_screen == S_KEYS)
             return 0;
         if (wp == 'N') {
@@ -1698,6 +1705,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             RvcFakeReverse();
         } else if (wp == 'C') {
             DemoRing();
+        } else if (wp == VK_ADD || wp == VK_SUBTRACT) {   // the volume's knob
+            int v, mu, src;
+            if (VolGet(&v, &mu, &src))
+                DmVolume(0, wp == VK_ADD ? v + 1 : v - 1, 0);
         } else if (wp == VK_ESCAPE) {
             DestroyWindow(hwnd);
         }

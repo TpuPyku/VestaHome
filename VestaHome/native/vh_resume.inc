@@ -128,7 +128,9 @@ static int   s_btoLastAct = BTA_NONE, s_btoTries;
 static DWORD s_btoActTick;
 static bool  s_btoLetGo;       // we let the phone go (BT_CMD_PHONE "0"): connected by us when it is the phone's again
 static DWORD s_btoObdGoneTick; // the adapter's link closed then (0: not closed)
-static bool  s_btoRestarted, s_btoRepaired;   // since the owner was set: Bluetooth restarted / the adapter paired anew
+static bool  s_btoRestarted;   // since the owner was set: Bluetooth restarted,
+static int   s_btoRepairs;     // the adapter paired by us (times)
+static DWORD s_btoListTick;    // the stack's paired list asked then (0: not yet)
 static DWORD s_btoHfTick;      // the phone's handsfree "connecting" with no link since then (0: not)
 static int   s_btRestart;      // Bluetooth's restart (BTA_BT_RESTART): 0 none, 1 off asked, 2 on asked
 static DWORD s_btRestartTick;
@@ -152,7 +154,8 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
     if (act & BUA_OBDWIFI_OFF)   // (one adapter: the Bluetooth one chosen - the Wi-Fi one off)
         ObdWifiApply(false);
     s_btoTries = 0;
-    s_btoRestarted = s_btoRepaired = s_obdKeyLost = false;
+    s_btoRestarted = s_obdKeyLost = false;
+    s_btoRepairs = 0;
     if (owner == s_cfg.btOwner)
         return;
     s_cfg.btOwner = owner;
@@ -203,11 +206,25 @@ static void ObdPairNow()
     BtCmdText(BT_CMD_PAIR, t);
 }
 
+static void ObdAddrA(char* a)   // 18
+{
+    WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, a, 18, NULL, NULL);
+    a[17] = 0;
+}
+
+// The adapter refuses the link and the stack's paired list (asked 2 s after the phone was let go) has not got it: never paired (VL17 2026-12-25)
+static bool ObdNotPaired(const BtState& bt)
+{
+    char a[18];
+    ObdAddrA(a);
+    bool known = s_btoListTick && GetTickCount() - s_btoListTick >= 3000;
+    return BtObdUnpaired(ObdRefused(), known, bt.pairedAddr[0], bt.paired < BT_PAIRED ? bt.paired : BT_PAIRED, 18, a);
+}
+
 static void BtObdConnectNow()
 {
     char a[18];
-    WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, a, 18, NULL, NULL);
-    a[17] = 0;
+    ObdAddrA(a);
     s_btoTries++;
     s_btoLastAct = BTA_OBD_CONNECT;
     s_btoActTick = GetTickCount();
@@ -389,7 +406,10 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     }
     in.letGo = s_btoLetGo;
     in.obdAddr = s_obdAddr[0] != 0;
-    in.hold = (s_obdEvSeen >= 0 && now - s_obdSearchTick < 15000) || (s_obdPairTick && now - s_obdPairTick < 30000) ||
+    bool pairing = s_obdPairTick && now - s_obdPairTick < 30000;
+    if (pairing && s_btoLastAct == BTA_OBD_PAIR)   // (the connect: kBtoObdWaitMs after the pairing's end, the list anew by then)
+        s_btoActTick = now;
+    in.hold = (s_obdEvSeen >= 0 && now - s_obdSearchTick < 15000) || pairing ||
               (s_pnPairTick && now - s_pnPairTick < 30000);
     in.lastAct = s_btoLastAct;
     in.sinceAct = now - s_btoActTick;
@@ -401,7 +421,12 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     in.hfStuckMs = s_btoHfTick ? now - s_btoHfTick : 0;
     in.restarted = s_btoRestarted;
     in.keyLost = s_obdKeyLost;
-    in.repaired = s_btoRepaired;
+    if (!s_btoListTick && in.owner == BTO_OBD && s_btoLastAct != BTA_NONE && !in.obdBusy && !in.hold && in.sinceAct >= 2000) {
+        BtCmd(BT_CMD_LISTPAIRED);   // (once: each pairing asks it anew; not right after BT_CMD_PHONE - one slot)
+        s_btoListTick = now | 1;
+    }
+    in.unpaired = ObdNotPaired(bt);
+    in.repairs = s_btoRepairs;
     switch (BtOwnerStep(in)) {
     case BTA_PHONE_OFF:
         VLog(L"bt: Bluetooth у OBD-адаптера - телефон отключаю%s", in.phone ? L"" : L" (его ещё нет)");
@@ -440,8 +465,13 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
                                            : L"телефон не подключился после OBD-адаптера");
         break;
     case BTA_OBD_PAIR:
-        VLog(L"obd: адаптер просит сопряжение при каждом подключении (ключ потерян) - сопрягаю заново");
-        s_btoRepaired = true;
+        if (in.unpaired && s_btoRepairs)   // (the first PIN did not do)
+            s_obdPin = 1 - s_obdPin;
+        VLog(L"obd: %s - сопрягаю, PIN %S", in.unpaired ? L"адаптер отказал и среди сопряжённых его нет"
+             : L"адаптер просит сопряжение при каждом подключении (ключ потерян)", kObdPins[s_obdPin]);
+        s_btoRepairs++;
+        s_btoLastAct = BTA_OBD_PAIR;
+        s_btoActTick = now;
         ObdPairNow();
         break;
     }

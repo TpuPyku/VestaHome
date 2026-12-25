@@ -162,6 +162,7 @@ static void DrawFrame(HDC dc)
         s_scroll = NULL;
     }
     s_frameBack = A_NONE;
+    s_barDrawn = false;
     DrawLayer(dc, s_screen);
     DWORD t2 = GetTickCount();
     int sec = NavSection(s_screen);

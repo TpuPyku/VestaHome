@@ -436,12 +436,12 @@ static void ScrIncoming(HDC dc)
     Ico(dc, IC_CALL, xAns + kW / 2 - 24, kY + 20, 48, kInk);
 }
 
-enum { kVolTop = 30 };   // the shell's volume scale (user 2026-10-19)
+enum { kVolTop = 30, kVolRx = 16 };   // the shell's volume scale (user 2026-10-19); the panel's rounding
 
-static void ScrVolume(HDC dc)
+static void VolumePanel(HDC dc)   // at (150, 150), 500 x 180: its own window's too (vh_volpop.inc)
 {
-    Zone(0, 0, 800, 480, A_BACK);
-    Panel(dc, 150, 150, 500, 180, 16);
+    // (the edge drawn: a skin's card picture is not taken - Dusk's glass let the screen under it through, the user 2026-12-25)
+    R(dc, 150, 150, 500, 180, kVolRx, kPanel, kLine);
     // the MCU's volume of the current source, 0..30 as the shell's (30 bars, one a step), as it comes (the knob,
     // the wheel)
     int vol, mute, src;
@@ -465,6 +465,12 @@ static void ScrVolume(HDC dc)
     }
     if (!have)
         T(dc, 182, 316, L"MCU ещё не присылал громкость (нужен загрузчик)", 13, kDim, 400);
+}
+
+static void ScrVolume(HDC dc)
+{
+    Zone(0, 0, 800, 480, A_BACK);
+    VolumePanel(dc);
 }
 
 // The screen saver: the skin's picture (Skin\saver.png, skin.ini "saver": Lada's X-design, made by

@@ -28,6 +28,7 @@ void ObdStop();
 // Its thread ended (or none): the link fully closed (the port released). Bluetooth goes back to the phone only then
 // (the user 2026-11-29: the phone's connect while the adapter's link was closing - the phone gone until a reboot).
 bool ObdGone();
+bool ObdRefused();                                   // the last Bluetooth connect: reached, but it refused the link
 bool ObdStopping();                                  // asked to stop, its thread still closing the link
 // Listening to one CAN ID (obdmon.h) while connected: the poll stops, each frame with its ms since t0 into the file
 // path (made anew); ObdMonStop - the adapter's settings back, the poll again. Asked again with another ID meanwhile:

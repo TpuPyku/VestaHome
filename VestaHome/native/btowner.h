@@ -20,12 +20,14 @@ enum { kObdOn = 1 };
 // its Init connects the last phone by itself, as at a boot) - the phone's handsfree stuck "connecting" after we let it
 // go (Hf_Disconnect refused it for minutes, the adapter never had its turn), or the phone not back after the adapter.
 // BTA_OBD_PAIR: the adapter asks a pairing at each connect and refuses after it (its key lost; paired anew with the
-// PIN it connected) - paired anew once.
+// PIN it connected) - paired anew once. The same for one that refuses the link and is not among the paired devices
+// (VL17 2026-12-25: chosen in the found list, never paired): paired by us, once with each PIN.
 enum { BTA_NONE, BTA_PHONE_OFF, BTA_OBD_CONNECT, BTA_OBD_STOP, BTA_PHONE_BACK, BTA_PHONE_CONNECT, BTA_PHONE_GIVEUP,
        BTA_BT_RESTART, BTA_OBD_PAIR };
 enum { kBtoPhoneOffMs = 10000,   // the phone back while the adapter has Bluetooth: let go again after that long
        kBtoObdWaitMs = 5000,     // the phone let go: the adapter connected after that long
        kBtoObdRetryMs = 30000,   // a connect failed: the next one after that long (since the last one began)
+       kBtoObdPins = 2,          // the usual PINs (1234, 0000): an unpaired adapter paired once with each
        kBtoObdTries = 3,         // connects in a row without success, then none until asked again
        kBtoSettleMs = 3000,      // the adapter's link closed: the phone connected after that long
        kBtoPhoneRetryMs = 10000, // the phone not come: connected again after that long
@@ -47,8 +49,13 @@ struct BtOwnerIn {
     DWORD hfStuckMs; // ms the phone's handsfree has been "connecting" with no link (0: not)
     bool  restarted; // Bluetooth restarted (BTA_BT_RESTART) since the owner was set
     bool  keyLost;   // the adapter asked a pairing during our connect (its key lost)
-    bool  repaired;  // paired anew (BTA_OBD_PAIR) since the owner was set
+    bool  unpaired;  // the last connect refused by the adapter, which is not paired (BtObdUnpaired)
+    int   repairs;   // pairings by us (BTA_OBD_PAIR) since the owner was set
 };
+
+// refused: the adapter was reached and refused the link; listKnown: the stack's paired list asked and come; list: n
+// addresses, each `step` bytes from the last. True: not paired - that is why it refuses.
+bool BtObdUnpaired(bool refused, bool listKnown, const char* list, int n, int step, const char* obdAddr);
 
 // The phone connected (handsfree 0x11 == 2, music 0x2B >= 1, the BT modem up); the handsfree's 1 is "connecting"
 bool BtPhoneLinked(int hf, int av, bool panUp);
