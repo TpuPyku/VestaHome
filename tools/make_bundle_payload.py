@@ -48,16 +48,17 @@ PARTS = (
     ('citychase', ((os.path.join(ROOT, 'CityChase', 'CityChase'), 'SDMMC\\CityChase',
                     ('CityChase.exe', 'demo.vtp', 'demo_speedcam.txt', 'Sounds')),)),
     # the games, the emulator, the music, Yandex maps (the user 2026-12-21: «в VHS добавь игры и эмулятор, а так же
-    # YaMapsCE», «про бумбокс тоже не забудь»). DoomCE: Freedoom's WADs (free; no commercial WAD), its source (GPL-3:
-    # DoomCE-src.zip beside the exe); RetroCE: an add-on with RetroMD.exe (Sega) and its gamepad driver, its source and
-    # licences (PicoDrive's wants the source with the program); BoomboxCE: an add-on with BASS (co-authors only);
+    # YaMapsCE», «про бумбокс тоже не забудь»). DoomCE: Freedoom's WADs (free; no commercial WAD);
+    # RetroCE: an add-on with RetroMD.exe (Sega) and its gamepad driver, its licences. Their sources are not in the set
+    # (the user 2026-12-25; ~95 .bat / .py in a zip in a zip): in their own archives and on GitHub,
+    # the set's description says so; BoomboxCE: an add-on with BASS (co-authors only);
     # YaMapsCE: the finished map app (no key needed)
     ('doomce', ((os.path.join(ROOT, 'DoomCE', 'DoomCE'), 'SDMMC\\DoomCE',
                  ('DoomCE.exe', 'freedoom1.wad', 'freedoom2.wad', 'FREEDOOM-COPYING.txt', 'FREEDOOM-CREDITS.txt',
-                  'LICENSE.txt', 'DoomCE-src.zip')),)),
+                  'LICENSE.txt')),)),
     ('retroce', ((os.path.join(ROOT, 'RetroCE', 'RetroCE'), VHC + 'VHPlugins\\RetroCE',
                   ('RetroCE.exe', 'RetroMD.exe', 'VestaPad.dll', 'LICENSE.txt', 'LICENSE-MIT.txt',
-                   'COPYING-PicoDrive.txt', 'RetroCE-src.zip')),
+                   'COPYING-PicoDrive.txt')),
                  # its free test games on the memory card (the user 2026-12-21: «чтоб люди понимали куда класть ромы»):
                  # ROMs\\NES, ROMs\\SEGA and the README with their licences and sources (the PC's saves left out)
                  (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs'), 'SDMemory\\ROMs', ('README.txt',)),
