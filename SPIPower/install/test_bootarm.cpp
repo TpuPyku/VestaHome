@@ -153,6 +153,16 @@ static void SetOnlyChecks()   // VestaHome's "Обновить" for the set's pr
     Check(!SetOnlyMatch("x", -1, "x"), "no file: no");
 }
 
+static void TenthChecks()   // the set's check on the screen (VL17 2026-12-25)
+{
+    Check(BootArmTenth(0, 1000) == 0, "nothing yet: 0");
+    Check(BootArmTenth(500, 1000) == 4, "half (the tenth is over its bytes): 4");
+    Check(BootArmTenth(999, 1000) == 9, "all but a byte: not 100 % yet");
+    Check(BootArmTenth(1000, 1000) == 10, "all: 100 %");
+    Check(BootArmTenth(0, 0) == 10, "an empty set: done, no division by 0");
+    Check(BootArmTenth(4000000000u, 4100000000u) == 9, "4 GB: no overflow");
+}
+
 int main()
 {
     ResultChecks();
@@ -163,6 +173,7 @@ int main()
     StubOnChecks();
     MarkChecks();
     SetOnlyChecks();
+    TenthChecks();
     printf("bootarm: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

@@ -172,3 +172,12 @@ inline bool SetOnlyMatch(const char* t, int n, const char* setVer)
     int len = (int)strlen(setVer);
     return len > 0 && n == len && !memcmp(t, setVer, len);
 }
+
+// The set's check seen (VL17 2026-12-25: nothing on the screen after "Да", the unit restarted before the job was armed):
+// the tenths done, 0..10; the caller paints when it changes.
+inline int BootArmTenth(unsigned done, unsigned total)
+{
+    if (!total || done >= total)
+        return 10;
+    return (int)(done / (total / 10 + 1));
+}

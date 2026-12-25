@@ -2116,6 +2116,7 @@ static const wchar_t* BundlePartTitle(const char* id, wchar_t* buf, int cap)
 // The installing seen (the user 2026-12-04; at boot no shell yet - a black screen for minutes otherwise): a topmost
 // window over the whole screen, its text painted at once on its DC (the boot run has no message loop).
 static HWND g_prog;
+static bool g_progArm;   // Updater.exe preparing the boot install (UpdaterRun): its own words, no restart yet
 static HFONT MakeFont(int height, int weight);   // (the GUI's, below)
 
 static void ProgText(HDC dc, int top, int bottom, const wchar_t* s, int h, int weight, COLORREF c)
@@ -2151,10 +2152,10 @@ static void ProgShow(const wchar_t* line)
     GetClientRect(g_prog, &r);
     FillRect(dc, &r, (HBRUSH)GetStockObject(BLACK_BRUSH));
     SetBkMode(dc, TRANSPARENT);
-    ProgText(dc, 120, 170, L"VestaHome: установка с карты", 32, FW_BOLD, RGB(0xff, 0x6b, 0x1a));
+    ProgText(dc, 120, 170, g_progArm ? L"VestaHome: подготовка к установке" : L"VestaHome: установка с карты", 32, FW_BOLD, RGB(0xff, 0x6b, 0x1a));
     ProgText(dc, 200, 300, line, 26, FW_NORMAL, RGB(0xf3, 0xf1, 0xec));
-    ProgText(dc, 340, 380, L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 28, FW_BOLD, RGB(0xe5, 0x39, 0x35));   // (the user
-    ProgText(dc, 390, 440, L"и не выключайте ГУ: затем откроется VestaHome", 20, FW_NORMAL, RGB(0xa3, 0xa8, 0xb0));   // 06.12: red)
+    ProgText(dc, 340, 380, g_progArm ? L"НЕ ПЕРЕЗАГРУЖАЙТЕ ГУ И НЕ ВЫНИМАЙТЕ КАРТУ" : L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 28, FW_BOLD, RGB(0xe5, 0x39, 0x35));   // (the user
+    ProgText(dc, 390, 440, g_progArm ? L"дождитесь окна «Готово»" : L"и не выключайте ГУ: затем откроется VestaHome", 20, FW_NORMAL, RGB(0xa3, 0xa8, 0xb0));   // 06.12: red)
     ReleaseDC(g_prog, dc);
     LogMsg(line);
 }
@@ -2164,6 +2165,12 @@ static void ProgDone()
     if (g_prog)
         DestroyWindow(g_prog);
     g_prog = NULL;
+}
+
+static void ArmStep(const wchar_t* line)   // seen only when Updater.exe prepares (VestaHome's vh-arm has its own words)
+{
+    if (g_progArm)
+        ProgShow(line);
 }
 
 static void BundleFree(Bundle* b)
@@ -2674,8 +2681,21 @@ static int BundleVerify(wchar_t* ver, int cap)
     BundleIter it;
     BundleLine l;
     if (ok) {
+        unsigned total = 0, done = 0;
+        int shown = -1;
+        BundleIterStart(&b, &it);
+        while (BundleNextFile(&it, NULL, &l))
+            total += l.size;
         BundleIterStart(&b, &it);
         while (ok && BundleNextFile(&it, NULL, &l)) {
+            int tenth = BootArmTenth(done, total);
+            if (tenth != shown) {
+                wchar_t m[64];
+                _snwprintf(m, 64, L"Проверяю набор на карте: %d%%", tenth * 10);
+                ArmStep(m);
+                shown = tenth;
+            }
+            done += l.size;
             wchar_t src[MAX_PATH];
             BundleSrc(&b, l, src);
             if (!SameCrc(src, l)) {
@@ -2880,6 +2900,16 @@ static int FactoryPackage(const wchar_t* sd)
     return 1;
 }
 
+static DWORD FileBytes(const wchar_t* path)   // 0xFFFFFFFF - no such file
+{
+    WIN32_FIND_DATA fd;
+    HANDLE f = FindFirstFile(path, &fd);
+    if (f == INVALID_HANDLE_VALUE)
+        return 0xFFFFFFFF;
+    FindClose(f);
+    return fd.nFileSizeLow;
+}
+
 // 1 = the job armed now (the flag written, this exe and the job on the card).
 static int DoBootArm(const char* verb, int force)
 {
@@ -2969,13 +2999,15 @@ static int DoBootArm(const char* verb, int force)
         if (rc && !force) { GateRefusal(rc, rep); return 0; }
     }
 
-    wchar_t self[MAX_PATH], dstExe[MAX_PATH], dir[MAX_PATH], p[MAX_PATH];
+    wchar_t self[MAX_PATH], dstExe[MAX_PATH], dir[MAX_PATH], p[MAX_PATH], tmp[MAX_PATH];
     if (!GetModuleFileName(NULL, self, MAX_PATH)) {
         wcscpy(g_status, L"Ошибка: GetModuleFileName");
         return 0;
     }
+    ArmStep(L"Копирую установщик на карту…");
     Join(dstExe, sd, kBootExe);
-    if (FileExists(dstExe) && !SameFile(self, dstExe) && IsOurInstaller(dstExe)) {   // an older copy of us: replaced
+    if (FileExists(dstExe) && !SameFile(self, dstExe) &&
+        (IsOurInstaller(dstExe) || FileBytes(dstExe) == 0)) {   // an older copy of us, or one cut at its start: replaced
         LogMsg(L"boot arm: an older copy of this installer as SwDnl.exe on the card - replaced");
         DeleteFile(dstExe);
     }
@@ -2984,8 +3016,10 @@ static int DoBootArm(const char* verb, int force)
             L"Отказ: на SD уже лежит другой %s (заводской апдейтер?). Убрать его с карты и повторить.", dstExe);
         return 0;
     }
-    if (!FileExists(dstExe) && (!MyCopyFile(self, dstExe) || !SameFile(self, dstExe))) {
-        DeleteFile(dstExe);
+    // under another name until it is whole (VL17 2026-12-25: the unit restarted in the middle of the copy)
+    Join(tmp, sd, L"SwDnl.new");
+    if (!FileExists(dstExe) && (!MyCopyFile(self, tmp) || !SameFile(self, tmp) || !MoveFile(tmp, dstExe))) {
+        DeleteFile(tmp);
         _snwprintf(g_status, 512, L"Ошибка: не удалось записать %s", dstExe);
         return 0;
     }
@@ -3145,18 +3179,25 @@ static void UpdaterRun()
         MessageBox(NULL, q, L"VestaHome Install", MB_OK | MB_ICONWARNING);
         return;
     }
-    _snwprintf(q, 1600, L"Установить VestaHome и набор программ с карты (%S)?\n\nПосле «Да» перезагрузите ГУ (зажмите крутилку громкости на 10 секунд): "
-               L"установка пройдёт при загрузке, затем откроется VestaHome. Карты областей остаются на карте.", b.version);
+    _snwprintf(q, 1600, L"Установить VestaHome и набор программ с карты (%S)?\n\nПосле «Да» подождите: набор проверяется, "
+               L"это видно на экране. ГУ перезагружайте только после окна «Готово»: установка пройдёт при загрузке, затем "
+               L"откроется VestaHome. Карты областей остаются на карте.", b.version);
     q[1599] = 0;
     BundleFree(&b);
     AppLauncherWarn(q, 1600);
     if (MessageBox(NULL, q, L"VestaHome Install", MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
+    g_progArm = true;
     int ok = DoBundleArm();
     LogMsg(g_status);
-    MessageBox(NULL, g_status, L"VestaHome Install", MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
-    if (ok)
-        MessageBox(NULL, kBootWarn, L"VestaHome Install", MB_OK | MB_ICONWARNING);
+    // over the progress window, closed after it (its own, no owner: opened behind the shell's window - emulator 2026-12-25);
+    // its "do not restart" wiped first
+    if (g_prog)
+        InvalidateRect(g_prog, NULL, TRUE);
+    MessageBox(g_prog, ok ? kBootWarn : g_status, ok ? L"Готово" : L"VestaHome Install",
+               MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+    ProgDone();
+    g_progArm = false;
 }
 
 // Start the factory updater the way Main.exe would have without us (../MAIN.md §4:
