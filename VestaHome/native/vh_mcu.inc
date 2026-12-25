@@ -840,16 +840,23 @@ static bool McuSend0(const char* name, bool log = true)
 // MCU's machine ID (0x4118 + 0x4111 + 0x4112, as the stock "Info"), read from the proxy's ring by each program itself
 // (VestaCore LicenseMachineRead: not the registry, any registry editor changes that - the user 2026-11-25). Asked for
 // every 10 s until it comes, then every minute: the ring (256 messages, a minute or two) keeps it for the add-ons
-// that start later. Once here, the passwords' key is the machine's: the ones it sealed opened, all sealed with it,
+// that start later; at once when an add-on connects (MachineAskSoon, 2026-12-25: a busy ring had already lost it -
+// the add-on said "ID not known" for up to a minute). Once here, the passwords' key is the machine's: the ones it sealed opened, all sealed with it,
 // the license checked for the new ID.
+static DWORD s_machAsked;   // when it was asked for; 0 - at the next tick
+
+static void MachineAskSoon()
+{
+    s_machAsked = 0;
+}
+
 static void MachineAsk()
 {
-    static DWORD s_asked;
     LONG attach, wraps;
     DWORD every = s_unitId[0] ? 60000 : 10000;
-    if (McuState(&attach, &wraps) <= 0 || (s_asked && GetTickCount() - s_asked < every))
+    if (McuState(&attach, &wraps) <= 0 || (s_machAsked && GetTickCount() - s_machAsked < every))
         return;
-    s_asked = GetTickCount();
+    s_machAsked = GetTickCount();
     static int s_asks;   // logged: the first 3 and every 30th (a silent MCU: 6 lines a minute before, 2026-12-22)
     s_asks++;
     McuSend0("SPApi_SendRadioRequestProductInfo", s_asks <= 3 || s_asks % 30 == 0);

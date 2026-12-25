@@ -11,6 +11,10 @@ if not exist "%OFFLINE%\maps_app.py" (echo no OSMapsCE\offline beside VestaHome 
 python -m unittest discover -p "test_*.py" || exit /b 1
 python ..\make_bundle_payload.py bundle || exit /b 1
 python make_icon.py >nul || exit /b 1
+rem PyInstaller with its bootloader compiled here (bootloader.py: against Windows Defender's false alarms)
+set PYTHONPATH=
+for /f "delims=" %%i in ('python bootloader.py') do set PYTHONPATH=%%i
+if "%PYTHONPATH%"=="" exit /b 1
 python -m PyInstaller --noconfirm --onedir --windowed --noupx --icon "%~dp0app.ico" --name VestaHome-Setup ^
   --distpath app --workpath work\pyinstaller --specpath work\pyinstaller --paths "%OFFLINE%" ^
   --hidden-import tkinter.filedialog --add-data "%~dp0bundle;bundle" --add-data "%~dp0app.ico;." vsetup.py || exit /b 1
