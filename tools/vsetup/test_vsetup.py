@@ -3,10 +3,13 @@
     python -m unittest discover -s VestaHome/tools/vsetup -p "test_*.py"
 """
 import os
+import queue
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vsetup   # noqa: E402
@@ -76,6 +79,25 @@ class Regions(unittest.TestCase):
         self.assertEqual([n for n, _ in jobs], ['a'])
         self.assertEqual(vsetup.region_jobs(cat, [], None, None), ([], []))
 
+    def test_a_fresh_region_not_again(self):   # (the user 2026-12-25: the same build was downloaded and written again)
+        cat = catalog([region('a'), region('b'), region('c', files=False)])
+        jobs, missing = vsetup.region_jobs(cat, ['a', 'b', 'c'], '20261202', '2026-12-02', ['a', 'c'])
+        self.assertEqual(([n for n, _ in jobs], missing), (['b'], []))
+        self.assertEqual(vsetup.region_jobs(cat, ['a'], '20261202', '2026-12-02', ['a']), ([], []))
+
+    def test_the_overview_beside_a_fresh_region(self):
+        jobs, _ = vsetup.region_jobs(catalog([region('a')]), ['a'], None, None, ['a'])
+        self.assertEqual([n for n, _ in jobs], [OVERVIEW])
+
+    def test_the_fresh_ones_of_the_chosen(self):
+        states = {'a': 'ok', 'b': 'update', 'c': 'new', 'd': 'ok'}
+        self.assertEqual(vsetup.fresh_names(states, {'a', 'b', 'c'}), ['a'])
+
+    def test_what_is_chosen_said(self):
+        self.assertEqual(vsetup.chosen_text(2, 0, 30 * 10 ** 6), 'Выбрано областей: 2, скачать 30.0 МБ')
+        self.assertEqual(vsetup.chosen_text(3, 1, 30 * 10 ** 6),
+                         'Выбрано областей: 3, скачать 30.0 МБ. Уже на карте и не изменились: 1 — заново не пишутся')
+
     def test_the_overview_not_in_the_store(self):
         cat = catalog([region('a')])
         cat['overview'] = {'zip': 'overview.zip', 'size': 5, 'date': 'd', 'disk': {'size': 7}}   # (an old Disk's)
@@ -91,6 +113,9 @@ class Regions(unittest.TestCase):
         cat = catalog([region('a'), region('b', files=False)])
         self.assertEqual(vsetup.region_row(cat, cat['regions'][0]), 'A — 30.0 МБ')
         self.assertEqual(vsetup.region_row(cat, cat['regions'][1]), 'B — нет архива')
+        self.assertEqual(vsetup.region_row(cat, cat['regions'][0], 'ok'), 'A — уже на карте')
+        self.assertEqual(vsetup.region_row(cat, cat['regions'][0], 'update'), 'A — обновление, 30.0 МБ')
+        self.assertEqual(vsetup.region_row(cat, cat['regions'][1], 'update'), 'B — нет архива')
         self.assertEqual(vsetup.picked_rows(cat['regions'], {'b', 'x'}), [1])
 
     def test_the_maps_states_on_the_card(self):   # (the map's colours: fresh on the card, an update, none)
@@ -201,6 +226,24 @@ class Steps(unittest.TestCase):
         self.assertEqual(vsetup.space_problem(3 * 10 ** 9, 10 ** 9), 'Не хватает места: нужно 3.0 ГБ, свободно 1.0 ГБ')
 
 
+class Writing(unittest.TestCase):   # the maps' part of the writing: the jobs, the cameras into the fresh ones
+    def written(self, jobs, fresh, cams):
+        with mock.patch.object(vsetup.vbundle, 'write', return_value='ok'), \
+                mock.patch.object(vsetup.Maps, 'fetch_ready') as fetch, \
+                mock.patch.object(vsetup.Maps, 'add_cams', return_value='') as add:
+            news = queue.Queue()
+            vsetup.write_all('src', 'X:', None, None, catalog([]), jobs, cams, news, threading.Event(), fresh)
+        return fetch.call_args_list, add.call_args_list, list(news.queue)[-1]
+
+    def test_all_fresh_nothing_downloaded(self):
+        self.assertEqual(self.written([], ['a'], False), ([], [], ('done', 'ok')))
+
+    def test_the_cameras_into_the_fresh_ones(self):
+        jobs = [('b', region('b'))]
+        self.assertEqual(self.written(jobs, ['a'], True),
+                         ([mock.call(jobs, 'X:', True)], [mock.call('X:', ['a'])], ('done', 'ok')))
+
+
 class End(unittest.TestCase):
     def test_the_stock_shells_way(self):
         steps = vsetup.hu_steps('ok', False)
@@ -237,7 +280,6 @@ class Window(unittest.TestCase):   # the regions' step in its window (tkinter, o
         a, b = region('a_oblast'), region('b_oblast')
         a['date'] = b['date'] = 'd2'
         cat = catalog([a, b])
-        from unittest import mock
         with mock.patch.object(vsetup.maps_app, 'load_catalog', lambda: cat), \
                 mock.patch.object(vsetup.maps_app, 'load_outlines', outlines):
             w.show(vsetup.REGIONS)
@@ -298,7 +340,6 @@ class Window(unittest.TestCase):   # the regions' step in its window (tkinter, o
     def test_stopped_gone_on(self):
         """After a stop (an error) on the writing step: «Продолжить» writes on (the user 2026-12-07), «Назад» too;
         the files kept are said at the end."""
-        from unittest import mock
         import tkinter
         import tkinter.ttk
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(vsetup, 'write_all') as run:

@@ -88,14 +88,14 @@ def whole_size(entry):
     return entry.get('full', entry)['size']
 
 
-def region_jobs(cat, names, have_tiles, have_trunk):
+def region_jobs(cat, names, have_tiles, have_trunk, fresh=()):
     """([(folder, entry)], the names with no ready archive): the chosen regions' ready archives (the bucket's, the
     mirror after: maps_app.whole_urls; Yandex Disk's gone - the user 2026-12-18), the overview's pack once when the
-    card needs it (maps_app.pack_needed)."""
-    chosen = [r for r in cat['regions'] if r['name'] in names]
+    card needs it (maps_app.pack_needed). fresh: the chosen ones not to write again (fresh_names)."""
+    chosen = [r for r in cat['regions'] if r['name'] in names and r['name'] not in fresh]
     jobs = [(r['name'], r) for r in chosen if maps_app.whole_ok(cat, r)]
     missing = [r['name'] for r in chosen if not maps_app.whole_ok(cat, r)]
-    if jobs and overview_needed(cat, have_tiles, have_trunk):
+    if (jobs or fresh) and overview_needed(cat, have_tiles, have_trunk):
         jobs.append((maps_app.OVERVIEW, cat['overview']))
     return jobs, missing
 
@@ -106,8 +106,24 @@ def overview_needed(cat, have_tiles, have_trunk):
     return bool(ov and maps_app.pack_needed(ov, have_tiles, have_trunk) and maps_app.whole_ok(cat, ov))
 
 
-def region_row(cat, r):
-    return '%s — %s' % (maps_app.row_title(r), human(whole_size(r)) if maps_app.whole_ok(cat, r) else 'нет архива')
+def fresh_names(states, names):
+    """The chosen regions the card has in the catalog's build: not downloaded again (the user 2026-12-25)."""
+    return sorted(n for n in names if states.get(n) == 'ok')
+
+
+def chosen_text(n, fresh, size):
+    text = 'Выбрано областей: %d, скачать %s' % (n, human(size))
+    return text + ('. Уже на карте и не изменились: %d — заново не пишутся' % fresh if fresh else '')
+
+
+def region_row(cat, r, state='new'):
+    if state == 'ok':
+        what = 'уже на карте'
+    elif not maps_app.whole_ok(cat, r):
+        what = 'нет архива'
+    else:
+        what = ('обновление, ' if state == 'update' else '') + human(whole_size(r))
+    return '%s — %s' % (maps_app.row_title(r), what)
 
 
 def picked_rows(shown, chosen):
@@ -207,8 +223,9 @@ class Maps:
         self.cat, self.news, self.stop = cat, news, stop
 
 
-def write_all(src, drive, keep, sets, cat, jobs, cams, news, stop):
-    """The writing (its thread): the set, then the regions' archives; ('done', starter) or ('error', text) last."""
+def write_all(src, drive, keep, sets, cat, jobs, cams, news, stop, fresh=()):
+    """The writing (its thread): the set, then the regions' archives (cams: the cameras into the fresh ones too);
+    ('done', starter) or ('error', text) last."""
     head = lambda h: lambda part, text: Maps.tell(m, h, part, text)   # noqa: E731
     m = Maps(cat, news, stop)
     try:
@@ -217,6 +234,8 @@ def write_all(src, drive, keep, sets, cat, jobs, cams, news, stop):
         news.put(('kept', len(same)))
         if jobs:
             m.fetch_ready(jobs, drive, cams)
+        if cams and fresh:
+            m.add_cams(drive, fresh)
         news.put(('done', starter))
     except Exception as e:   # (shown on the writing step: the user goes back and tries again)
         news.put(('error', error_text(e)))
@@ -433,8 +452,9 @@ class Wizard:
     def fill_regions(self):
         self.shown = region_list(self.cat, self.find.get())
         self.list.delete(0, 'end')
+        states = map_states(self.cat, self.drive)
         for r in self.shown:
-            self.list.insert('end', region_row(self.cat, r))
+            self.list.insert('end', region_row(self.cat, r, states[r['name']]))
         for i in picked_rows(self.shown, self.chosen):
             self.list.selection_set(i)
         self.regions_said()
@@ -445,16 +465,18 @@ class Wizard:
             (self.chosen.add if i in sel else self.chosen.discard)(r['name'])
         self.regions_said()
 
+    def fresh(self):
+        return fresh_names(map_states(self.cat, self.drive), self.chosen) if self.cat else []
+
     def jobs(self):
-        return region_jobs(self.cat, self.chosen, maps_app.overview_date(self.drive), maps_app.trunk_date(self.drive)) \
-            if self.cat else ([], [])
+        return region_jobs(self.cat, self.chosen, maps_app.overview_date(self.drive), maps_app.trunk_date(self.drive),
+                           self.fresh()) if self.cat else ([], [])
 
     def maps_bytes(self):
         return jobs_bytes(self.jobs()[0])
 
     def regions_said(self):
-        self.tip.configure(text='Выбрано областей: %d, скачать %s' % (len(self.chosen), human(self.maps_bytes())),
-                           foreground='')
+        self.tip.configure(text=chosen_text(len(self.chosen), len(self.fresh()), self.maps_bytes()), foreground='')
         if self.cat:
             self.regmap.paint(self.chosen, map_states(self.cat, self.drive))
 
@@ -475,9 +497,10 @@ class Wizard:
         self.stop.clear()
         self.same = 0
         jobs, self.missing = self.jobs() if self.osm() else ([], [])
-        self.maps_written = bool(jobs)
+        fresh = self.fresh() if self.osm() else []
+        self.maps_written = bool(jobs or fresh)
         threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.sets(), self.cat, jobs,
-                                                 self.cams.get(), self.news, self.stop), daemon=True).start()
+                                                 self.cams.get(), self.news, self.stop, fresh), daemon=True).start()
 
     # 7. the end
     def page_done(self):
