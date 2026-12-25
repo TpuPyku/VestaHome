@@ -541,13 +541,42 @@ static int DmCmdPull(const char* t)   // "<storage> <list>" (BT_PB_*)
     return 0;
 }
 
+static int DmPairedAt(const char* addr)   // -1: not among the paired
+{
+    const BtState& s = s_dmBt->st;
+    for (int i = 0; i < s.paired; i++)
+        if (!_strnicmp(s.pairedAddr[i], addr, 17))
+            return i;
+    return -1;
+}
+
+static int DmCmdPair(const char* t)   // "addr pin": one paired already - 129, nothing done (as the stack)
+{
+    return DmPairedAt(t) >= 0 ? 129 : 2;
+}
+
+static int DmCmdUnpair(const char* t)
+{
+    BtState& s = s_dmBt->st;
+    int i = DmPairedAt(t);
+    if (i < 0)
+        return 1;
+    s.paired--;
+    for (; i < s.paired; i++) {
+        strcpy(s.pairedAddr[i], s.pairedAddr[i + 1]);
+        strcpy(s.pairedName[i], s.pairedName[i + 1]);
+    }
+    return 0;
+}
+
 struct DmBtCmd { int cmd; int (*fn)(const char* text); };
 static const DmBtCmd kDmBtCmds[] = {
     { BT_CMD_PLAYPAUSE, DmCmdPlayPause }, { BT_CMD_PLAY, DmCmdPlay }, { BT_CMD_PLAYON, DmCmdPlay },
     { BT_CMD_PAUSE, DmCmdPause }, { BT_CMD_NEXT, DmCmdNext }, { BT_CMD_PREV, DmCmdPrev }, { BT_CMD_DIAL, DmCmdDial },
     { BT_CMD_ANSWER, DmCmdAnswer }, { BT_CMD_END, DmCmdEnd }, { BT_CMD_GETOPTS, DmCmdGetOpts },
     { BT_CMD_SETOPT, DmCmdSetOpt }, { BT_CMD_POWER, DmCmdPower }, { BT_CMD_PBAP_PULL, DmCmdPull },
-    { BT_CMD_DTMF, DmCmdDtmf }, { BT_CMD_AUDIO, DmCmdAudio } };
+    { BT_CMD_DTMF, DmCmdDtmf }, { BT_CMD_AUDIO, DmCmdAudio }, { BT_CMD_PAIR, DmCmdPair },
+    { BT_CMD_UNPAIR, DmCmdUnpair } };
 
 static int DmBtCmdRun(int cmd, const char* text)   // (the others - the search, pairing... - only "done")
 {

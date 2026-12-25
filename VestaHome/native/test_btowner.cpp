@@ -207,6 +207,36 @@ static void ObdUnpairedList()   // refused and not in the stack's list, the list
     Check(BtObdUnpaired(true, true, list[0], 0, 18, "00:1D:A5:04:99:4B"), "list: empty - not paired");
 }
 
+// among the paired ones and still refuses (VL17 2026-12-25: "Сопрячь" answered 129 - paired already, nothing done): its
+// kept key is of no use - paired anew, once, after the second refusal
+static void ObdStale()
+{
+    static const char list[2][18] = { "11:22:33:44:55:66", "00:1d:a5:04:99:4b" };
+    Check(BtObdListed(list[0], 2, 18, "00:1D:A5:04:99:4B"), "listed: there, the case aside");
+    Check(!BtObdListed(list[0], 1, 18, "00:1D:A5:04:99:4B"), "listed: only the first one looked at");
+    BtOwnerIn in = Obd();
+    in.lastAct = BTA_OBD_CONNECT;
+    in.stale = true;
+    in.tries = 1;
+    in.sinceAct = kBtoObdRetryMs;
+    Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "stale: the first refusal - connected again");
+    in.tries = 2;
+    Check(BtOwnerStep(in) == BTA_OBD_PAIR, "stale: the second refusal - paired anew");
+    in.repairs = 1;
+    Check(BtOwnerStep(in) == BTA_OBD_CONNECT, "stale: once only");
+}
+
+static void ObdPairSteps()   // the pairing of one the stack holds for paired: removed, then paired
+{
+    Check(BtObdPairNext(BOP_ASKED, false, 0) == BOP_ASKED, "pair: not carried out yet - waited");
+    Check(BtObdPairNext(BOP_ASKED, true, 2) == BOP_NONE, "pair: started - nothing more");
+    Check(BtObdPairNext(BOP_ASKED, true, kBtoPaired) == BOP_REMOVE, "pair: paired already - removed");
+    Check(BtObdPairNext(BOP_REMOVE, false, kBtoPaired) == BOP_REMOVE, "pair: the removal waited for");
+    Check(BtObdPairNext(BOP_REMOVE, true, 0) == BOP_AGAIN, "pair: removed - asked again");
+    Check(BtObdPairNext(BOP_AGAIN, true, kBtoPaired) == BOP_NONE, "pair: paired already again - no loop");
+    Check(BtObdPairNext(BOP_NONE, true, kBtoPaired) == BOP_NONE, "pair: none of ours");
+}
+
 // the adapter being stopped (its thread closing the port, up to 5 s): not stopped again, not connected meanwhile
 static void ObdClosing()
 {
@@ -340,6 +370,8 @@ int main()
     ObdKeyLost();
     ObdUnpaired();
     ObdUnpairedList();
+    ObdStale();
+    ObdPairSteps();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

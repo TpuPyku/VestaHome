@@ -921,6 +921,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             NetCoverTick();
             PbTick();
             PairTick();
+            ObdPairTick();
             BtOwnerTick();
             ObdWifiTick();
             ClockWatchTick();

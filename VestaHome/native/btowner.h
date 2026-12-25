@@ -50,12 +50,21 @@ struct BtOwnerIn {
     bool  restarted; // Bluetooth restarted (BTA_BT_RESTART) since the owner was set
     bool  keyLost;   // the adapter asked a pairing during our connect (its key lost)
     bool  unpaired;  // the last connect refused by the adapter, which is not paired (BtObdUnpaired)
+    bool  stale;     // the last connect refused by the adapter, which is among the paired ones (its key of no use?)
     int   repairs;   // pairings by us (BTA_OBD_PAIR) since the owner was set
 };
 
 // refused: the adapter was reached and refused the link; listKnown: the stack's paired list asked and come; list: n
 // addresses, each `step` bytes from the last. True: not paired - that is why it refuses.
 bool BtObdUnpaired(bool refused, bool listKnown, const char* list, int n, int step, const char* obdAddr);
+
+bool BtObdListed(const char* list, int n, int step, const char* obdAddr);   // the adapter is in that list
+
+// Our pairing of the adapter, step by step. The stack answers 129 for a device it has a key of and does nothing
+// (XcbSecBondToDevice; VL17 2026-12-25: "Сопрячь" pressed twice, 129 twice): that one removed, then asked again, once.
+enum { BOP_NONE, BOP_ASKED, BOP_REMOVE, BOP_AGAIN };
+enum { kBtoPaired = 129 };
+int BtObdPairNext(int step, bool done, int result);   // done: the step's command carried out, result: the stack's
 
 // The phone connected (handsfree 0x11 == 2, music 0x2B >= 1, the BT modem up); the handsfree's 1 is "connecting"
 bool BtPhoneLinked(int hf, int av, bool panUp);

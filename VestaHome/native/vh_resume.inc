@@ -196,7 +196,10 @@ static void BtPhoneBack(const wchar_t* why)
 
 // The adapter paired with its PIN (Settings -> OBD "Сопрячь", or the adapter's key lost: BTA_OBD_PAIR); no connect
 // meanwhile (s_obdPairTick)
-static void ObdPairNow()
+static int  s_obdPairStep;   // BOP_* (btowner.h)
+static LONG s_obdPairSeq;    // its command
+
+static void ObdPairSend()
 {
     wchar_t t[40];
     _snwprintf(t, 40, L"%s %S", s_obdAddr, kObdPins[s_obdPin]);
@@ -206,19 +209,50 @@ static void ObdPairNow()
     BtCmdText(BT_CMD_PAIR, t);
 }
 
+static void ObdPairNow()
+{
+    ObdPairSend();
+    BtShm* b = BtShmGet();
+    s_obdPairSeq = b ? b->cmdSeq : 0;
+    s_obdPairStep = b ? BOP_ASKED : BOP_NONE;
+}
+
+static void ObdPairTick()   // once a second: paired already, the stack says - removed, then paired anew
+{
+    BtShm* b = s_obdPairStep != BOP_NONE ? BtShmGet() : NULL;
+    if (!b)
+        return;
+    LONG ahead = (LONG)((DWORD)b->cmdDone - (DWORD)s_obdPairSeq);   // (> 0: a later command's result is there)
+    int step = BtObdPairNext(s_obdPairStep, ahead >= 0, ahead ? 0 : b->cmdResult);
+    if (step == s_obdPairStep)
+        return;
+    s_obdPairStep = step;
+    if (step == BOP_REMOVE) {
+        VLog(L"obd: стек считает адаптер уже сопряжённым - удаляю старое сопряжение %s", s_obdAddr);
+        s_obdPairTick = GetTickCount();
+        BtCmdText(BT_CMD_UNPAIR, s_obdAddr);
+    } else if (step == BOP_AGAIN) {
+        ObdPairSend();
+    }
+    s_obdPairSeq = b->cmdSeq;
+}
+
 static void ObdAddrA(char* a)   // 18
 {
     WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, a, 18, NULL, NULL);
     a[17] = 0;
 }
 
-// The adapter refuses the link and the stack's paired list (asked 2 s after the phone was let go) has not got it: never paired (VL17 2026-12-25)
-static bool ObdNotPaired(const BtState& bt)
+// The adapter refuses the link and the stack's paired list (asked 2 s after the phone was let go) has not got it:
+// never paired; has it: the key kept is of no use (VL17 2026-12-25)
+static void ObdPairedLook(const BtState& bt, BtOwnerIn* in)
 {
     char a[18];
     ObdAddrA(a);
     bool known = s_btoListTick && GetTickCount() - s_btoListTick >= 3000;
-    return BtObdUnpaired(ObdRefused(), known, bt.pairedAddr[0], bt.paired < BT_PAIRED ? bt.paired : BT_PAIRED, 18, a);
+    in->unpaired = BtObdUnpaired(ObdRefused(), known, bt.pairedAddr[0], bt.paired < BT_PAIRED ? bt.paired : BT_PAIRED,
+                                 18, a);
+    in->stale = ObdRefused() && known && !in->unpaired;
 }
 
 static void BtObdConnectNow()
@@ -425,7 +459,7 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         BtCmd(BT_CMD_LISTPAIRED);   // (once: each pairing asks it anew; not right after BT_CMD_PHONE - one slot)
         s_btoListTick = now | 1;
     }
-    in.unpaired = ObdNotPaired(bt);
+    ObdPairedLook(bt, &in);
     in.repairs = s_btoRepairs;
     switch (BtOwnerStep(in)) {
     case BTA_PHONE_OFF:
@@ -468,7 +502,8 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         if (in.unpaired && s_btoRepairs)   // (the first PIN did not do)
             s_obdPin = 1 - s_obdPin;
         VLog(L"obd: %s - сопрягаю, PIN %S", in.unpaired ? L"адаптер отказал и среди сопряжённых его нет"
-             : L"адаптер просит сопряжение при каждом подключении (ключ потерян)", kObdPins[s_obdPin]);
+             : in.keyLost ? L"адаптер просит сопряжение при каждом подключении (ключ потерян)"
+             : L"адаптер сопряжён, но отказал дважды - заново", kObdPins[s_obdPin]);
         s_btoRepairs++;
         s_btoLastAct = BTA_OBD_PAIR;
         s_btoActTick = now;

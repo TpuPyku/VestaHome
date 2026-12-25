@@ -79,24 +79,44 @@ static bool ObdGiveUp(const BtOwnerIn& in)
     return !in.hold && !busy && (!in.obdAddr || in.tries >= kBtoObdTries);
 }
 
-bool BtObdUnpaired(bool refused, bool listKnown, const char* list, int n, int step, const char* obdAddr)
+bool BtObdListed(const char* list, int n, int step, const char* obdAddr)
 {
     for (int i = 0; i < n; i++)
         if (BtOwnerForPair(list + i * step, obdAddr) == BTO_OBD)
-            return false;
-    return refused && listKnown;
+            return true;
+    return false;
 }
 
-// The adapter's way cleared first: the phone stuck connecting - Bluetooth restarted; the adapter's key lost or it was
-// never paired - paired. BTA_NONE: nothing to clear (or not now)
+bool BtObdUnpaired(bool refused, bool listKnown, const char* list, int n, int step, const char* obdAddr)
+{
+    return refused && listKnown && !BtObdListed(list, n, step, obdAddr);
+}
+
+int BtObdPairNext(int step, bool done, int result)
+{
+    if (!done)
+        return step;
+    if (step == BOP_ASKED && result == kBtoPaired)
+        return BOP_REMOVE;
+    return step == BOP_REMOVE ? BOP_AGAIN : BOP_NONE;
+}
+
+static int PairsAtMost(const BtOwnerIn& in)   // our pairings for what is known of the adapter
+{
+    if (in.unpaired)
+        return kBtoObdPins;
+    return in.keyLost || (in.stale && in.tries >= 2) ? 1 : 0;
+}
+
+// The adapter's way cleared first: the phone stuck connecting - Bluetooth restarted; the adapter's key lost or of
+// no use, or it was never paired - paired. BTA_NONE: nothing to clear (or not now)
 static int ObdClear(const BtOwnerIn& in)
 {
     if (!ObdFree(in))
         return BTA_NONE;
     if (PhoneStuck(in))
         return BTA_BT_RESTART;
-    int most = in.unpaired ? kBtoObdPins : in.keyLost ? 1 : 0;
-    return in.repairs < most && in.lastAct == BTA_OBD_CONNECT ? BTA_OBD_PAIR : BTA_NONE;
+    return in.repairs < PairsAtMost(in) && in.lastAct == BTA_OBD_CONNECT ? BTA_OBD_PAIR : BTA_NONE;
 }
 
 static int ObdStep(const BtOwnerIn& in)
