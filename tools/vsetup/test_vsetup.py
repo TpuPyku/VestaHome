@@ -208,7 +208,7 @@ class End(unittest.TestCase):
         self.assertIn('Дождитесь окна «Готово»', steps[1])   # (VL17 2026-12-25: restarted before the job was armed)
         self.assertIn('крутилку громкости на 10 секунд', steps[2])
         self.assertIn('Набор программ', steps[4])
-        self.assertIn('VestaHome останется прежним', steps[4])   # (the navigator added later, 2026-12-08)
+        self.assertIn('всё, что на ГУ новее, останется', steps[4])   # (the navigator added later, 2026-12-08)
         self.assertFalse(any('OSMapsData' in s for s in steps))
 
     def test_a_foreign_starter(self):

@@ -133,6 +133,8 @@ static void Result()
     Check(!strcmp(t, "part=osmapsce fail no room on SDMMC\r\n"), "fail, why");
     BundleResultLine(t, sizeof(t), "files", BR_SKIP, "VestaHome not installed");
     Check(!strcmp(t, "part=files skip VestaHome not installed\r\n"), "skipped");
+    BundleResultLine(t, sizeof(t), "files", BR_KEEP, "newer here");
+    Check(!strcmp(t, "part=files ok\r\n"), "a newer one kept: ok alone (VestaCore SetPartsOk takes no more)");
     memset(t, 'X', sizeof(t));
     BundleResultLine(t, 12, "content", BR_OK, "");
     Check(!strcmp(t, "part=conten") && t[12] == 'X', "cut to its room, nothing past it");
@@ -194,6 +196,28 @@ static void IniPut()
     Check(!strcmp(out, "screen.skin=Mist\r\nb=2\r\n"), "ini: the key's line with no value replaced");
 }
 
+static void Stamps()
+{
+    unsigned char b[128];
+    memset(b, 0, sizeof(b));
+    b[0] = 'M'; b[1] = 'Z'; b[60] = 80;
+    memcpy(b + 80, "PE\0\0", 4);
+    b[88] = 0x44; b[89] = 0x33; b[90] = 0x22; b[91] = 0xF1;
+    Check(PeStamp(b, 128) == 0xF1223344ul, "the build time");
+    Check(PeStamp(b, 92) == 0xF1223344ul && !PeStamp(b, 91), "its last byte in; one short: none");
+    Check(!PeStamp(b, 63), "shorter than the header: none");
+    b[63] = 0xFF;
+    Check(!PeStamp(b, 128), "the PE far out of the file: none");
+    b[63] = 0; b[80] = 'X';
+    Check(!PeStamp(b, 128), "no PE there: none");
+    b[80] = 'P'; b[0] = 'X';
+    Check(!PeStamp(b, 128), "a picture: none");
+    b[0] = 'M'; b[1] = 0;
+    Check(!PeStamp(b, 128), "M alone: none");
+    Check(PeNewer(2, 1) && !PeNewer(1, 1) && !PeNewer(1, 2), "strictly newer");
+    Check(!PeNewer(5, 0) && !PeNewer(0, 5), "one not known: not newer");
+}
+
 int main()
 {
     Lines();
@@ -201,6 +225,7 @@ int main()
     Crc();
     Apps();
     Result();
+    Stamps();
     Sets();
     IniPut();
     printf("%d checks, %d failed\n", s_checks, s_failed);

@@ -93,7 +93,9 @@ static void TestWhat()
     Check(UpdCardWhat(&u, "1.3.261211.15") == UPDGO_ALL, "newer: all");
     Check(UpdCardWhat(&u, "1.3.261212.1") == UPDGO_NONE, "the same, no set: nothing");
     strcpy(u.set, "1.4");
-    Check(UpdCardWhat(&u, "1.3.261213.1") == UPDGO_SET, "older with a set (an installer that takes it alone): the set");
+    Check(UpdCardWhat(&u, "1.3.261213.1") == UPDGO_NONE, "older with a set, an installer putting old programs: nothing");
+    strcpy(u.ver, UPD_SET_ONLY_FROM);
+    Check(UpdCardWhat(&u, "2.0.261230") == UPDGO_SET, "older with a set (an installer that leaves the newer): the set");
     strcpy(u.ver, "1.3.261201.1");
     Check(UpdCardWhat(&u, "1.3.261213.1") == UPDGO_NONE, "older with a set, an installer before the set alone: nothing");
     Check(UpdCardWhat(&u, "1.3.261201.1") == UPDGO_ALL, "the same with a set: all");

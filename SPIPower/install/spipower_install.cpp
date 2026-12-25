@@ -2423,6 +2423,59 @@ static int DropNew(const wchar_t*, const wchar_t* pn, const wchar_t*) { DeleteFi
 static int DropBak(const wchar_t*, const wchar_t*, const wchar_t* pb) { DeleteFile(pb); return 1; }
 static int OneMore(const wchar_t*, const wchar_t*, const wchar_t*) { return 1; }
 
+static unsigned long FileStamp(const wchar_t* path)   // a program's build time (PeStamp), 0 - no file, not a program
+{
+    static unsigned char b[4096];
+    HANDLE h = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    DWORD got = 0;
+    if (!ReadFile(h, b, sizeof(b), &got, NULL))
+        got = 0;
+    CloseHandle(h);
+    return PeStamp(b, got);
+}
+
+// A program of the part newer on the unit than on the card: the part stays as it is, whole (the user 2026-12-25)
+static bool BundlePartNewer(const Bundle* b, const char* part)
+{
+    BundleIter it;
+    BundleLine l;
+    BundleIterStart(b, &it);
+    while (BundleNextFile(&it, part, &l)) {
+        wchar_t src[MAX_PATH], dst[MAX_PATH];
+        BundleDst(l, dst, L"");
+        unsigned long here = FileStamp(dst);
+        if (!here)
+            continue;
+        BundleSrc(b, l, src);
+        if (PeNewer(here, FileStamp(src)))
+            return true;
+    }
+    return false;
+}
+
+// The same for VestaHome itself: the unit's newer than the one packed in
+static bool VhNewerHere()
+{
+    VhPayload pl;
+    char name[MAX_PATH];
+    const unsigned char* data;
+    DWORD len;
+    wchar_t exe[MAX_PATH];
+    Join(exe, kVhDir, kVhExe);
+    return VhGetPayload(&pl) && VhEntry(pl, 0, name, MAX_PATH, &data, &len) && PeNewer(FileStamp(exe), PeStamp(data, len));
+}
+
+// The set's VestaHome: put, or the newer one left (1 - VestaHome is there)
+static int BundleVhInstall()
+{
+    if (!VhNewerHere())
+        return DoVhInstall();
+    wcscpy(g_status, L"VestaHome на ГУ новее, чем на карте, — оставлена.");
+    return 1;
+}
+
 // 2. old -> .bak, .new -> in place (a failure: the swapped ones back); 3. the .bak files away
 static int BundlePartRun(const Bundle* b, const char* part, wchar_t* why, int cap)
 {
@@ -2594,15 +2647,16 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
             m[599] = 0;
             ProgShow(m);
         }
-        int st = vhOk ? BundlePartRun(&b, b.parts[i], why, kBundleWhy) : BR_SKIP;
+        int st = !vhOk ? BR_SKIP : BundlePartNewer(&b, b.parts[i]) ? BR_KEEP : BundlePartRun(&b, b.parts[i], why, kBundleWhy);
         if (!vhOk)
             wcscpy(why, L"VestaHome не установлен");
         char w8[kBundleWhy * 3], line[400];
         WideCharToMultiByte(CP_UTF8, 0, why, -1, w8, sizeof(w8), NULL, NULL);
         BundleResultLine(line, sizeof(line), b.parts[i], st, w8);
         strcat(lines, line);
-        allOk &= st == BR_OK;
-        _snwprintf(m, 600, L"\n• %s — %s%s%s", title, st == BR_OK ? L"установлено" : st == BR_FAIL ? L"ОШИБКА" : L"пропущено",
+        allOk &= st == BR_OK || st == BR_KEEP;
+        _snwprintf(m, 600, L"\n• %s — %s%s%s", title, st == BR_OK ? L"установлено" : st == BR_KEEP ? L"на ГУ новее, оставлено"
+                   : st == BR_FAIL ? L"ОШИБКА" : L"пропущено",
                    why[0] ? L": " : L"", why);
         m[599] = 0;
         AppendStr(g_status, 4096, m);
@@ -3103,6 +3157,10 @@ static int SetupArm(bool bundle)
     }
     int stubJob, proxyJob;
     SetupJobs(&stubJob, &proxyJob);
+    if (bundle && stubJob && IsStubFile(kShellPath) && VhNewerHere()) {   // (VestaHome stays: its loader too)
+        LogMsg(L"setup: VestaHome on the unit is newer - it and its loader stay");
+        stubJob = 0;
+    }
     char verb[48];
     _snprintf(verb, 48, "vh %s%s%s", stubJob ? "stub on " : "", proxyJob ? "rollback " : "", bundle ? "bundle" : "");
     verb[47] = 0;
@@ -3299,7 +3357,7 @@ static void BootRun()
         int bundle = strstr(jb, "bundle") != NULL, vhOk = 1;
         if (bundle && strstr(jb, "vh")) {   // the set (2026-12-04): VestaHome first - no VestaHome, no loader for it
             ProgShow(L"Установка VestaHome…");
-            vhOk = DoVhInstall();
+            vhOk = BundleVhInstall();
             allOk &= vhOk != 0;
             LogMsg(g_status);
         }

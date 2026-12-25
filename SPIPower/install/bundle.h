@@ -254,13 +254,30 @@ inline bool AppsHasPath(const char* apps, int n, const char* path)
     return false;
 }
 
-// result.txt: a line a part.
-enum { BR_OK, BR_FAIL, BR_SKIP };
+// The build time in a program's header (PE TimeDateStamp; b, n: the file's start); 0 - not a program.
+inline unsigned long PeStamp(const unsigned char* b, unsigned n)
+{
+    if (n < 64 || b[0] != 'M' || b[1] != 'Z')
+        return 0;
+    unsigned o = b[60] | b[61] << 8 | b[62] << 16 | (unsigned)b[63] << 24;
+    if (o > n || n - o < 12 || memcmp(b + o, "PE\0\0", 4))
+        return 0;
+    return b[o + 8] | b[o + 9] << 8 | b[o + 10] << 16 | (unsigned long)b[o + 11] << 24;
+}
+
+// Old programs are never put over newer ones (the user 2026-12-25); one of them not known - not newer.
+inline bool PeNewer(unsigned long here, unsigned long card)
+{
+    return here && card && here > card;
+}
+
+// result.txt: a line a part. BR_KEEP: a newer one on the unit, left as it is - "ok" there (nothing more to install).
+enum { BR_OK, BR_FAIL, BR_SKIP, BR_KEEP };
 
 inline void BundleResultLine(char* out, int cap, const char* part, int st, const char* why)
 {
-    _snprintf(out, cap - 1, "part=%s %s%s%s\r\n", part, st == BR_OK ? "ok" : st == BR_FAIL ? "fail" : "skip",
-              why[0] ? " " : "", why);
+    _snprintf(out, cap - 1, "part=%s %s%s%s\r\n", part, st == BR_OK || st == BR_KEEP ? "ok" : st == BR_FAIL ? "fail" : "skip",
+              why[0] && st != BR_KEEP ? " " : "", st == BR_KEEP ? "" : why);
     out[cap - 1] = 0;
 }
 

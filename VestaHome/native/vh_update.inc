@@ -244,7 +244,7 @@ static void ScrUpdate(HDC dc)
         MultiByteToWideChar(CP_ACP, 0, s_upd.set, -1, sv, 32);
         int go = UpdWhat();
         _snwprintf(s, 200, L"Набор программ %s (VestaHome %s) — %s", sv, v, go == UPDGO_ALL ? L"можно установить" :
-                   go == UPDGO_SET ? L"можно установить его программы, VestaHome останется прежним" :
+                   go == UPDGO_SET ? L"можно установить его программы; всё, что на ГУ новее, останется" :
                    L"VestaHome в нём старее установленного: запишите набор заново программой на ПК");
         line = s;
         c = go != UPDGO_NONE ? kOrange : kStop;

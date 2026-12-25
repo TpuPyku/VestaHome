@@ -24,7 +24,8 @@ static int UpdArmWhat(bool started, bool finished, unsigned long code)
 // VestaHome may be older than the one installed): all (VestaHome, its loaders, the set), only the set's programs
 // (VestaHome and the loaders as they are: \SDMMC\VestaBundle.only for the installer), or nothing.
 enum { UPDGO_NONE, UPDGO_ALL, UPDGO_SET };
-#define UPD_SET_ONLY_FROM "1.3.261208"   // the first installer that takes the set alone (older ones: VestaHome too)
+#define UPD_SET_ONLY_FROM "2.0.261225.13"   // the first installer that takes the set alone and leaves the programs
+                                            // newer on the unit (the user 2026-12-25); an older one could put old ones
 
 // cmp: the card's VestaHome against the installed (>0 newer); set: a set there still to install; setOnly: its
 // installer knows the set alone (UPD_SET_ONLY_FROM)
