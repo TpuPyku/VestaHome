@@ -6,6 +6,7 @@
 #include "vrvc.h"   // VestaCore: the reverse, the video input, the guide lines
 #include "vhlog.h"
 #include "camwin.h"
+#include "camdelay.h"
 
 // ---- the rear view camera (rvc.cpp), always VestaHome's; by hand from Diagnostics: the reverse polled every 250 ms;
 // in reverse a topmost window over everything paints the colour key (the camera's video shows there) and the
@@ -25,6 +26,7 @@ enum { kRvcManualMs = 20000 };
 static bool s_rvcFake;    // PC test build: R toggles a "reverse"
 #endif
 static CamWinHost s_cam;   // (CamWinInit)
+static CamDelay s_delay;
 static bool s_invert;     // the settings RvcTick was given last: the trajectory the other way
 static int  s_lines;      // and the lines' look
 
@@ -130,7 +132,7 @@ void RvcHide()
         s_cam.redraw();
 }
 
-void RvcTick(bool invert, int lines)
+void RvcTick(bool invert, int lines, int delay)
 {
     s_invert = invert;
     s_lines = lines;
@@ -155,7 +157,12 @@ void RvcTick(bool invert, int lines)
         s_cam.reverseEnded();
     s_revWas = rev;
     // always ours (the user 2026-10-29: the switch gone - with it off the reverse showed OSMapsCE's picture)
-    bool want = rev == 1 || s_rvcManual;
+    bool on = s_delay.on;
+    if (CamDelayStep(&s_delay, rev == 1, GetTickCount()))
+        s_cam.passes(s_delay.bits);
+    if (s_delay.on != on)
+        VLog(L"камера: рычаг %s", s_delay.on ? L"проходит через R - показ с задержкой" : L"через R больше не проходит - показ сразу");
+    bool want = CamDelayShow(&s_delay, delay, GetTickCount()) || s_rvcManual;
     if (want && !s_rvcWnd)
         RvcShow();
     else if (!want && s_rvcWnd)
@@ -177,17 +184,23 @@ void RvcTick(bool invert, int lines)
     }
 }
 
-void CamWinInit(const CamWinHost& host)
+void CamWinInit(const CamWinHost& host, unsigned passes)
 {
     s_cam = host;
+    CamDelayInit(&s_delay, passes);
 }
 
-void RvcByHand(bool invert, int lines)
+bool RvcPasses()
+{
+    return s_delay.on;
+}
+
+void RvcByHand(bool invert, int lines, int delay)
 {
     s_rvcManual = true;
     s_rvcManualTick = GetTickCount();
     VLog(L"камера: показать вручную");
-    RvcTick(invert, lines);
+    RvcTick(invert, lines, delay);
 }
 
 bool RvcShown()

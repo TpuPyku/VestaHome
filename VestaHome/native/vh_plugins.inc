@@ -12,7 +12,7 @@ enum { TIMER_PLUGDRAW = 49, kPlugDrawMs = 40 };   // (its rows' frame: PlugDrawD
 #include "plugvol.h"   // the volumes add-ons start from
 #include "plugwg.h"    // an add-on widget's fields and drawing numbers (API 3)
 // (api 2: type=text; 3: the widgets' cells=, kind= gauge / chart, short=, hidden=, widget.del)
-enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 5 };
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 6 };
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[128], value[48], options[64], link[24]; bool secret; };
 // (sub: 127 characters - a trouble code's meaning, VestaTrip; cut in its row, whole in the full text's window)
@@ -211,6 +211,7 @@ static bool  s_npSeen;             // OSMapsCE connected since the hold
 static DWORD s_npTick;             // the hold's time
 static bool  s_npPass;             // the start answered: past the gate
 static void PlugOpen(Plugin& p, int s, bool push);   // (below)
+static void AlertAdd(const AlertMsg& a);             // (vh_alertpop.inc)
 static Plugin* OsmPlug();
 
 static Plugin* NaviPlug()   // the add-on whose session runs, or NULL
@@ -1621,6 +1622,16 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         PlugItemSet(s->it[k], cmd);
         if (s_screen == S_PLUGIN && s_plugCur == (int)(p - s_plug) && IsWindowVisible(s_wnd))
             SetTimer(s_wnd, TIMER_PLUGDRAW, kPlugDrawMs, NULL);   // (one frame for a burst: a screen's rows sent anew)
+    } else if (!wcscmp(verb, L"alert")) {   // (API 6) a warning, a trouble: its window over everything, the glass
+        AlertMsg a;
+        memset(&a, 0, sizeof(a));
+        a.plug = (int)(p - s_plug);
+        VhapField(cmd, L"title", a.title, 64);
+        VhapField(cmd, L"text", a.text, 200);
+        VhapField(cmd, L"kind", a.kind, 16);
+        VhapField(cmd, L"id", a.id, 24);
+        a.error = VhapField(cmd, L"level", v, 8) && !wcscmp(v, L"error");
+        AlertAdd(a);
     } else if (!wcscmp(verb, L"notify")) {
         VhapField(cmd, L"text", v, 96);
         _snwprintf(s_status, 96, L"%s", v);

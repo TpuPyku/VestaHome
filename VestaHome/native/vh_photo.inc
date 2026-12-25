@@ -769,6 +769,10 @@ static void DoActionOn(const Btn& b)
         s_cfg.rvcLines = (s_cfg.rvcLines + b.arg + RVC_LINES_COUNT) % RVC_LINES_COUNT;
         SaveCfg();
         break;
+    case A_RVCDELAY:   // the camera a moment late (camdelay.h)
+        s_cfg.rvcDelay = (s_cfg.rvcDelay + b.arg + CD_COUNT) % CD_COUNT;
+        SaveCfg();
+        break;
     case A_TANK:   // the fuel tank, L: 20..120
         s_cfg.tank = s_cfg.tank + b.arg < 20 ? 20 : s_cfg.tank + b.arg > 120 ? 120 : s_cfg.tank + b.arg;
         SaveCfg();
@@ -1095,7 +1099,7 @@ static void DoActionOn(const Btn& b)
         break;
     }
     case A_RVCVIEW:   // the camera's picture now, whatever the gear (powered only in reverse? - to be seen)
-        RvcByHand(s_cfg.rvcInvert, s_cfg.rvcLines);
+        RvcByHand(s_cfg.rvcInvert, s_cfg.rvcLines, s_cfg.rvcDelay);
         break;
     case A_BTUNPAIR: {   // the first press asks, the second removes
         BtState bt;
@@ -1501,4 +1505,10 @@ static void HwKey(int key, int st, int kind)
     }
     BuildButtons();
     Redraw();
+}
+
+static void CamPassesSave(unsigned bits)   // (camwin.cpp: the reverses "auto" goes by)
+{
+    s_cfg.rvcPasses = (int)bits;
+    SaveCfg();
 }

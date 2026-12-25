@@ -262,7 +262,7 @@ static void ScrSetCar(HDC dc)
     CanStatusText(can, 64);
     Settings(dc, S_SET_CAR);
     bool panel = CanPanelHere();
-    int y = SetScrollBegin(dc, panel ? 9 : 8);   // (seven rows with the camera's lines, 2026-11-25: scrolled; + OBD Wi-Fi)
+    int y = SetScrollBegin(dc, panel ? 10 : 9);   // (seven rows with the camera's lines, 2026-11-25: scrolled; + OBD Wi-Fi)
     SetRowS(dc, y, L"Порт GPS · CAN", gps);
     Stepper(dc, 464, y + 6 + kSetPad, 248, port, 44, 19, A_GPSPORT);
     SetRowS(dc, y += kSetHS, L"Скорость порта", L"по умолчанию 115200");
@@ -307,8 +307,12 @@ static void ScrSetCar(HDC dc)
     Toggle(dc, 640, y + 10 + kSetPad, T_NMEA_PORT);
     static const wchar_t* kLines[RVC_LINES_COUNT] = { L"Классика", L"Как штатная", L"Современная", L"Колея колёс",
                                                       L"Только траектория" };
-    SetRowS(dc, y += kSetHS, L"Разметка камеры", L"посмотреть — в «Диагностике»", true);
+    SetRowS(dc, y += kSetHS, L"Разметка камеры", L"посмотреть — в «Диагностике»");
     Stepper(dc, 464, y + 6 + kSetPad, 248, kLines[s_cfg.rvcLines], 44, 19, A_RVCLINES);
+    static const wchar_t* kDelay[CD_COUNT] = { L"Авто", L"Нет", L"1 секунда", L"2 секунды" };
+    SetRowS(dc, y += kSetHS, L"Задержка камеры", s_cfg.rvcDelay != CD_AUTO ? L"если рычаг проходит через R" : RvcPasses() ?
+            L"рычаг проходит через R: 1,5 с" : L"сейчас нет: рычаг через R не проходит", true);
+    Stepper(dc, 464, y + 6 + kSetPad, 248, kDelay[s_cfg.rvcDelay], 44, 19, A_RVCDELAY);
     SetScrollEnd(dc);
 }
 

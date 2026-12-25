@@ -156,6 +156,7 @@ struct Cfg {
     bool    wifiApAa;                  // "Для Android Auto": the access point at the phone's request (apaa.h)
     wchar_t wifiApSsid[33], wifiApPass[65];
     bool    rvcInvert;                 // the trajectory bends the other way (the CAN angle's sign)
+    int     rvcDelay, rvcPasses;       // the camera a moment late: CD_*, the last reverses (camdelay.h)
     int     rvcLines;                  // the guide lines' look, RVC_LINES_* (VestaCore vrvc.h; "Car", 2026-11-25)
     wchar_t radioStation[64];          // the internet radio's station (its name)
     wchar_t radioUrl[400];             // its address (radio.url), what finds it in its list
@@ -691,6 +692,21 @@ static bool CfgLoadMore(const wchar_t* k, const wchar_t* v)
     return true;
 }
 
+// The camera's lines and delay (the ini's chain is at the compiler's limit); false - not its
+static bool RvcCfgLoad(const wchar_t* k, const wchar_t* v)
+{
+    int l = _wtoi(v);
+    if (!wcscmp(k, L"rvc.lines"))
+        s_cfg.rvcLines = l >= 0 && l < RVC_LINES_COUNT ? l : RVC_LINES_CLASSIC;
+    else if (!wcscmp(k, L"rvc.delay"))
+        s_cfg.rvcDelay = l >= 0 && l < CD_COUNT ? l : CD_AUTO;
+    else if (!wcscmp(k, L"rvc.passes"))
+        s_cfg.rvcPasses = l;
+    else
+        return false;
+    return true;
+}
+
 static void LoadCfg()
 {
     CfgDefaults();
@@ -999,9 +1015,7 @@ static void LoadCfg()
                 memcpy(s_cfg.eqFine, g, sizeof(g));
             else if (k[3] == L'c')
                 sscanf(a, "%d,%d,%d", &s_cfg.eqCoarse[0], &s_cfg.eqCoarse[1], &s_cfg.eqCoarse[2]);
-        } else if (!wcscmp(k, L"rvc.lines")) {
-            int l = _wtoi(v);
-            s_cfg.rvcLines = l >= 0 && l < RVC_LINES_COUNT ? l : RVC_LINES_CLASSIC;
+        } else if (RvcCfgLoad(k, v)) {
         } else if (!wcsncmp(k, L"radio.c", 7) || !wcscmp(k, L"radio.names")) {
             RadioCacheLoad(k, v);
         } else if (!wcscmp(k, L"radio.url")) {
@@ -1213,7 +1227,10 @@ static void SaveCfg()
                        s_cfg.timeSaved);
         n += k > 0 ? k : 0;
         k = _snwprintf(text + n, kCfgText - n, L"# rvc.lines: the camera's guide lines - 0 classic, 1 as the stock shell, "
-                       L"2 modern, 3 modern with the wheels' tracks\r\nrvc.lines=%d\r\n", s_cfg.rvcLines);
+                       L"2 modern, 3 modern with the wheels' tracks\r\nrvc.lines=%d\r\n"
+                       L"# rvc.delay: the camera a moment late (a lever that passes R) - 0 by itself, 1 no, 2 1 s, 3 2 s; "
+                       L"rvc.passes: the last reverses, by itself\r\nrvc.delay=%d\r\nrvc.passes=%d\r\n", s_cfg.rvcLines,
+                       s_cfg.rvcDelay, s_cfg.rvcPasses);
         n += k > 0 ? k : 0;
         char fine[120];
         EqGainsText(s_cfg.eqFine, fine, sizeof(fine));

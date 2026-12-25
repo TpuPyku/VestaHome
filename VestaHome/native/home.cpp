@@ -106,6 +106,8 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "mdm.h"       // VestaModem: the operators' presets (Settings -> Network)
 #include "saverink.h"   // the screen saver's text dimmed at night (vh_diag.inc)
 #include "volpop.h"
+#include "alertpop.h"
+#include "camdelay.h"
 #include "vhseen.h"     // VestaHome seen (drawn) with another program's small window in front
 #include "guardup.h"    // when a started program's windows are raised
 #include "navimix.h"    // Navitel's voice over the radio, as navione
@@ -235,7 +237,7 @@ enum Action { A_NONE, A_NIGHT, A_EXIT, A_NAV, A_SCREEN, A_TAB, A_BACK, A_TOGGLE,
               A_TASKCLOSE, A_KEYFIELD, A_CLIPCOPY, A_CLIPPASTE, A_CLIPCLEAR, A_KEYEYE,
               A_VFILE, A_VUP, A_VPLAY, A_VPREV, A_VNEXT, A_VSEEK, A_VFULL,
               A_NRPLAY, A_NRSTEP, A_NRPICK, A_WIFINET, A_WIFIFORGET, A_WIFISCAN, A_PAGESTEP, A_WIFIAP,
-              A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SKIN, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
+              A_OBDSCAN, A_OBDPICK, A_OBDPIN, A_OBDPAIR, A_OBDCONN, A_BTUNPAIR, A_RVCVIEW, A_RVCLINES, A_RVCDELAY, A_UPDOPEN, A_UPDCHECK, A_UPDGO, A_EQFINE, A_EQFPRESET, A_EQMODE, A_TANK, A_DTCREAD, A_DTCCLEAR, A_DTCINFO, A_TELINE, A_TEADD, A_TEDEL, A_TESAVE, A_TEBACK, A_TEXTFILES, A_UWEDIT, A_PNPICK, A_PNPAIR, A_PNCONN, A_BTVISIBLE, A_PAIRANSWER, A_ACCENT, A_SKIN, A_SAVERBG, A_PHFULL, A_NMEACOM, A_RFILL, A_MODEMTEST, A_NETOP, A_NETPAN, A_OSMFAV, A_WIFIDEL, A_PLUGEV, A_PLUGOPEN, A_PLUGON,
               A_PLUGPAGE, A_CAMOVERSTEP, A_SVCDONE,
               A_NRLIST, A_NRFAV, A_NCTILE, A_NCPICK, A_NCMORE, A_NCSORT, A_NCSEARCH, A_ADDONKEY, A_TOUCHCLEAR, A_REBOOTUNIT,
               A_OBDMONID, A_OBDMONHEX, A_OBDMONGO, A_OBDMARK, A_CANRECCLOSE, A_PLUGTILE, A_BTDISC, A_BTPAIRCONN,
@@ -308,6 +310,7 @@ static Img     s_card[2];                 // (cardpic.h: CardPic draws them inst
 
 static HWND    s_wnd;
 static void CamRedraw() { Redraw(); }   // (camwin.cpp's CamWinHost)
+static void CamPassesSave(unsigned bits);   // (vh_photo.inc)
 static HBITMAP s_back;          // whole frame, drawn off-screen
 static HBITMAP s_bg;            // the skin's main menu background picture, only if it gives one (750 KB)
 typedef DWORD Pix;   // a pixel of the back buffer and the backgrounds: 0x00RRGGBB (32-bit DIBs; the unit's screen
@@ -466,7 +469,9 @@ static bool VhSeen()
 #include "vh_frame.inc"
 #include "vh_resume.inc"
 #include "vh_photo.inc"
+#include "vh_popwin.inc"
 #include "vh_volpop.inc"   // (after vh_photo.inc: SaverBlack)
+#include "vh_alertpop.inc"
 #include "vh_skin.inc"
 
 // ---------------------------------------------------------------- window
@@ -624,8 +629,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s_mediaMask = MediaMask();
         SdProbeStart();
         RvcInit(VLog);
-        CamWinHost cam = { hwnd, Font, CamRedraw, VidPauseForAudio, BtKickReverseEnded };
-        CamWinInit(cam);
+        CamWinHost cam = { hwnd, Font, CamRedraw, VidPauseForAudio, BtKickReverseEnded, CamPassesSave };
+        CamWinInit(cam, s_cfg.rvcPasses);
         SetTimer(hwnd, TIMER_RVC, kRvcMs, NULL);   // the reverse gear (rvc.cpp), cheap: one GPIO read
         if (WeatherWanted())
             WeatherRefresh();
@@ -639,6 +644,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_TIMER: {
+        if (wp == TIMER_ALERT) {
+            AlertTick();
+            return 0;
+        }
         if (wp == TIMER_VOLPOP) {
             VolPopTick();
             return 0;
@@ -727,7 +736,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == TIMER_RVC) {
-            RvcTick(s_cfg.rvcInvert, s_cfg.rvcLines);
+            RvcTick(s_cfg.rvcInvert, s_cfg.rvcLines, s_cfg.rvcDelay);
             SaverDarkTick();   // (often: the camera lights the screen at once)
             return 0;
         }
@@ -1301,8 +1310,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ObdGet(&o);
             if (o.state == OBD_ON && o.dtcs >= 0) {
                 if ((o.dtcs > 0 && o.dtcs > s_dtcsWas) || (o.mil == 1 && s_milWas == 0)) {
-                    VLog(L"OBD: ошибок %d (было %d), лампа %d - звук", o.dtcs, s_dtcsWas, o.mil);
-                    GlassPlay();
+                    VLog(L"OBD: ошибок %d (было %d), лампа %d", o.dtcs, s_dtcsWas, o.mil);
+                    AlertObd(o.dtcs, o.mil == 1);
                 }
                 s_dtcsWas = o.dtcs;
                 s_milWas = o.mil;
