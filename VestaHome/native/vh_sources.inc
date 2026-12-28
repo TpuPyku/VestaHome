@@ -285,6 +285,15 @@ static void VidSeekGo(double to, double pos, double len)
     s_vidSeekTick = GetTickCount() | 1;
 }
 
+static void VidWheel(int dir)   // the wheel's up / down: the next / previous video, or 10 s (Настройки -> Медиа)
+{
+    double pos, len;
+    if (!s_cfg.videoWheelSeek)
+        VidStep(dir);
+    else if (VideoTimes(&pos, &len))   // (pressed again before the last seek is through: from where it goes)
+        VidSeekGo(VidSeekStep(len, s_vidSeekTick ? s_vidSeekAim : pos, dir * VID_WHEEL_S), pos, len);
+}
+
 static void VidSeekAt(int x)   // the finger's x on the bar
 {
     double pos, len;

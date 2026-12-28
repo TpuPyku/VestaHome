@@ -1,9 +1,9 @@
 // vidseek.cpp - where a video seek goes (vidseek.h).
 #include "vidseek.h"
 
-static double Within(double t, double len)   // 0 .. len - the room (len not known: only not below 0)
+static double Within(double t, double len)   // 0 .. len - the room
 {
-    if (len > 0 && t > len - VID_END_ROOM)
+    if (t > len - VID_END_ROOM)
         t = len - VID_END_ROOM;
     return t > 0 ? t : 0;
 }
@@ -11,6 +11,11 @@ static double Within(double t, double len)   // 0 .. len - the room (len not kno
 double VidSeekBar(double len, int k, int n)
 {
     return len > 0 ? Within(len * k / n, len) : -1;
+}
+
+double VidSeekStep(double len, double pos, int s)
+{
+    return len > 0 ? Within(pos + s, len) : -1;
 }
 
 int VidBarK(int x, int x0, int w)

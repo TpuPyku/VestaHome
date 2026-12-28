@@ -106,6 +106,11 @@ static bool PlugFront(const Plugin& p, HWND fg)   // its window in front - or it
     return false;
 }
 
+static const wchar_t* VideoKeys()   // what the wheel's up / down do in a video (Настройки -> Медиа), for the add-ons' too
+{
+    return s_cfg.videoWheelSeek ? L"seek" : L"step";
+}
+
 static bool PlugKey(int key, int st, int kind)
 {
     HWND fg = GetForegroundWindow();
@@ -113,7 +118,7 @@ static bool PlugKey(int key, int st, int kind)
         Plugin& p = s_plug[i];
         if (!(p.sub & 16) || !p.hwnd || !IsWindow(p.hwnd) || !PlugFront(p, fg))
             continue;
-        if (VhapSend(p.hwnd, s_wnd, L"key\tcode=%d\tst=%d\tkind=%d", key, st, kind) == 2) {
+        if (VhapSend(p.hwnd, s_wnd, L"key\tcode=%d\tst=%d\tkind=%d\tvideo=%s", key, st, kind, VideoKeys()) == 2) {
             VLog(L"кнопка 0x%02X — дополнению %s", key, p.id);
             return true;
         }
@@ -1003,7 +1008,8 @@ static void AddonSoundTaken()
 static void AddonKey(int dir)   // the "now playing" widget's buttons for the add-on's music
 {
     if (s_ap.plug >= 0 && s_ap.plug < s_plugN)
-        PlugSend(s_plug[s_ap.plug], L"media.key\tkey=%s", dir < 0 ? L"prev" : dir > 0 ? L"next" : L"toggle");
+        PlugSend(s_plug[s_ap.plug], L"media.key\tkey=%s\tvideo=%s", dir < 0 ? L"prev" : dir > 0 ? L"next" : L"toggle",
+                 VideoKeys());
 }
 
 static void PlugSoundWatch()

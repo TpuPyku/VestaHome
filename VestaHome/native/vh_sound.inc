@@ -546,6 +546,7 @@ static void CfgToControls()
     s_on[T_AUTOROTATE] = s_cfg.photoAutoRot;
     s_seg[G_PHOTO_SCALE] = s_cfg.photoFill ? 1 : 0;
     s_seg[G_VIDEO_SCALE] = s_cfg.videoStretch ? 1 : 0;
+    s_seg[G_VIDEO_WHEEL] = s_cfg.videoWheelSeek ? 1 : 0;
     s_seg[G_WPROV] = s_cfg.weatherProv;
     s_seg[G_WMAIN] = s_cfg.weatherMain;
     s_seg[G_CAMDIST] = 0;
@@ -576,6 +577,7 @@ static void ControlsToCfg()
     }
     s_cfg.camWeekly = s_on[T_CAM_WEEKLY];
     s_cfg.videoMoving = s_on[T_VIDEO_MOVING];
+    s_cfg.videoWheelSeek = s_seg[G_VIDEO_WHEEL] == 1;
     s_cfg.netAuto = s_on[T_NET_AUTO];
     if (s_cfg.phoneUsb != s_on[T_PHONE_USB] || s_cfg.phoneAny != s_on[T_PHONE_ANY]) {
         s_cfg.phoneUsb = s_on[T_PHONE_USB];

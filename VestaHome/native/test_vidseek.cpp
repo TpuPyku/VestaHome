@@ -30,6 +30,11 @@ int main()
     Check(Near(VidSeekBar(10, 1, 20), 0.5), "a 10 s clip, the second zone: half a second (not rounded to the start)");
     Check(Near(VidSeekBar(0, 10, 20), -1), "the length not known: -1, no seek");
     Check(Near(VidSeekBar(-1, 10, 20), -1), "a length below zero: -1, no seek");
+    // the wheel's keys as 10 s on / back (the user 2026-12-28)
+    Check(Near(VidSeekStep(600, 100, 10), 110) && Near(VidSeekStep(600, 100, -10), 90), "the wheel: 10 s on, back");
+    Check(Near(VidSeekStep(600, 4, -10), 0), "the wheel: back past the start - the start");
+    Check(Near(VidSeekStep(600, 595, 10), 598), "the wheel: on past the end - 2 s off it");
+    Check(Near(VidSeekStep(0, 100, 10), -1), "the wheel: the length not known - no seek");
     // the bar dragged (the tester 2026-12-09: "the bar is very hard to move with a finger"): the finger's x on it
     Check(VidBarK(400, 80, 640) == 320, "the bar's middle: half of it");
     Check(VidBarK(80, 80, 640) == 0 && VidBarK(20, 80, 640) == 0, "at or left of its start: 0");

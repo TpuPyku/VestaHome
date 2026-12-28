@@ -432,21 +432,26 @@ static void ScrSetVideo(HDC dc)
 {
     static const wchar_t* scale[2] = { L"Вписать", L"Растянуть" };
     static const wchar_t* fit[2] = { L"Вписать", L"Заполн." };
+    static const wchar_t* wheel[2] = { L"Пред./след.", L"±10 секунд" };
     Settings(dc, S_SET_VIDEO);
-    SetRow(dc, 64, L"Видео: масштаб");
-    Seg(dc, 512, 70, 248, 44, scale, 2, G_VIDEO_SCALE, 15);
-    SetRow(dc, 120, L"Видео в движении", L"выключено: в движении видео на паузе");
-    Toggle(dc, 688, 130, T_VIDEO_MOVING);
-    SetRow(dc, 176, L"Фото: интервал слайд-шоу");
+    int y = SetScrollBegin(dc, 7);
+    SetRowS(dc, y, L"Видео: масштаб");
+    Seg(dc, 464, y + 6 + kSetPad, 248, 44, scale, 2, G_VIDEO_SCALE, 15);
+    SetRowS(dc, y += kSetHS, L"Видео в движении", L"выключено: в движении видео на паузе");
+    Toggle(dc, 640, y + 10 + kSetPad, T_VIDEO_MOVING);
+    SetRowS(dc, y += kSetHS, L"Видео: кнопки руля", L"и в BoomboxCE");   // (the user 2026-12-28)
+    Seg(dc, 464, y + 6 + kSetPad, 248, 44, wheel, 2, G_VIDEO_WHEEL, 15);
+    SetRowS(dc, y += kSetHS, L"Фото: интервал слайд-шоу");
     wchar_t iv[16];
     _snwprintf(iv, 16, L"%d С", s_cfg.photoInterval);
-    Stepper(dc, 560, 180, 200, iv, 48, 18, A_PHINT);
-    SetRow(dc, 232, L"Фото: масштаб");
-    Seg(dc, 512, 238, 248, 44, fit, 2, G_PHOTO_SCALE, 15);
-    SetRow(dc, 288, L"Слайд-шоу при открытии");
-    Toggle(dc, 688, 298, T_SLIDES_OPEN);
-    SetRow(dc, 344, L"Автоповорот фото", NULL, true);
-    Toggle(dc, 688, 354, T_AUTOROTATE);
+    Stepper(dc, 512, y + 4 + kSetPad, 200, iv, 48, 18, A_PHINT);
+    SetRowS(dc, y += kSetHS, L"Фото: масштаб");
+    Seg(dc, 464, y + 6 + kSetPad, 248, 44, fit, 2, G_PHOTO_SCALE, 15);
+    SetRowS(dc, y += kSetHS, L"Слайд-шоу при открытии");
+    Toggle(dc, 640, y + 10 + kSetPad, T_SLIDES_OPEN);
+    SetRowS(dc, y += kSetHS, L"Автоповорот фото", NULL, true);
+    Toggle(dc, 640, y + 10 + kSetPad, T_AUTOROTATE);
+    SetScrollEnd(dc);
 }
 
 static void DoActionOn(const Btn& b);
@@ -731,7 +736,7 @@ static void DoActionOn(const Btn& b)
             SaveCfg();
             NightAuto(true);
         }
-        if (b.arg / 16 == G_WPROV || b.arg / 16 == G_WMAIN || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_CAMSND ||
+        if (b.arg / 16 == G_WPROV || b.arg / 16 == G_WMAIN || b.arg / 16 == G_CAMDIST || b.arg / 16 == G_VIDEO_SCALE || b.arg / 16 == G_VIDEO_WHEEL || b.arg / 16 == G_CAMSND ||
             b.arg / 16 == G_CAMVOL)
             ControlsToCfg();
         if ((b.arg / 16 == G_CAMSND && b.arg % 16 > 0) || b.arg / 16 == G_CAMVOL)
@@ -1420,7 +1425,7 @@ static void MediaStep(int dir)   // the source playing: the next / previous trac
                           AddonSoundPlug() >= 0, src, s_plCount > 0)) {
     case MS_NET:   NetStep(dir); break;
     case MS_MUSIC: MuteLift(); dir > 0 ? PlayerStep(1, false) : PlayerPrev(); break;   // (stopped at the list's end: round)
-    case MS_VIDEO: MuteLift(); VidStep(dir); break;   // the next / previous video (the user 2026-12-09: a short press; no hold)
+    case MS_VIDEO: MuteLift(); VidWheel(dir); break;   // (the user 2026-12-09: a short press; no hold)
     case MS_BT:    MuteLift(); BtCmd(dir > 0 ? BT_CMD_NEXT : BT_CMD_PREV); break;
     case MS_RADIO: RadioPresetStep(dir); break;
     case MS_ADDON: AddonKey(dir); break;   // (an add-on's own music: BoomboxCE)
