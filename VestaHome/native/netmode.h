@@ -76,10 +76,11 @@ inline bool PanModeAllows(int mode, int owner, int wifiState, bool wifiHung)
 
 // The BT modem's stack stuck (the HU logs 2026-11-05..12-02, 51 boots: after a connect left unanswered 20 s the modem
 // came back in 0 of 27, 200 later connects refused at once, Bluetooth off / on in 6 of them did not help - only a
-// reboot): a refusal after one left unanswered. Refusals alone are the phone's own ("Bluetooth-модем" off).
-inline bool PanStuck(int unanswered, int refusedAfter)
+// reboot): a refusal after one left unanswered. Refusals alone are the phone's own ("Bluetooth-модем" off). Cured:
+// VestaPan.dll is on (VestaPan/native/panfix.h) - the stack cannot hang there, every refusal is the phone's.
+inline bool PanStuck(bool cured, int unanswered, int refusedAfter)
 {
-    return unanswered > 0 && refusedAfter > 0;
+    return !cured && unanswered > 0 && refusedAfter > 0;
 }
 
 // The settings' row when stuck, by steps (the user 2026-12-14, VL11: "the stack hung" said nothing to do): first the

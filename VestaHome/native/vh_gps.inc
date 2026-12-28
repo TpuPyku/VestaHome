@@ -1361,6 +1361,68 @@ static PanRescue s_panRescue;          // (zero: PRS_IDLE)
 static bool      s_panUnanswered;      // PanAuto: a connect left unanswered 20 s this second
 static wchar_t   s_panRescueAddr[20];  // the phone whose link was dropped
 
+// The cure for the stack's hang (VestaPan/native/panfix.h): a kernel driver that takes the never answered message out of
+// the PAN's start. Loaded before the first connect of a boot (once the stack hangs no driver loads any more); it stays
+// till the reboot, told by its event (VestaHome started again finds it; the registry outlives a reboot by command).
+enum { VPF_NONE, VPF_ON, VPF_NO_STACK, VPF_OTHER_BUILD };   // VestaPan's Result (vpan.cpp)
+static int s_panFix;   // VPF_*
+
+static bool PanStuckNow()
+{
+    return PanStuck(s_panFix == VPF_ON, s_panNoAnswer, s_panRefused);
+}
+
+#ifdef UNDER_CE
+#define VPAN_ON_EVENT L"VestaPanOn"   // (panfix.h)
+
+static bool PanFixOn()
+{
+    HANDLE e = OpenEvent(EVENT_ALL_ACCESS, FALSE, VPAN_ON_EVENT);
+    if (e)
+        CloseHandle(e);
+    return e != NULL;
+}
+
+static int PanFixResult(HKEY k)
+{
+    DWORD v, type, size = sizeof(v);
+    return RegQueryValueEx(k, L"Result", NULL, &type, (BYTE*)&v, &size) == ERROR_SUCCESS && type == REG_DWORD ? (int)v
+                                                                                                             : VPF_NONE;
+}
+#endif
+
+static void PanFixLoad()   // (no stack yet: again at the next connect)
+{
+#ifdef UNDER_CE
+    if (s_panFix == VPF_ON || s_panFix == VPF_OTHER_BUILD)
+        return;
+    HKEY k;
+    DWORD disp;
+    if (RegCreateKeyEx(HKEY_LOCAL_MACHINE, L"Drivers\\VestaPan", 0, NULL, 0, 0, NULL, &k, &disp) != ERROR_SUCCESS)
+        return;
+    if (PanFixOn()) {
+        s_panFix = VPF_ON;
+    } else {
+        RegDw(k, L"Result", VPF_NONE);
+        wchar_t src[MAX_PATH];
+        _snwprintf(src, MAX_PATH, L"%sVestaPan.dll", s_dir);
+        BOOL copied = CopyFile(src, L"\\Windows\\VestaPan.dll", FALSE);
+        DWORD err = copied ? 0 : GetLastError();
+        if (copied) {
+            RegStr(k, L"Dll", L"VestaPan.dll");
+            RegStr(k, L"Prefix", L"VPF");
+            if (!ActivateDeviceEx(L"Drivers\\VestaPan", NULL, 0, NULL))
+                err = GetLastError();
+            s_panFix = PanFixResult(k);
+        }
+        static const wchar_t* const kWhat[] = { L"не загрузилась", L"включена", L"стека Bluetooth ещё нет",
+                                                L"другая прошивка, не включена" };
+        VLog(L"BT-модем: защита от зависания - %s (%lu)", kWhat[s_panFix >= 0 && s_panFix < 4 ? s_panFix : 0], err);
+    }
+    RegCloseKey(k);
+#endif
+}
+
 static bool  s_netPanAsked;   // the BT modem's off asked since the mode turned (NetModeTick)
 // Wireless Android Auto's own network (vh_plugins.inc ApAaAll): the radio is the access point's, the internet the BT
 // modem's while its session runs (apaa.h ApAaPan); the settings' mode waits
@@ -1375,7 +1437,7 @@ static void NetPanLabel(const BtState& bt, bool phone, wchar_t* s, int cap)   //
         wcsncpy(s, L"нет ответа: переподключаю телефон…", cap);
     else if (!phone)
         wcsncpy(s, L"телефон не подключён по Bluetooth", cap);
-    else if (bt.pan != BT_PAN_ONLINE && PanStuck(s_panNoAnswer, s_panRefused))   // (by steps: netmode.h PanStuckHint)
+    else if (bt.pan != BT_PAN_ONLINE && PanStuckNow())   // (by steps: netmode.h PanStuckHint)
         wcsncpy(s, PanStuckHint(true, s_panTapRefused) == PSH_REBOOT ? L"всё равно отказ: перезагрузите ГУ"
                                                                      : L"на телефоне включите «Bluetooth-модем»", cap);
     else if (bt.pan == BT_PAN_ONLINE && s_panIp[0])
@@ -1427,6 +1489,8 @@ static void PanSend(const BtState& bt, bool on)
     // (HU 2026-11-17: the PAN stuck for an hour - the phone's links and Android Auto beside each try, to tell why)
     VLog(L"BT-модем: %s %s (телефон: A2DP %d, HFP %d, AVRCP %d, звонок %d; Android Auto %s)", on ? L"подключить" : L"отключить",
          a, bt.av, bt.hf, bt.avrcp, bt.call[0], PlugRunning(L"VestaAuto") ? L"запущено" : L"нет");
+    if (on)
+        PanFixLoad();
     BtCmdText(BT_CMD_PAN, on ? a : L"");
     s_panConn = on ? GetTickCount() : 0;
 }
@@ -1440,7 +1504,7 @@ static void NetPanTap()
     s_panHeld = on;
     s_panWait = 60000;
     s_panMiss = 0;
-    s_panTapStuck = !on && PanStuck(s_panNoAnswer, s_panRefused);
+    s_panTapStuck = !on && PanStuckNow();
     PanSend(bt, !on);
 }
 
@@ -1628,7 +1692,7 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
     // Wi-Fi's radio off (netmode.h); its stack stuck - no use (a reboot only)
     WifiInfo w;
     WifiGet(&w);
-    if (!s_cfg.netAuto || s_panHeld || s_panMiss >= 2 || PanStuck(s_panNoAnswer, s_panRefused) ||
+    if (!s_cfg.netAuto || s_panHeld || s_panMiss >= 2 || PanStuckNow() ||
         s_panRescue.stage == PRS_DROPPED ||
         !PanModeAllows(s_cfg.netMode, s_cfg.btOwner, w.state, WifiHung()) || bt.pan == BT_PAN_CONNECTING ||
         bt.av < 1 || bt.call[0] != BT_CALL_NONE ||
@@ -1678,7 +1742,7 @@ static void NetAaTick(const BtState& bt, bool panUp)   // NetModeTick while the 
 {
     if (bt.call[0] != BT_CALL_NONE)
         return;
-    ApAaPanIn in = { s_netAaLink, panUp, s_cfg.panSeen, s_netAaMiss || PanStuck(s_panNoAnswer, s_panRefused),
+    ApAaPanIn in = { s_netAaLink, panUp, s_cfg.panSeen, s_netAaMiss || PanStuckNow(),
                      GetTickCount() - s_netAaTick };
     int act = ApAaPan(in);
     if (act == APAN_OFF && !s_netPanAsked) {
@@ -1731,7 +1795,7 @@ static void PanRescueTick(const BtState& bt, bool refused)
 {
     PanRescueIn in;
     in.now = GetTickCount();
-    in.unanswered = s_panUnanswered;
+    in.unanswered = s_panUnanswered && s_panFix != VPF_ON;   // (cured: nothing to free)
     s_panUnanswered = false;
     in.refused = refused;
     in.online = bt.pan == BT_PAN_ONLINE;
@@ -1778,7 +1842,7 @@ static void NetPanWatch()
             s_panTapStuck = false;
             s_panTapRefused++;
         }
-        if (bt.pan == BT_PAN_FAILED && s_panNoAnswer && !s_panRefused++)
+        if (bt.pan == BT_PAN_FAILED && s_panFix != VPF_ON && s_panNoAnswer && !s_panRefused++)
             VLog(L"BT-модем: после подключения без ответа стек Bluetooth отказывает сразу - поможет только "
                  L"перезагрузка ГУ (выкл./вкл. Bluetooth не помогает)");
         s_last = bt.pan;

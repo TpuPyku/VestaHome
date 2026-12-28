@@ -1,0 +1,7 @@
+LIBRARY VestaPan
+EXPORTS
+    VPF_Init
+    VPF_Deinit
+    VPF_Open
+    VPF_Close
+    VPF_IOControl

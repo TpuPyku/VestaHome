@@ -48,6 +48,7 @@
 VestaHome\native\build.bat        → VestaHome\VestaHome\VestaHome.exe (ГУ) и VestaHomePC.exe (ПК)
 VestaNMEA\native\build.bat        → порт GPS для навигаторов
 VestaModem\native\build.bat       → USB-модем
+VestaPan\native\build.bat         → защита BT-модема и Wi-Fi от зависания
 VestaStub\native\build.bat        → загрузчик
 SPIPower\install\build.bat        → установщик VestaHomeInstall.exe (собирать последним)
 ```

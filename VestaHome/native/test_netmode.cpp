@@ -97,10 +97,11 @@ static void PanAllowed()
 
 static void Stuck()
 {
-    Check(!PanStuck(0, 0), "stuck: nothing yet");
-    Check(!PanStuck(1, 0), "stuck: one left unanswered, no refusal yet");
-    Check(!PanStuck(0, 5), "stuck: refusals alone (the phone's own) - not the stack");
-    Check(PanStuck(1, 1), "stuck: a refusal after one left unanswered");
+    Check(!PanStuck(false, 0, 0), "stuck: nothing yet");
+    Check(!PanStuck(false, 1, 0), "stuck: one left unanswered, no refusal yet");
+    Check(!PanStuck(false, 0, 5), "stuck: refusals alone (the phone's own) - not the stack");
+    Check(PanStuck(false, 1, 1), "stuck: a refusal after one left unanswered");
+    Check(!PanStuck(true, 1, 1) && !PanStuck(true, 3, 9), "stuck: never with VestaPan.dll on");
     // the hint by steps (the user 2026-12-14, VL11): first the phone's switch, a tap refused after it - the reboot
     Check(PanStuckHint(false, 0) == PSH_NONE && PanStuckHint(false, 3) == PSH_NONE, "hint: not stuck - none");
     Check(PanStuckHint(true, 0) == PSH_PHONE, "hint: stuck - first the phone's \"Bluetooth-modem\"");
