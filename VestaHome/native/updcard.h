@@ -10,6 +10,7 @@ struct UpdState {
     int           result;   // UPDATE_*, -1 no installer on the cards
     char          ver[32];
     char          set[32];  // the set's version when its installer is the one found ("" - a plain installer)
+    char          done[32]; // the card's set installed from it already, no installer to offer: its version ("" none)
     unsigned char sha[32];
     wchar_t       exe[MAX_PATH];
 };

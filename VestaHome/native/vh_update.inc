@@ -227,6 +227,13 @@ static void ScrUpdate(HDC dc)
         c = kOrange;
     } else if (s_upd.state < 2) {
         line = L"Ищу установщик на SD-карте и флешке…";
+    } else if (s_upd.result < 0 && s_upd.done[0]) {   // (the user 2026-12-28: "no installer" after the set went in)
+        wchar_t dv[32];
+        MultiByteToWideChar(CP_ACP, 0, s_upd.done, -1, dv, 32);
+        _snwprintf(s, 200, L"Набор программ %s с этой карты уже установлен. Для другого ГУ запишите карту заново программой на ПК",
+                   dv);
+        line = s;
+        c = kMuted;
     } else if (s_upd.result < 0) {
         line = L"Установщика нет: положите папку VestaHomeInstall из архива в корень SD-карты или флешки";
         c = kMuted;

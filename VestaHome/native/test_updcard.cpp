@@ -63,7 +63,7 @@ static void TestLook()
 {
     UpdState u;
     UpdLook(s_dirs, 3, &u);
-    Check(u.state == 2 && u.result == -1 && !u.set[0], "no installer anywhere: -1, looked");
+    Check(u.state == 2 && u.result == -1 && !u.set[0] && !u.done[0], "no installer anywhere: -1, looked");
     Put(s_b, L"VestaHomeInstall.exe", "MZ no version", 13);
     UpdLook(s_dirs, 3, &u);
     Check(u.result == UPDATE_NO_MARK && !u.set[0] && wcsstr(u.exe, L"\\b\\VestaHomeInstall.exe"),
@@ -73,11 +73,15 @@ static void TestLook()
     Check(wcsstr(u.exe, L"\\b\\") && !u.set[0], "the set's folder without its bundle.txt: passed over");
     Put(s_set, L"bundle.txt", "version=1.4.1\n", 14);
     UpdLook(s_dirs, 3, &u);
-    Check(wcsstr(u.exe, L"\\set\\") && !strcmp(u.set, "1.4.1") && u.result == UPDATE_NO_MARK,
+    Check(wcsstr(u.exe, L"\\set\\") && !strcmp(u.set, "1.4.1") && !u.done[0] && u.result == UPDATE_NO_MARK,
           "a set still to install: its installer first, the set's version");
     Put(s_set, L"result.txt", "version=1.4.1\n", 14);
     UpdLook(s_dirs, 3, &u);
     Check(wcsstr(u.exe, L"\\b\\") && !u.set[0], "the set installed (result.txt): the plain installer");
+    Gone(s_b, L"VestaHomeInstall.exe");
+    UpdLook(s_dirs, 3, &u);
+    Check(u.result == -1 && !u.set[0] && !strcmp(u.done, "1.4.1"), "the set installed, no plain installer: told as installed");
+    Put(s_b, L"VestaHomeInstall.exe", "MZ no version", 13);
     Put(s_a, L"VestaHomeInstall.exe", "MZ", 2);
     UpdLook(s_dirs, 3, &u);
     Check(wcsstr(u.exe, L"\\a\\") != NULL, "the first folder's installer wins");

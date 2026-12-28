@@ -32,8 +32,8 @@ static bool FileWrite(const wchar_t* path, const char* t, int n)
     return ok;
 }
 
-// The set in dir still to install: its version to set ("" - none, or installed already).
-static void SetLook(const wchar_t* dir, char* set)
+// The set in dir still to install: its version to set, installed already - to done ("" - none).
+static void SetLook(const wchar_t* dir, char* set, char* done)
 {
     wchar_t p[MAX_PATH];
     static char bt[4096], rt[4096];   // (bundle.txt's version line is at its top; one thread looks)
@@ -41,8 +41,10 @@ static void SetLook(const wchar_t* dir, char* set)
     int n = FileRead(p, bt, sizeof(bt));
     _snwprintf(p, MAX_PATH, L"%sresult.txt", dir);
     int m = FileRead(p, rt, sizeof(rt));
-    if (n < 0 || !UpdateSetPending(bt, n, m < 0 ? NULL : rt, m, set, 32))
-        set[0] = 0;
+    if (n >= 0 && UpdateSetPending(bt, n, m < 0 ? NULL : rt, m, set, 32))
+        return;
+    strcpy(done, set);   // (the version is told of an installed one too)
+    set[0] = 0;
 }
 
 void UpdLook(const wchar_t* const* dirs, int n, UpdState* u)
@@ -52,7 +54,7 @@ void UpdLook(const wchar_t* const* dirs, int n, UpdState* u)
     for (int i = 0; i < n && u->result < 0; i++) {
         wchar_t sig[MAX_PATH];
         if (i == 0) {   // the set's folder: only while its set is still to install
-            SetLook(dirs[0], u->set);
+            SetLook(dirs[0], u->set, u->done);
             if (!u->set[0])
                 continue;
         } else {
