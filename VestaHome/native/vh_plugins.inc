@@ -905,6 +905,34 @@ static int AddonSoundPlug()
 static ApAa    s_apAa;
 static wchar_t s_apAaWho[24];   // the add-on that asked
 
+// Its button "По Wi-Fi" does everything (the user 2026-12-28: too many switches to set): "wifi.ap on=1 all=1" - the
+// Wi-Fi's radio on as the access point whatever the settings, the BT modem's internet (NetAaTick) with "link=1" (the
+// session runs); "on=0" - all as it was (none of it goes into the ini), "now=1" - without the minute.
+static bool s_aaAll;
+
+static void ApAaAll(const wchar_t* cmd)   // before the request itself
+{
+    wchar_t v[4];
+    if (!VhapField(cmd, L"all", v, 4) || v[0] != L'1')
+        return;
+    if (!s_aaAll)
+        VLog(L"сеть: Android Auto по Wi-Fi - точка доступа ГУ и BT-модем, пока он включён");
+    s_aaAll = true;
+    if (!s_netAa)
+        WifiEnable(true);
+    NetAaSet(true, VhapField(cmd, L"link", v, 4) && v[0] == L'1');
+}
+
+static void ApAaAllOver()   // the access point is not Android Auto's any more: as the settings have it
+{
+    if (!s_aaAll)
+        return;
+    s_aaAll = false;
+    NetAaSet(false, false);
+    WifiEnable(s_cfg.wifiOn);
+    VLog(L"сеть: Android Auto по Wi-Fi закончен - как было: %s", s_cfg.netMode == NM_PAN ? L"BT-модем" : L"Wi-Fi");
+}
+
 static void ApAaAskNow(const wchar_t* who, bool on)
 {
     if (!on && wcscmp(who, s_apAaWho))
@@ -912,13 +940,16 @@ static void ApAaAskNow(const wchar_t* who, bool on)
     WifiInfo w;
     WifiGet(&w);
     bool apUp = w.state == WIFI_AP && !w.apAuto, held = s_apAa.held;
-    int r = ApAaAsk(&s_apAa, on, s_cfg.wifiApAa, apUp, GetTickCount());
+    int r = ApAaAsk(&s_apAa, on, s_cfg.wifiApAa || s_aaAll, apUp, GetTickCount());
+    if (on)
+        wcsncpy(s_apAaWho, who, 23);
+    else if (!s_apAa.held)
+        ApAaAllOver();   // (up by hand: left up)
     if (r == APAA_REFUSED)
         VLog(L"wifi: %s просит точку доступа - «Для Android Auto» выключено (Настройки → Wi-Fi)", who);
     else if (r == APAA_UP) {
-        wcsncpy(s_apAaWho, who, 23);
         if (!held)
-            VLog(L"wifi: точка доступа для Android Auto (%s)%s", who, s_cfg.wifiOn ? L"" : L" - но Wi-Fi выключен");
+            VLog(L"wifi: точка доступа для Android Auto (%s)%s", who, s_cfg.wifiOn || s_aaAll ? L"" : L" - но Wi-Fi выключен");
         WifiApManual(true);
     } else if (!on && held)
         VLog(L"wifi: %s - телефон ушёл, точка доступа ещё минуту", who);
@@ -931,10 +962,11 @@ static bool ApAaMode()
 
 static void ApAaTickNow()   // once a second
 {
-    if (ApAaTick(&s_apAa, s_cfg.wifiApAa, GetTickCount()) != APAA_DOWN)
+    if (ApAaTick(&s_apAa, s_cfg.wifiApAa || s_aaAll, GetTickCount()) != APAA_DOWN)
         return;
     VLog(L"wifi: точка доступа для Android Auto выключена - Wi-Fi как был");
     WifiApManual(false);
+    ApAaAllOver();
 }
 
 static void PlugPlaying(Plugin* p, const wchar_t* cmd)
@@ -1491,7 +1523,19 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         PlugPlaying(p, cmd);
     } else if (!wcscmp(verb, L"wifi.ap")) {   // wireless Android Auto: the phone wants the access point / is gone
         VhapField(cmd, L"on", v, 4);
-        ApAaAskNow(p->id, v[0] == L'1');
+        bool on = v[0] == L'1';
+        if (on)
+            ApAaAll(cmd);
+        ApAaAskNow(p->id, on);
+        if (!on && VhapField(cmd, L"now", v, 4) && v[0] == L'1' && !wcscmp(p->id, s_apAaWho))
+            ApAaNow(&s_apAa, GetTickCount());
+    } else if (!wcscmp(verb, L"phone.usb")) {   // Android Auto by cable chosen there: its driver on (the user
+        if (!s_cfg.phoneUsb) {                  // 2026-12-28: switched off once, the cable and Carlinkit were dead)
+            VLog(L"телефон по USB: включаю - выбран Android Auto по кабелю");
+            s_cfg.phoneUsb = s_on[T_PHONE_USB] = true;
+            SaveCfg();
+            PhoneUsbSet(true);
+        }
     } else if (!wcscmp(verb, L"nav")) {
         VNavParse(cmd, &s_nav);
         s_navPlug = (int)(p - s_plug);

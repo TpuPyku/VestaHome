@@ -1412,6 +1412,7 @@ static void SaverDim(int pct)
 
 // The saver's settings (vh_settings.inc): the dimming now (by day or at night), the clock's place, what shows
 static void SaverLookGet(int* dimPct, int* place, int* show);
+static int SaverInkPct();   // the text and the icons dimmed now, %
 
 static void SaverBackground(HDC dc)
 {
@@ -1457,12 +1458,12 @@ static bool SaverThumbMake()
     return true;
 }
 
-static void SaverThumbPut(int x0, int y0, int pct)   // dimmed as the saver would be now
+static void SaverThumbPut(int x0, int y0, int dayPct, int nightPct)   // the left half dimmed as by day, the right as at night
 {
 #ifndef UNDER_CE
     GdiFlush();
 #endif
-    int k = SaverDimScale(pct);
+    int k[2] = { SaverDimScale(dayPct), SaverDimScale(nightPct) };
     for (int y = 0; y < kThumbH; y++) {
         int py = y0 + y;
         if (py < s_clip.top || py >= s_clip.bottom)
@@ -1470,7 +1471,7 @@ static void SaverThumbPut(int x0, int y0, int pct)   // dimmed as the saver woul
         Pix* row = s_backBits + (479 - py) * 800;
         for (int x = 0; x < kThumbW; x++)
             if (x0 + x >= s_clip.left && x0 + x < s_clip.right)
-                row[x0 + x] = DimBy(s_saverThumb[y * kThumbW + x], k);
+                row[x0 + x] = DimBy(s_saverThumb[y * kThumbW + x], k[x >= kThumbW / 2]);
     }
 }
 

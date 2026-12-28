@@ -146,17 +146,22 @@ static void TestThemeAndUser()
           "the same name in the user's folder: that one");
     Check(EndsWith(s_icon[I_MAP][1], L"\\Skin\\map_d.png") && !wcsstr(s_icon[I_MAP][1], L"VHContent"),
           "none of its name anywhere: the skin's");
-    Check(s_c[C_FACET] == RGB(0x11, 0x11, 0x11) && s_t.userFacet && !s_t.userAccent,
-          "the user's own facet noted; a theme's accent is not the user's");
+    Check(!s_t.userFacet && !s_t.userAccent, "a theme's accent is not the user's, the loose facet not for it");
     Put(L"SDMemory\\VHContent\\Skin\\user_skin.ini", "[colors]\r\naccent = 444444\r\n[fonts]\r\n"
                                                     "face = 0123456789012345678901234567890123456789012345678\r\n"
                                                     "regular = r.ttf\r\n");
     Target();
     SkinLoad(&s_t, s_exe, L"Dusk", s_dirs, 2);
-    Check(s_t.userAccent && s_t.userFacet && s_c[C_ACCENT] == RGB(0x44, 0x44, 0x44), "the user's own accent noted");
-    Check(wcslen(s_face) == 47, "a face's name: 47 characters at most");
+    Check(!s_t.userAccent && !s_t.userFacet && s_c[C_ACCENT] == RGB(0, 0xFF, 0),
+          "a theme's accent over the loose file's, the loose facet not kept with it");
+    Check(!wcscmp(s_face, L"Dusk"), "a theme's face over the loose file's");
     Check(EndsWith(s_font[0], L"\\SDMemory\\VHContent\\Skin\\r.ttf") && EndsWith(s_font[1], L"\\dusk_b.ttf"),
           "regular: the user's, bold: the theme's");
+    Target();
+    SkinLoad(&s_t, s_exe, L"", s_dirs, 2);
+    Check(s_t.userAccent && s_t.userFacet && s_c[C_ACCENT] == RGB(0x44, 0x44, 0x44) &&
+          s_c[C_FACET] == RGB(0x11, 0x11, 0x11), "no theme: the user's own accent and facet noted");
+    Check(wcslen(s_face) == 47, "a face's name: 47 characters at most");
     Put(L"SDMemory\\VHContent\\Skin\\user_skin.ini", "[colors]\r\nink = 333333\r\n");
     Put(L"VHContent\\Skin\\user_skin.ini", "[colors]\r\nink = 333333\r\n");
     Target();

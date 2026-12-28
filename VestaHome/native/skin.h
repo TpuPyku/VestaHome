@@ -1,6 +1,6 @@
 ﻿// skin.h - VestaHome's skin read from its files (skin.cpp; the lines themselves: skinline.h). Skin\skin.ini (the
-// installer's), then the chosen theme's folder VHContent\Skin\<theme>\ as the skin (the user 2026-12-05), then
-// VHContent\Skin\user_skin.ini on top (the updates never touch it) - each the card's, then the partition's over it -
+// installer's), then VHContent\Skin\user_skin.ini (the updates never touch it), then the chosen theme's folder
+// VHContent\Skin\<theme>\ on top (the user 2026-12-28) - each the card's, then the partition's over it -
 // with the pictures of the same names. Read once at start, before the fonts and the pictures are loaded: what it
 // names goes where the shell says (SkinTarget), the shell loads it.
 #pragma once

@@ -54,11 +54,45 @@ static void TestSettingOff()
     Check(ApAaTick(&a, false, 2000) == APAA_DOWN && !a.held, "the setting switched off - down at once");
 }
 
+static void TestNow()
+{
+    ApAa a;
+    memset(&a, 0, sizeof(a));
+    ApAaNow(&a, 1000);
+    Check(!a.offAt, "now, not held - nothing");
+    ApAaAsk(&a, true, true, false, 100000);
+    ApAaNow(&a, 200001);
+    Check(ApAaTick(&a, true, 200002) == APAA_DOWN && !a.held, "the button off - down at the next tick, no minute");
+}
+
+static void TestPan()
+{
+    ApAaPanIn in = { false, true, true, false, 0 };
+    Check(ApAaPan(in) == APAN_OFF, "the phone joining - the BT modem let go");
+    in.panUp = false;
+    Check(ApAaPan(in) == APAN_NONE, "off already - nothing");
+    in.link = true;
+    in.linkMs = kApAaPanMs - 1;
+    Check(ApAaPan(in) == APAN_NONE, "the session just begun - not yet");
+    in.linkMs = kApAaPanMs;
+    Check(ApAaPan(in) == APAN_ON, "the session runs - the BT modem");
+    in.known = false;
+    Check(ApAaPan(in) == APAN_NONE, "never online here - not tried");
+    in.known = true;
+    in.missed = true;
+    Check(ApAaPan(in) == APAN_NONE, "left unanswered - not again");
+    in.missed = false;
+    in.panUp = true;
+    Check(ApAaPan(in) == APAN_NONE, "online - kept");
+}
+
 int main()
 {
     TestAsk();
     TestGone();
     TestSettingOff();
+    TestNow();
+    TestPan();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

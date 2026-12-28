@@ -501,10 +501,11 @@ static void ScrSaver(HDC dc)
     SaverBackground(dc);
     // at night the clock, the date, the weather and what plays dimmed (the user 2026-11-26: in full darkness the clock
     // dazzled); the camera's red speed stays bright
+    int inkPct = SaverInkPct();
     COLORREF text = kText, muted = kMuted, dim = kDim;
-    kText = SaverInk(text, s_night);
-    kMuted = SaverInk(muted, s_night);
-    kDim = SaverInk(dim, s_night);
+    kText = SaverInk(text, inkPct);
+    kMuted = SaverInk(muted, inkPct);
+    kDim = SaverInk(dim, inkPct);
     s_icoTint = true;
     // the clock where it is chosen (3 x 3), the date and the weather under it, the track at the bottom (up top when the
     // clock is at the bottom), each shown or not (Settings -> Screen -> Заставка, the user 2026-12-11; saverlook.h)

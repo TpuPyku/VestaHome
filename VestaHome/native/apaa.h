@@ -42,4 +42,28 @@ static int ApAaTick(ApAa* a, bool mode, DWORD now)
     return APAA_DOWN;
 }
 
+// The add-on's own button turned off (or to the cable): no minute, down at the next tick
+static void ApAaNow(ApAa* a, DWORD now)
+{
+    if (a->held)
+        a->offAt = (now - kApAaOffMs) | 1;
+}
+
+// The BT modem while the access point is Android Auto's (the user 2026-12-28: the internet by the phone's Bluetooth
+// then; the Wi-Fi's radio is the access point's). Joining the access point the air is left to it (a phone got no
+// address over Wi-Fi with the BT modem up: netmode.h) - the modem let go; the session running kApAaPanMs - asked for,
+// only if it was ever online here (a connect left unanswered hangs the stack), not again after a miss.
+enum { APAN_NONE, APAN_OFF, APAN_ON };
+enum { kApAaPanMs = 15000 };
+struct ApAaPanIn {
+    bool  link, panUp, known, missed;   // the session runs; the modem connecting or online; was online once; no answer
+    DWORD linkMs;                       // the session's age
+};
+static int ApAaPan(const ApAaPanIn& in)
+{
+    if (!in.link)
+        return in.panUp ? APAN_OFF : APAN_NONE;
+    return !in.panUp && in.known && !in.missed && in.linkMs >= (DWORD)kApAaPanMs ? APAN_ON : APAN_NONE;
+}
+
 #endif

@@ -131,6 +131,7 @@ struct Cfg {
                                        // 2 black with the backlight off (saverdark.h, the user 2026-12-01)
     wchar_t saverFile[MAX_PATH];       // that picture (inside our folder relative; the example: the headlights)
     int     saverDimDay, saverDimNight;   // the saver's picture dimmed, % (saverlook.h; 0 as before)
+    int     saverInkNight;                // its text and icons at night, % (saverink.h; 60 as before)
     int     saverPlace;                // the clock's place, column + 3 * row (saverlook.h; 4 the middle, as before)
     int     saverShow;                 // SAVER_SHOW_*: the date, the weather, the track (all, as before)
     long    accentRgb;                 // the accent of one's own, 0xRRGGBB (-1 never picked; accent == VTHEME_ACCENTS + 1)
@@ -169,6 +170,7 @@ struct Cfg {
     int     netOp;                     // the modem's operator: 0 by the SIM (the driver's APN), 1.. MdmOps, then own
     wchar_t netApn[64], netUser[32], netPass[32];   // its APN, login, password (own, or the preset's)
     bool    netAuto;                   // dial when the modem is in, again after the link drops
+    bool    panSeen;                   // the BT modem was online once (apaa.h: Android Auto may ask for it)
     int     netMode;                   // the internet over the air (netmode.h): NM_WIFI / NM_PAN; -1 not in the ini
     bool    phoneUsb;                  // the phone by cable: VestaTether.dll registered at the start (Android Auto, modem)
     bool    phoneAny;                  // ... "Режим совместимости": any USB device too (makers not in its list)
@@ -203,6 +205,7 @@ static void CfgDefaults()
     s_cfg.phoneUsb = true;  // (the user 2026-11-15, sheet 38: Android Auto and the modem by cable work - built in)
     s_cfg.nmeaCom = 6;
     s_cfg.saverMin = 5;
+    s_cfg.saverInkNight = 60;
     s_cfg.saverPlace = kSaverPlaceMid;
     s_cfg.saverShow = SAVER_SHOW_ALL;
     s_cfg.accentRgb = -1;
@@ -301,6 +304,11 @@ static void SaverLookGet(int* dimPct, int* place, int* show)
     *show = s_cfg.saverShow;
 }
 
+static int SaverInkPct()
+{
+    return s_night ? s_cfg.saverInkNight : 0;
+}
+
 // The accent's name; the theme's own: "как в теме".
 static const wchar_t* AccentName()
 {
@@ -390,7 +398,7 @@ static void ScrSetTheme(HDC dc)
 
 // ---- Settings -> Screen -> Заставка (the Dusk mockup 07, the user 2026-12-11): after how many minutes, the picture,
 // its dimming by day and at night (sliders), what shows; the clock's place picked on the picture made small (3 x 3).
-enum { PICK_WHEEL, PICK_BAR, PICK_DIMDAY, PICK_DIMNIGHT };   // A_PICK: what the finger moves
+enum { PICK_WHEEL, PICK_BAR, PICK_DIMDAY, PICK_DIMNIGHT, PICK_INKNIGHT };   // A_PICK: what the finger moves
 enum { kDimX = 260, kDimW = 160, kThumbX = 524, kThumbY = 112 };
 
 static void DimSlider(HDC dc, int y, const wchar_t* label, int pct, int what)
@@ -423,6 +431,25 @@ static void SaverShowChip(HDC dc, int* x, const wchar_t* label, int bit)
     *x += w + 10;
 }
 
+// A half of the picture made small (x from its left): the clock, the date over it cut at the half, its name below, the
+// text dimmed as there.
+static void SaverThumbHalf(HDC dc, const SaverLook& l, int x, const wchar_t* name, int inkPct)
+{
+    int saved = SaveDC(dc);
+    IntersectClipRect(dc, kThumbX + x, kThumbY, kThumbX + x + kThumbW / 2, kThumbY + kThumbH);
+    COLORREF text = SaverInk(kText, inkPct), muted = SaverInk(kMuted, inkPct);
+    wchar_t s[48];
+    Now(s, 8);
+    int cx = kThumbX + l.x * kThumbW / 800;
+    T(dc, cx, kThumbY + l.clockY * kThumbH / 480, s, 40, text, 700, l.align);
+    if (s_cfg.saverShow & SAVER_SHOW_DATE) {
+        SaverDate(s);
+        T(dc, cx, kThumbY + l.dateY * kThumbH / 480, s, 9, muted, 400, l.align);
+    }
+    T(dc, kThumbX + x + kThumbW / 4, kThumbY + kThumbH - 8, name, 13, text, 700, AL_MID);
+    RestoreDC(dc, saved);
+}
+
 static void SaverPlaces(HDC dc)   // the right card: the picture small, the clock on it, its 3 x 3 places
 {
     Panel(dc, 508, 64, 276, 336, 20);
@@ -430,18 +457,11 @@ static void SaverPlaces(HDC dc)   // the right card: the picture small, the cloc
     SaverLook l;
     SaverLayout(s_cfg.saverPlace, s_cfg.saverShow, &l);
     if (SaverThumbMake()) {
-        int dim, place, show;
-        SaverLookGet(&dim, &place, &show);
-        SaverThumbPut(kThumbX, kThumbY, dim);
-        wchar_t clock[8];
-        Now(clock, 8);
-        int cx = kThumbX + l.x * kThumbW / 800, cy = kThumbY + l.clockY * kThumbH / 480;
-        T(dc, cx, cy, clock, 40, kText, 700, l.align);
-        if (s_cfg.saverShow & SAVER_SHOW_DATE) {
-            wchar_t date[48];
-            SaverDate(date);
-            T(dc, cx, kThumbY + l.dateY * kThumbH / 480, date, 9, kMuted, 400, l.align);
-        }
+        // the example in two (the user 2026-12-28): the left half as by day, the right as at night
+        SaverThumbPut(kThumbX, kThumbY, s_cfg.saverDimDay, s_cfg.saverDimNight);
+        SaverThumbHalf(dc, l, 0, L"день", 0);
+        SaverThumbHalf(dc, l, kThumbW / 2, L"ночь", s_cfg.saverInkNight);
+        R(dc, kThumbX + kThumbW / 2, kThumbY, 1, kThumbH, 0, kMuted);
     }
     for (int p = 0; p < kSaverPlaces; p++) {
         int c = p % 3, r = p / 3, w = kThumbW / 3, h = kThumbH / 3;
@@ -479,8 +499,9 @@ static void ScrSetSaver(HDC dc)
     Button(dc, 214, 132, 84, 44, L"Тема", s_cfg.saverBg == 0 ? B_SEL : B_N, IC_NONE, 14, 0, A_SAVERBG, 0);
     Button(dc, 302, 132, 96, 44, L"Своя", s_cfg.saverBg == 1 ? B_SEL : B_N, IC_PHOTO, 14, 18, A_SAVERBG, 1);
     Button(dc, 402, 132, 82, 44, L"Чёрный", s_cfg.saverBg == 2 ? B_SEL : B_N, IC_NONE, 14, 0, A_SAVERBG, 2);
-    DimSlider(dc, 196, L"Затемнение днём", s_cfg.saverDimDay, PICK_DIMDAY);
-    DimSlider(dc, 254, L"Затемнение ночью", s_cfg.saverDimNight, PICK_DIMNIGHT);
+    DimSlider(dc, 186, L"Затемнение днём", s_cfg.saverDimDay, PICK_DIMDAY);
+    DimSlider(dc, 230, L"Затемнение ночью", s_cfg.saverDimNight, PICK_DIMNIGHT);
+    DimSlider(dc, 274, L"Текст и значки ночью", s_cfg.saverInkNight, PICK_INKNIGHT);
     T(dc, 40, 324, L"Показывать", 17, kText, 400);
     int x = 40;
     SaverShowChip(dc, &x, L"Дата", SAVER_SHOW_DATE);
@@ -510,8 +531,10 @@ static void PickAt(int what, int x, int y, bool done)
         s_pickC.v = BarAt(x - kPickBarX, kPickBarW);
     else if (what == PICK_DIMDAY)
         s_cfg.saverDimDay = SaverDimAt(x - kDimX, kDimW);
-    else
+    else if (what == PICK_DIMNIGHT)
         s_cfg.saverDimNight = SaverDimAt(x - kDimX, kDimW);
+    else
+        s_cfg.saverInkNight = SaverDimAt(x - kDimX, kDimW);
     if (done && what >= PICK_DIMDAY)
         SaveCfg();
     Redraw();
@@ -687,6 +710,10 @@ static bool CfgLoadMore(const wchar_t* k, const wchar_t* v)
         s_cfg.naviVolFix = CfgBool(v);
     else if (!wcscmp(k, L"sound.navivol"))
         s_cfg.naviVol = _wtoi(v) < 0 ? 0 : _wtoi(v) > 10 ? 10 : _wtoi(v);
+    else if (!wcscmp(k, L"screen.saver.inknight"))
+        s_cfg.saverInkNight = SaverDimClamp(_wtoi(v));
+    else if (!wcscmp(k, L"net.panseen"))
+        s_cfg.panSeen = CfgBool(v);
     else
         return false;
     return true;
@@ -1178,11 +1205,13 @@ static void SaveCfg()
         int k = _snwprintf(text + n, kCfgText - n, L"# screen.accentrgb: the accent of one's own, RRGGBB (screen.accent=-1; "
                            L"picked on the colour wheel)\r\nscreen.accentrgb=%s\r\n"
                            L"# screen.bar: the main screen's bar, 0 at the bottom, 1 on the left\r\nscreen.bar=%d\r\n"
-                           L"# screen.saver.*: the picture dimmed by day / at night, %% (0..90); the clock's place, column "
+                           L"# screen.saver.*: the picture dimmed by day / at night, the text and icons at night, "
+                           L"%% (0..90); the clock's place, column "
                            L"+ 3 * row (4 the middle); shown: 1 the date, 2 the weather, 4 the track (added up)\r\n"
-                           L"screen.saver.dimday=%d\r\nscreen.saver.dimnight=%d\r\nscreen.saver.clock=%d\r\n"
+                           L"screen.saver.dimday=%d\r\nscreen.saver.dimnight=%d\r\n"
+                           L"screen.saver.inknight=%d\r\nscreen.saver.clock=%d\r\n"
                            L"screen.saver.show=%d\r\n", rgb, s_cfg.barLeft ? 1 : 0, s_cfg.saverDimDay,
-                           s_cfg.saverDimNight, s_cfg.saverPlace, s_cfg.saverShow);
+                           s_cfg.saverDimNight, s_cfg.saverInkNight, s_cfg.saverPlace, s_cfg.saverShow);
         n += k > 0 ? k : 0;
     }
     {
@@ -1217,8 +1246,8 @@ static void SaveCfg()
                        L"wifi.coex=%d\r\n", s_cfg.wifiCoex ? 1 : 0);
         n += k > 0 ? k : 0;
         k = _snwprintf(text + n, kCfgText - n, L"# net.mode: the internet over the air, wifi or pan (the BT modem: the "
-                       L"Wi-Fi's radio kept off; Settings -> Network)\r\nnet.mode=%s\r\n",
-                       s_cfg.netMode == NM_PAN ? L"pan" : L"wifi");
+                       L"Wi-Fi's radio kept off; Settings -> Network); net.panseen: the BT modem was online once\r\n"
+                       L"net.mode=%s\r\nnet.panseen=%d\r\n", s_cfg.netMode == NM_PAN ? L"pan" : L"wifi", s_cfg.panSeen ? 1 : 0);
         n += k > 0 ? k : 0;
         k = _snwprintf(text + n, kCfgText - n, L"# time.gpsguard: GPS moves the clock 10 min at most (a false or jammed "
                        L"GPS; after the start: not before time.saved, 30 days after it at most, 2 min steady);\r\n"
@@ -1227,7 +1256,7 @@ static void SaveCfg()
                        s_cfg.timeSaved);
         n += k > 0 ? k : 0;
         k = _snwprintf(text + n, kCfgText - n, L"# rvc.lines: the camera's guide lines - 0 classic, 1 as the stock shell, "
-                       L"2 modern, 3 modern with the wheels' tracks\r\nrvc.lines=%d\r\n"
+                       L"2 modern, 3 modern with the wheels' tracks, 4 the trajectory only, 5 none\r\nrvc.lines=%d\r\n"
                        L"# rvc.delay: the camera a moment late (a lever that passes R) - 0 by itself, 1 no, 2 1 s, 3 2 s; "
                        L"rvc.passes: the last reverses, by itself\r\nrvc.delay=%d\r\nrvc.passes=%d\r\n", s_cfg.rvcLines,
                        s_cfg.rvcDelay, s_cfg.rvcPasses);

@@ -2477,8 +2477,24 @@ static int BundleVhInstall()
 }
 
 // 2. old -> .bak, .new -> in place (a failure: the swapped ones back); 3. the .bak files away
+static bool BundlePartSame(const Bundle* b, const char* part)   // every file of the part is on the unit as it is here
+{
+    BundleIter it;
+    BundleLine l;
+    BundleIterStart(b, &it);
+    while (BundleNextFile(&it, part, &l)) {
+        wchar_t dst[MAX_PATH];
+        BundleDst(l, dst, L"");
+        if (!SameCrc(dst, l))
+            return false;
+    }
+    return true;
+}
+
 static int BundlePartRun(const Bundle* b, const char* part, wchar_t* why, int cap)
 {
+    if (BundlePartSame(b, part))   // (nothing to write: 370 station logos took most of the time)
+        return BR_OK;
     if (!BundleRoom(b, part, why, cap))
         return BR_FAIL;
     if (!BundleStage(b, part, why, cap)) {
@@ -2608,6 +2624,7 @@ static void ResWrite(const wchar_t* path, bool ok, const wchar_t* ver, const wch
         return;
     DWORD w;
     WriteFile(f, r, (DWORD)wcslen(r) * 2, &w, NULL);
+    FlushFileBuffers(f);   // (the MCU's reset is a power cut)
     CloseHandle(f);
 }
 
@@ -2637,6 +2654,11 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
     wchar_t m[600];
     int allOk = 1, apps = -1;
     lines[0] = 0;
+    wchar_t wver[MAX_BUNDLE_LINE];
+    Utf8W(b.version, wver, MAX_BUNDLE_LINE);
+    // told now, the real outcome over it at the end: what a unit reset in the middle leaves for VestaHome to show
+    ResWrite(L"\\SDMMC\\VestaBundle.res", false, wver, L"Установка прервалась на середине: часть программ прежняя. "
+             L"Нажмите «Обновить», чтобы поставить остальное.");
     _snwprintf(g_status, 4096, L"Набор с карты %S:", b.version);
     for (int i = 0; i < b.nParts; i++) {
         wchar_t tb[kBundlePartMax + 1];
@@ -2675,8 +2697,6 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
                                            : L"\n• тема и акцент — записаны (тема видна с запуска VestaHome)");
     }
     BundleResult(&b, lines, apps);
-    wchar_t wver[MAX_BUNDLE_LINE];
-    Utf8W(b.version, wver, MAX_BUNDLE_LINE);
     ResWrite(L"\\SDMMC\\VestaBundle.res", allOk != 0, wver, g_status);   // (VestaHome shows it once)
     BundleFree(&b);
     LogMsg(g_status);
@@ -3204,6 +3224,49 @@ static int VhArm()
     return ok ? 0 : 2;
 }
 
+// The unit's watchdog fed while the boot install works, as VestaStub does (its WatchdogStart: HzWD.exe with our process
+// id, 0x464 every 5 s): no shell runs then, and the MCU reset the unit in the middle of the set (VL17 2026-12-25). Off
+// before the shell starts: it brings its own; HzWD killed, not left behind - it resets the unit when our process ends.
+static volatile bool s_wdFeed;
+
+static DWORD WINAPI WdFeed(LPVOID)
+{
+    while (s_wdFeed) {
+        PostMessage(HWND_BROADCAST, 0x464, 0, 0);
+        Sleep(5000);
+    }
+    return 0;
+}
+
+static void WdStart()
+{
+    static const wchar_t kWd[] = L"\\ResidentFlash\\navigation\\app\\HzWD.exe";
+    wchar_t pid[16];
+    PROCESS_INFORMATION pi;
+    if (!FileExists(kWd) || ProcExists(kKill2[0]) == 1)
+        return;
+    _snwprintf(pid, 16, L"%lu", GetCurrentProcessId());
+    memset(&pi, 0, sizeof(pi));
+    if (!CreateProcess(kWd, pid, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi)) {
+        LogMsg(L"boot: HzWD.exe not started");
+        return;
+    }
+    if (pi.hThread) CloseHandle(pi.hThread);
+    if (pi.hProcess) CloseHandle(pi.hProcess);
+    s_wdFeed = true;
+    HANDLE t = CreateThread(NULL, 0, WdFeed, NULL, 0, NULL);
+    if (t) CloseHandle(t);
+    LogMsg(L"boot: the watchdog fed by us");
+}
+
+static void WdStop()
+{
+    if (!s_wdFeed)
+        return;
+    s_wdFeed = false;
+    KillProcess(kKill2[0], 1);
+}
+
 // The silent update with loaders other than the unit's ("Обновить" of a VestaHome before 1.3.261206.10 - no vh-arm;
 // or its vh-arm failed): the loaders armed for the next boot (the shell's loader runs us now), the user asked on the
 // screen to turn the unit off and on once more - held till the loader's 3 minutes are nearly out; VestaHome then opens
@@ -3355,6 +3418,8 @@ static void BootRun()
         force   = strstr(jb, "force") ? 1 : 0;
         rc = 0;
         int bundle = strstr(jb, "bundle") != NULL, vhOk = 1;
+        if (bundle)
+            WdStart();
         if (bundle && strstr(jb, "vh")) {   // the set (2026-12-04): VestaHome first - no VestaHome, no loader for it
             ProgShow(L"Установка VestaHome…");
             vhOk = BundleVhInstall();
@@ -3375,6 +3440,7 @@ static void BootRun()
         if (bundle) {   // (before the proxies' part: their rollback starts the shell)
             allOk &= DoBundle(g_ownDir, vhOk != 0);
             ProgDone();
+            WdStop();
             wchar_t upd[MAX_PATH];   // the stock shell's starter (B) - not needed once VestaHome is in
             Join(upd, g_ownDir, L"UPDATE\\Updater.exe");
             if (vhOk && IsOurInstaller(upd))

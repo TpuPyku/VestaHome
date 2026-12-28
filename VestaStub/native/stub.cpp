@@ -559,6 +559,8 @@ static void UpdateResult(const wchar_t* ver, const wchar_t* why)
     Log(L"обновление не выполнено: %s", why);
 }
 
+static void WatchdogStart();   // (below)
+
 static void UpdateRun()
 {
     wchar_t job[MAX_PATH], exe[MAX_PATH], hu[MAX_PATH], wver[32];
@@ -585,6 +587,7 @@ static void UpdateRun()
         return;
     }
     Log(L"обновление до %s: %s vh-silent", wver, exe);
+    WatchdogStart();   // (the set takes a minute and more: unfed, the MCU reset the unit in the middle - VL17, 2026-12-27)
     HANDLE h = Start(exe, L"vh-silent");
     if (!h) {
         UpdateResult(wver, L"установщик не запустился");
@@ -1348,6 +1351,8 @@ static DWORD WINAPI WdFeed(LPVOID)
 
 static void WatchdogStart()
 {
+    if (s_wdOn)   // (already, for an update)
+        return;
     wchar_t wd[MAX_PATH], pid[16];
     HuPath(wd, L"\\ResidentFlash\\navigation\\app\\HzWD.exe");
     if (!There(wd)) {

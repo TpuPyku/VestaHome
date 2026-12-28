@@ -1337,9 +1337,14 @@ static void NetOpStep(int d)   // the operator stepped: its preset's APN, login,
 static char s_panIp[16];   // BTCENDIS1's address while online
 static char s_panGw[16];   // and its gateway - the phone ("" not told)
 
+static bool NetPhoneThere(const BtState& bt)
+{
+    return bt.devAddr[0] && (bt.hf == 2 || bt.av >= 1);
+}
+
 static bool NetPhone(BtState* bt)   // a phone connected by Bluetooth (calls or music): its address in bt
 {
-    return BtGet(bt, NULL) && bt->devAddr[0] && (bt->hf == 2 || bt->av >= 1);
+    return BtGet(bt, NULL) && NetPhoneThere(*bt);
 }
 
 // connects the phone left unanswered in a row (HU 2026-11-05: then every later one too, till paired anew - its
@@ -1356,9 +1361,15 @@ static PanRescue s_panRescue;          // (zero: PRS_IDLE)
 static bool      s_panUnanswered;      // PanAuto: a connect left unanswered 20 s this second
 static wchar_t   s_panRescueAddr[20];  // the phone whose link was dropped
 
+static bool  s_netPanAsked;   // the BT modem's off asked since the mode turned (NetModeTick)
+// Wireless Android Auto's own network (vh_plugins.inc ApAaAll): the radio is the access point's, the internet the BT
+// modem's while its session runs (apaa.h ApAaPan); the settings' mode waits
+static bool  s_netAa, s_netAaLink, s_netAaMiss;
+static DWORD s_netAaTick;
+
 static void NetPanLabel(const BtState& bt, bool phone, wchar_t* s, int cap)   // (40 characters at most: the button)
 {
-    if (s_cfg.netMode != NM_PAN)
+    if (s_cfg.netMode != NM_PAN && !s_netAa)
         wcsncpy(s, L"выключен: выбран интернет через Wi-Fi", cap);
     else if (s_panRescue.stage == PRS_DROPPED)
         wcsncpy(s, L"нет ответа: переподключаю телефон…", cap);
@@ -1391,6 +1402,20 @@ static DWORD s_panPhone, s_panNext, s_panWait = 60000, s_panConn, s_panCheck;
 static volatile LONG s_panProbe;      // the check: 0 running / none, 2 the phone answered, 1 the internet, -1 failed
 static LONG s_panWay;                 // the last good one's way (2 / 1: logged when it changes)
 static PanHealth s_panHealth;
+
+static void NetAaSet(bool on, bool link)   // (VestaAuto says the same again every 30 s: nothing changed then)
+{
+    if (on == s_netAa && link == s_netAaLink)
+        return;
+    if (link && !s_netAaLink)
+        s_netAaTick = GetTickCount();
+    if (!on || !s_netAa)
+        s_netAaMiss = false;
+    s_netAa = on;
+    s_netAaLink = link;
+    s_netPanAsked = false;
+    s_panNext = GetTickCount() + 10000;   // (over: the settings' BT modem not at once after its off)
+}
 
 static bool PlugRunning(const wchar_t* id);   // (vh_plugins.inc: the add-on connected)
 
@@ -1580,6 +1605,7 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
         s_panMiss++;
         s_panNoAnswer++;
         s_panUnanswered = true;
+        s_netAaMiss = true;
         PanSend(bt, false);
         s_panNext = now + s_panWait;
         return;
@@ -1587,10 +1613,16 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
     if (bt.pan == BT_PAN_ONLINE) {
         s_panWait = 60000;
         s_panMiss = 0;
+        if (!s_cfg.panSeen) {   // (apaa.h: Android Auto may ask for it)
+            s_cfg.panSeen = true;
+            SaveCfg();
+        }
         s_panNext = now + 10000;   // dropped by the phone: not again at once (HU 05.11: 0.27 s after - no answer)
         PanCheck(bt);
         return;
     }
+    if (s_netAa)
+        return;   // (NetAaTick)
     // (not before the phone's music link is up - the user 2026-11-25: VestaLogs(6), the first try with A2DP and AVRCP
     // still coming up went unanswered 20 s, then two refusals and no more tries); only in the BT modem's mode, the
     // Wi-Fi's radio off (netmode.h); its stack stuck - no use (a reboot only)
@@ -1611,7 +1643,6 @@ static void PanAuto(const BtState& bt)   // every second while a phone is connec
 // The mode turned: the other one let go first - the BT modem off, then the Wi-Fi's radio on; or the Wi-Fi's radio off,
 // then the BT modem by itself (PanAuto). Bluetooth's owner goes with it (the BT modem is the phone's).
 static bool  s_netWifiBack;   // the mode turned to the Wi-Fi: its radio to come on (NetModeTick)
-static bool  s_netPanAsked;   // the BT modem's off asked since the mode turned
 static DWORD s_netSwitchTick;
 static void BtOwnerSet(int owner);                 // (vh_resume.inc)
 static void BtPhoneBack(const wchar_t* why);
@@ -1643,10 +1674,33 @@ static void NetWifiSet(bool on)   // the Wi-Fi's switch with its radio, for the 
     WifiEnable(on);
 }
 
+static void NetAaTick(const BtState& bt, bool panUp)   // NetModeTick while the network is Android Auto's
+{
+    if (bt.call[0] != BT_CALL_NONE)
+        return;
+    ApAaPanIn in = { s_netAaLink, panUp, s_cfg.panSeen, s_netAaMiss || PanStuck(s_panNoAnswer, s_panRefused),
+                     GetTickCount() - s_netAaTick };
+    int act = ApAaPan(in);
+    if (act == APAN_OFF && !s_netPanAsked) {
+        VLog(L"сеть: Android Auto по Wi-Fi - BT-модем отпускаю, пока телефон входит в точку ГУ");
+        s_netPanAsked = true;
+        PanSend(bt, false);
+    } else if (act == APAN_ON && NetPhoneThere(bt) && (LONG)(GetTickCount() - s_panNext) >= 0) {
+        VLog(L"сеть: Android Auto по Wi-Fi идёт - интернет через BT-модем");
+        s_panNext = GetTickCount() + 60000;
+        PanSend(bt, true);
+    }
+}
+
 static void NetModeTick()   // every second
 {
     BtState bt;
     bool proxy = BtGet(&bt, NULL);
+    if (s_netAa) {
+        if (proxy)
+            NetAaTick(bt, bt.pan == BT_PAN_CONNECTING || bt.pan == BT_PAN_ONLINE);
+        return;
+    }
     NetModeIn in;
     in.mode = s_cfg.netMode;
     in.wifiOn = s_cfg.wifiOn;
@@ -1683,7 +1737,7 @@ static void PanRescueTick(const BtState& bt, bool refused)
     in.online = bt.pan == BT_PAN_ONLINE;
     in.call = bt.call[0] != BT_CALL_NONE || bt.call[1] != BT_CALL_NONE || bt.hfAudio == 1;
     in.phone = bt.hf == 2;
-    in.want = s_cfg.netMode == NM_PAN && !s_panHeld;
+    in.want = s_cfg.netMode == NM_PAN && !s_panHeld && !s_netAa;
     switch (PanRescueStep(&s_panRescue, in)) {
     case PRA_DROP:
         VLog(L"BT-модем: телефон не ответил - разрываю связь и подключаю заново");

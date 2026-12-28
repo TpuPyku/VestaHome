@@ -19,8 +19,12 @@ static void SkinColor(SkinTarget* t, const wchar_t* key, COLORREF c, bool user)
     for (int k = 0; k < t->nColors; k++)
         if (!_wcsicmp(key, t->colors[k].key))
             *t->colors[k].c = c;
-    t->userAccent = t->userAccent || (user && !_wcsicmp(key, L"accent"));
-    t->userFacet = t->userFacet || (user && !_wcsicmp(key, L"facet"));
+    if (!_wcsicmp(key, L"accent")) {   // (whose the last one is; a theme's: the loose file's facet is not for it)
+        t->userAccent = user;
+        t->userFacet = t->userFacet && user;
+    }
+    if (!_wcsicmp(key, L"facet"))
+        t->userFacet = user;
 }
 
 static void SkinFont(SkinTarget* t, const wchar_t* key, const wchar_t* val, const wchar_t* file)
@@ -147,13 +151,14 @@ void SkinLoad(SkinTarget* t, const wchar_t* exeDir, const wchar_t* theme, wchar_
     _snwprintf(dir, MAX_PATH, L"%sSkin\\", exeDir);
     _snwprintf(path, MAX_PATH, L"%sskin.ini", dir);
     SkinFile(t, path, dir, SKF_BASE);
+    for (int i = nd - 1; i >= 0; i--)
+        SkinDir(t, dirs[i], SKF_USER);
+    // the theme over the loose files (the user 2026-12-28: an old Blue Mist left in Skin\ kept its accent over Сумерки)
     for (int i = nd - 1; theme[0] && i >= 0; i--) {
         _snwprintf(dir, MAX_PATH, L"%s%s\\", dirs[i], theme);
         dir[MAX_PATH - 1] = 0;
         SkinDir(t, dir, SKF_THEME);
     }
-    for (int i = nd - 1; i >= 0; i--)
-        SkinDir(t, dirs[i], SKF_USER);
 }
 
 static void ThemesIn(ThemeList* l, const wchar_t* dir)   // one content folder's themes

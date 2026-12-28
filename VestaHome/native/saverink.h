@@ -3,9 +3,8 @@
 #pragma once
 #include <windows.h>
 
-inline COLORREF SaverInk(COLORREF c, bool night)
+inline COLORREF SaverInk(COLORREF c, int pct)
 {
-    if (!night)
-        return c;
-    return RGB(GetRValue(c) * 40 / 100, GetGValue(c) * 40 / 100, GetBValue(c) * 40 / 100);
+    int k = 100 - pct;
+    return RGB(GetRValue(c) * k / 100, GetGValue(c) * k / 100, GetBValue(c) * k / 100);
 }

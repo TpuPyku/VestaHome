@@ -306,7 +306,7 @@ static void ScrSetCar(HDC dc)
     Stepper(dc, 460, y + 6 + kSetPad, 164, com, 44, 19, A_NMEACOM);
     Toggle(dc, 640, y + 10 + kSetPad, T_NMEA_PORT);
     static const wchar_t* kLines[RVC_LINES_COUNT] = { L"Классика", L"Как штатная", L"Современная", L"Колея колёс",
-                                                      L"Только траектория" };
+                                                      L"Только траектория", L"Без полос" };
     SetRowS(dc, y += kSetHS, L"Разметка камеры", L"посмотреть — в «Диагностике»");
     Stepper(dc, 464, y + 6 + kSetPad, 248, kLines[s_cfg.rvcLines], 44, 19, A_RVCLINES);
     static const wchar_t* kDelay[CD_COUNT] = { L"Авто", L"Нет", L"1 секунда", L"2 секунды" };

@@ -769,7 +769,7 @@ static void DoActionOn(const Btn& b)
     case A_UPDPOPOK:
         s_updPop = UPDPOP_NONE;
         break;
-    case A_RVCLINES:   // the camera's guide lines: the arrows go round the four looks
+    case A_RVCLINES:   // the camera's guide lines: the arrows go round the looks
         s_cfg.rvcLines = (s_cfg.rvcLines + b.arg + RVC_LINES_COUNT) % RVC_LINES_COUNT;
         SaveCfg();
         break;
