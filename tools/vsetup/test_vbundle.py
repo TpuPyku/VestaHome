@@ -97,6 +97,23 @@ class Write(unittest.TestCase):
         self.assertEqual(self.said[0], (len(b'app') / vbundle.size(src) * 0.9, 'A.exe'))   # (the set's order)
         self.assertTrue(all(0 <= p <= 1 for p, _ in self.said))
 
+    def test_the_cards_own_files_at_its_root(self):   # (ROMs, the user 2026-12-28: they stayed in VestaBundle)
+        rom = 'SDMemory\\ROMs\\NES\\a b.nes'
+        src = make_set(self.d, FILES, more=[('retroce', {rom: b'rom', 'ResidentFlash\\VHContent\\R.exe': b'r'})])
+        self.write(src)
+        there = os.path.join(self.card, 'ROMs', 'NES', 'a b.nes')
+        self.assertEqual(open(there, 'rb').read(), b'rom')
+        self.assertFalse(os.path.exists(os.path.join(self.card, 'VestaBundle', 'SDMemory')))
+        self.assertNotIn('ROMs', open(os.path.join(self.card, 'VestaBundle', 'bundle.txt')).read())
+        os.utime(there, (1, 1))
+        self.write(src)
+        self.assertEqual(os.path.getmtime(there), 1)   # (right already: left alone)
+        os.remove(there)
+        vbundle.write(src, self.card, lambda p, t: None, keep={'p'})
+        self.assertFalse(os.path.exists(there))   # (RetroCE not ticked)
+        self.assertEqual(vbundle.size(src) - vbundle.size(src, {'p'}), 4 + len(vbundle.chosen(src, None)) -
+                         len(vbundle.chosen(src, {'p'})))
+
     def test_the_old_set_replaced_its_outcome_gone(self):
         put(os.path.join(self.card, 'VestaBundle', 'result.txt'), b'version=261201-0001\r\n')
         put(os.path.join(self.card, 'VestaBundle', 'SDMMC', 'OSMapsCE', 'old.exe'), b'old')

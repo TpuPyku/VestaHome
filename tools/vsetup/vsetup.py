@@ -1,8 +1,8 @@
 """VestaSetup - VestaHome and its programs onto a memory card, step by step (the user 2026-12-04: a program of its own,
 not the maps loader's): 1) the card, 2) the parts (VestaHome always, the rest ticked; its themes always), 3) the look
 - VestaHome's theme and accent (the user 2026-12-05), 4) the maps of the regions (OSMapsCE ticked: the ready archives,
-the maps loader's code - OSMapsCE/offline/maps_app.py), 5) the writing, each file checked (vbundle.py), 6) what to do
-on the head unit. The set itself: bundle\\VestaBundle\\ beside it (build.bat:
+the maps loader's code - OSMapsCE/offline/maps_app.py), 5) the writing, each file checked (vbundle.py), 6) the phone:
+BoomboxCE's app copied onto it (phone.py; BoomboxCE ticked, the user 2026-12-28), 7) what to do on the head unit. The set itself: bundle\\VestaBundle\\ beside it (build.bat:
 make_bundle_payload.py, then PyInstaller).
 
     python vsetup.py
@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'OSMapsCE', 'offline'))   # (the exe: inside it)
 os.environ['OSMAPS_LANG'] = 'ru'   # the loader's texts in Russian, as this program's
 import maps_app   # noqa: E402
+import phone      # noqa: E402
 import vbundle    # noqa: E402
 
 APP = 'VestaHome-Setup'
@@ -29,8 +30,8 @@ TITLES = {'widgets': 'Примеры виджетов', 'radiologos': 'Лого�
           'doomce': 'Игра DOOM (DoomCE, Freedoom; только на стоянке)',
           'retroce': 'Ретро-игры Денди и Sega (RetroCE, для пассажиров)',
           'boomboxce': 'Музыка BoomboxCE (файлы, Яндекс Музыка)', 'yamapsce': 'Яндекс карты (YaMapsCE)'}
-STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Оформление', 'Карты областей', 'Запись', 'Готово')
-LOOK, REGIONS, WRITE, DONE = 3, 4, 5, 6
+STEPS = ('Начало', 'Карта памяти', 'Что установить', 'Оформление', 'Карты областей', 'Запись', 'Телефон', 'Готово')
+LOOK, REGIONS, WRITE, PHONE, DONE = 3, 4, 5, 6, 7
 MAP_W, MAP_H = 470, 330   # the regions' map beside their list
 HIDDEN = {'themes'}   # parts not offered: always written (the look's step picks one of the themes)
 KEEP = '*'            # the theme as it is on the unit (no folder is named so)
@@ -139,9 +140,10 @@ def map_title(cat, name):   # the region under the mouse on the map
     return next((maps_app.row_title(r) for r in cat['regions'] if r['name'] == name), name)
 
 
-def buttons(step, osm):
+def buttons(step, osm, app):
     """(back on, next on, next's text) at the step."""
-    return 0 < step < WRITE, step < WRITE, 'Записать' if next_step(step, osm) == WRITE else 'Далее >'
+    return (0 < step < WRITE, step < WRITE or step == PHONE,
+            'Записать' if next_step(step, osm, app) == WRITE else 'Далее >')
 
 
 def on_off(on):
@@ -165,12 +167,33 @@ def region_list(cat, text):
     return maps_app.matching(cat, text)
 
 
-def next_step(step, osm):
-    return step + 2 if step + 1 == REGIONS and not osm else step + 1
+def next_step(step, osm, app, way=1):
+    """The step after (way -1: before): the regions with OSMapsCE only, the phone with BoomboxCE and its APK only."""
+    step += way
+    return step + way if step == REGIONS and not osm or step == PHONE and not app else step
 
 
-def prev_step(step, osm):
-    return step - 2 if step - 1 == REGIONS and not osm else step - 1
+def prev_step(step, osm, app):
+    return next_step(step, osm, app, -1)
+
+
+def phones_tip(names):
+    return ('Выберите телефон и нажмите «Скопировать на телефон».' if names else
+            'Телефона не видно. Разблокируйте его и в шторке выберите «Передача файлов», затем «Найти телефон».')
+
+
+def copied_text(got, name):
+    return ('Скопировано: «Загрузки» (Download) на %s. Теперь установите — пункт 2.' if got == 'ok' else
+            'Этот файл на %s уже есть, в «Загрузках» (Download). Установите его — пункт 2.') % name
+
+
+def phone_job(do, news, kind):
+    """do() of phone.py (its thread): (kind, what it gave) or ('phone_tip', the trouble)."""
+    try:
+        news.put((kind, do()))
+    except Exception as e:   # (PhoneError; Explorer's own errors: the way by hand is on the page)
+        text = str(e) if isinstance(e, phone.PhoneError) else 'Не получилось: %s. Скопируйте файл сами.' % (e,)
+        news.put(('phone_tip', text))
 
 
 def error_text(e):
@@ -253,6 +276,7 @@ class Wizard:
         self.cams = tk.BooleanVar(value=True)
         self.theme, self.accent = tk.StringVar(value=KEEP), tk.IntVar(value=KEEP_ACCENT)
         self.drive, self.cat, self.chosen, self.step = None, None, set(), 0
+        self.apk = phone.apk_at(program_dir())
         self.shapes = None   # the regions' outlines (maps_app.load_outlines; {} - none to be had)
         self.news, self.stop = queue.Queue(), threading.Event()
         self.head = ttk.Label(self.root, font=('Segoe UI', 14, 'bold'))
@@ -272,17 +296,20 @@ class Wizard:
     def osm(self):
         return self.keep.get('osmapsce', self.tk.BooleanVar(value=False)).get()
 
+    def app(self):   # BoomboxCE ticked, its phone app beside this program
+        return bool(self.apk) and self.keep.get('boomboxce', self.tk.BooleanVar(value=False)).get()
+
     def show(self, step):
         self.step = step
         for w in self.body.winfo_children():
             w.destroy()
         self.head.configure(text='Шаг %d из %d. %s' % (step + 1, len(STEPS), STEPS[step]))
-        back, go, text = buttons(step, self.osm())
+        back, go, text = buttons(step, self.osm(), self.app())
         self.back.state(on_off(back))
         self.next.state(on_off(go))
         self.next.configure(text=text)
         (self.page_start, self.page_card, self.page_parts, self.page_look, self.page_regions, self.page_write,
-         self.page_done)[step]()
+         self.page_phone, self.page_done)[step]()
 
     def note(self, text, **kw):
         lab = self.ttk.Label(self.body, text=text, wraplength=800, justify='left', **kw)
@@ -290,14 +317,14 @@ class Wizard:
         return lab
 
     def go_back(self):
-        self.show(prev_step(self.step, self.osm()))
+        self.show(prev_step(self.step, self.osm(), self.app()))
 
     def go_next(self):
         problem = self.problem()
         if problem:
             self.tip.configure(text=problem, foreground='#b00')
             return
-        self.show(next_step(self.step, self.osm()))
+        self.show(next_step(self.step, self.osm(), self.app()))
 
     def problem(self):
         """Why the step cannot be left (None: it can)."""
@@ -320,7 +347,7 @@ class Wizard:
         self.note('Программа запишет на карту памяти VestaHome и программы для него (набор %s). Затем карту вставляют '
                   'в ГУ — установка идёт сама при включении.' % vbundle.read(self.text)[0])
         self.note('Понадобится SD-карта (лучше та, что стоит в ГУ) и устройство для чтения карт в ПК. Файлы на карте '
-                  'остаются; набор занимает папки VestaBundle и UPDATE.')
+                  'остаются; набор занимает папки VestaBundle и UPDATE, тестовые игры RetroCE — папку ROMs.')
         self.tip = self.note('')
 
     # 2. the card
@@ -502,7 +529,55 @@ class Wizard:
         threading.Thread(target=write_all, args=(self.src, self.drive, self.kept(), self.sets(), self.cat, jobs,
                                                  self.cams.get(), self.news, self.stop, fresh), daemon=True).start()
 
-    # 7. the end
+    # 7. the phone
+    def page_phone(self):
+        self.note('Карта записана. Музыку YouTube, YouTube и VK Видео плеер BoomboxCE играет через телефон: на нём нужно '
+                  'приложение BoomboxCE Phone %s (Android 8 и новее). Не нужно — нажмите «Далее».'
+                  % phone.version_of(self.apk))
+        self.note('1. Подключите телефон кабелем к ПК, разблокируйте и в шторке выберите «Передача файлов».')
+        self.phones = self.tk.Listbox(self.body, height=3, font=('Segoe UI', 10), exportselection=False)
+        self.phones.pack(fill='x')
+        row = self.ttk.Frame(self.body)
+        row.pack(anchor='w', pady=6)
+        for text, do in (('Найти телефон', self.find_phones), ('Скопировать на телефон', self.copy_apk),
+                         ('Открыть папку с файлом', lambda: os.startfile(os.path.dirname(self.apk)))):
+            self.ttk.Button(row, text=text, command=do).pack(side='left', padx=(0, 6))
+        self.phone_tip = self.note('')
+        self.note('2. На телефоне: «Файлы» («Проводник») → «Загрузки» (Download) → %s → «Установить». Старая версия '
+                  'обновится, вход сохранится.' % os.path.basename(self.apk))
+        self.note('3. Android спросит про неизвестные источники: «Настройки» → включите «Разрешить установку из этого '
+                  'источника» → назад → «Установить». Мешает Play Защита: «Подробнее» → «Всё равно установить».')
+        self.note('4. Откройте BoomboxCE Phone и нажмите «Запустить сервер».')
+        self.find_phones()
+
+    def phone_work(self, text, do, kind):
+        self.on_phone_tip(text)
+        threading.Thread(target=phone_job, args=(do, self.news, kind), daemon=True).start()
+
+    def find_phones(self):
+        self.phone_work('Ищу телефон…', phone.names, 'phones')
+
+    def copy_apk(self):
+        sel = self.phones.curselection()
+        if not sel:
+            return self.on_phone_tip(phones_tip(self.phones.size()))
+        name = self.phones.get(sel[0])
+        self.phone_work('Копирую…', lambda: copied_text(phone.copy_to(name, self.apk), name), 'phone_tip')
+
+    def on_phones(self, names):
+        if self.step != PHONE:
+            return
+        self.phones.delete(0, 'end')
+        self.phones.insert('end', *names)
+        if len(names) == 1:
+            self.phones.selection_set(0)
+        self.on_phone_tip(phones_tip(names))
+
+    def on_phone_tip(self, text):
+        if self.step == PHONE:
+            self.phone_tip.configure(text=text)
+
+    # 8. the end
     def page_done(self):
         self.note('Записано на %s. Что дальше:' % self.drive, font=('Segoe UI', 10, 'bold'))
         for i, s in enumerate(hu_steps(self.starter, self.maps_written), 1):
@@ -537,7 +612,7 @@ class Wizard:
 
     def on_done(self, starter):
         self.starter = starter
-        self.show(DONE)
+        self.show(next_step(WRITE, self.osm(), self.app()))
 
     def on_kept(self, n):
         self.same = n
@@ -548,6 +623,10 @@ class Wizard:
                            '«Назад» — к выбору.', foreground='#b00')
         self.stop_button.configure(text='Продолжить', command=lambda: self.show(WRITE))
         self.back.state(['!disabled'])
+
+
+def program_dir():
+    return os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else HERE
 
 
 def bundle_base():

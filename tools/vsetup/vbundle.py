@@ -21,6 +21,7 @@ MARK = b'VHINSTVER:'
 INSTALLER = 'VestaHomeInstall.exe'
 ALWAYS = (INSTALLER, 'VestaHomeInstall.sig')   # VestaHome: in every set
 SKINS = 'ResidentFlash\\VHContent\\Skin\\'   # the themes: a folder each there
+CARD = 'SDMemory\\'   # the memory card itself, in the set's places
 TRIES, PAUSE = 20, 0.5   # a folder held: waited for 10 s
 
 
@@ -108,13 +109,38 @@ def subset(text, keep):
 def chosen(src, keep, sets=()):
     """The set's bundle.txt as it goes to the card: whole (keep None) or cut to the parts in keep, the sets added."""
     text = text_of(src)
-    return with_sets(text if keep is None else subset(text, keep), sets)
+    return with_sets(no_card(text if keep is None else subset(text, keep)), sets)
+
+
+def card_files(src, keep=None):
+    """[(crc, size, place on the card)] of the chosen parts' files that belong on the memory card itself (RetroCE's
+    free games, ROMs\\): put there at once (the user 2026-12-28: they stayed in VestaBundle)."""
+    text = text_of(src)
+    return [(c, n, w[len(CARD):]) for c, n, w in read(text if keep is None else subset(text, keep))[1]
+            if w.startswith(CARD)]
+
+
+def no_card(text):
+    """bundle.txt without the memory card's own files."""
+    return ''.join(x for x in text.splitlines(True) if not (x.startswith('file=') and x.split(' ', 2)[2].startswith(CARD)))
+
+
+def cards_to(drive, src, keep=None):
+    """The card's own files onto it (those right already left alone)."""
+    for want, n, w in card_files(src, keep):
+        d = at(drive, w)
+        if right(d, want, n):
+            continue
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copyfile(at(src, CARD + w), d)
+        if not right(d, want, n):
+            raise SetError('crc', w)
 
 
 def size(src, keep=None, sets=()):
     """What writing the set takes: its (chosen) files, bundle.txt, VestaHome and the starter (the installer once more)."""
     text = chosen(src, keep, sets)
-    files = sum(n for _, n, _ in read(text)[1])
+    files = sum(n for _, n, _ in read(text)[1] + card_files(src, keep))
     return files + len(text.encode('utf-8')) + sum(os.path.getsize(os.path.join(src, n)) for n in ALWAYS) + \
         os.path.getsize(os.path.join(src, INSTALLER))
 
@@ -274,6 +300,7 @@ def write(src, drive, tell, free=lambda path: shutil.disk_usage(path).free, keep
     patient(lambda: os.rename(new, old), new)
     if kept is not None:
         kept.extend(list(here) + list(there))
+    cards_to(drive, src, keep)
     got = starter_to(drive, src)
     tell(1.0, '')
     return got

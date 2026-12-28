@@ -174,25 +174,27 @@ class Look(unittest.TestCase):   # the theme and the accent (the user 2026-12-05
 
 
 class Steps(unittest.TestCase):
-    def test_the_regions_step_with_osmapsce_only(self):
-        self.assertEqual([vsetup.next_step(s, True) for s in range(6)], [1, 2, 3, 4, 5, 6])
-        self.assertEqual(vsetup.next_step(3, False), 5)
-        self.assertEqual([vsetup.prev_step(s, True) for s in (1, 2, 3, 4, 5)], [0, 1, 2, 3, 4])
-        self.assertEqual(vsetup.prev_step(5, False), 3)
+    def test_the_regions_with_osmapsce_the_phone_with_boomboxce(self):
+        self.assertEqual([vsetup.next_step(s, True, True) for s in range(7)], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual((vsetup.next_step(3, False, True), vsetup.next_step(5, True, False)), (5, 7))
+        self.assertEqual([vsetup.prev_step(s, True, True) for s in (1, 2, 3, 4, 5)], [0, 1, 2, 3, 4])
+        self.assertEqual(vsetup.prev_step(5, False, False), 3)
+        self.assertEqual(vsetup.STEPS[vsetup.PHONE], 'Телефон')
         self.assertEqual(vsetup.STEPS[vsetup.LOOK], 'Оформление')
         self.assertEqual(vsetup.STEPS[vsetup.REGIONS], 'Карты областей')
         self.assertEqual((vsetup.STEPS[vsetup.WRITE], vsetup.STEPS[vsetup.DONE]), ('Запись', 'Готово'))
 
     def test_the_buttons(self):
-        self.assertEqual(vsetup.buttons(0, True), (False, True, 'Далее >'))
-        self.assertEqual(vsetup.buttons(1, True), (True, True, 'Далее >'))
-        self.assertEqual(vsetup.buttons(2, True), (True, True, 'Далее >'))
-        self.assertEqual(vsetup.buttons(2, False), (True, True, 'Далее >'))
-        self.assertEqual(vsetup.buttons(3, True), (True, True, 'Далее >'))
-        self.assertEqual(vsetup.buttons(3, False), (True, True, 'Записать'))
-        self.assertEqual(vsetup.buttons(4, True), (True, True, 'Записать'))
-        self.assertEqual(vsetup.buttons(5, True)[:2], (False, False))
-        self.assertEqual(vsetup.buttons(6, True)[:2], (False, False))
+        self.assertEqual(vsetup.buttons(0, True, True), (False, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(1, True, True), (True, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(2, True, True), (True, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(2, False, True), (True, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(3, True, True), (True, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(3, False, True), (True, True, 'Записать'))
+        self.assertEqual(vsetup.buttons(4, True, True), (True, True, 'Записать'))
+        self.assertEqual(vsetup.buttons(5, True, True)[:2], (False, False))
+        self.assertEqual(vsetup.buttons(6, True, True), (False, True, 'Далее >'))
+        self.assertEqual(vsetup.buttons(7, True, True)[:2], (False, False))
 
     def test_a_buttons_state(self):
         self.assertEqual(vsetup.on_off(True), ['!disabled'])
