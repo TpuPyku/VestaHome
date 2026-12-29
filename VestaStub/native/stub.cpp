@@ -561,6 +561,7 @@ static void UpdateResult(const wchar_t* ver, const wchar_t* why)
 }
 
 static void WatchdogStart();   // (below)
+static void HostBeforeUpdate();
 
 static void UpdateRun()
 {
@@ -576,6 +577,7 @@ static void UpdateRun()
     CloseHandle(f);
     DeleteFile(job);   // (once)
     WatchdogStart();   // (before the card is waited for: unfed from the start the MCU reset the unit in the middle - VL17, 2026-12-27)
+    HostBeforeUpdate();
     if (!UpdateJobParse(t, (int)n, hu, MAX_PATH, ver, 32, sha)) {
         UpdateResult(L"?", L"задание обновления повреждено");
         return;
@@ -1164,7 +1166,7 @@ static void BtHostStop()
     s_btUp = false;
 }
 
-static int McuHost()
+static int McuHost(bool noBt)
 {
     wchar_t p[MAX_PATH];
     HMODULE sp = LoadVendor(L"SPIPowerMgr", p);   // the vendor's, by full path
@@ -1227,7 +1229,8 @@ static int McuHost()
         askTimes(k);
     Log(L"mcu: скелеты зарегистрированы (%d), запуск как у оболочки %s, маршрут звука %s",
         (int)(sizeof(kIds) / sizeof(kIds[0])), navStarted && sendDialog ? L"да" : L"НЕТ", s_svRoute ? L"есть" : L"НЕТ");
-    BtHostStart();
+    if (!noBt)
+        BtHostStart();
     if (s_spBtOpen)   // the MCU learns that Bluetooth is there (its sources: BT music, the phone)
         s_spBtOpen(s_btUp ? 1 : 0);
     CardsTell();
@@ -1409,6 +1412,24 @@ static int GiveUp(const wchar_t* args, const StubCnt& s, int why)   // the count
     return RunOriginal(args, m);
 }
 
+// The MCU's host up before the installer, as for VestaHome: without it the MCU reset the unit ~25-29 s after its start,
+// the watchdog fed or not (the user's video 2026-12-29, VestaStub_0065: the short updates passed, the set did not)
+static void HostBeforeUpdate()
+{
+    static const wchar_t* kShellAsked[] = { L"\\SDMemory\\VestaStub.off", L"\\USBDevice\\VestaStub.off",
+                                            L"\\SDMMC\\VestaStub.stock" };
+    wchar_t p[MAX_PATH];
+    bool asked = false;
+    for (int i = 0; i < (int)(sizeof(kShellAsked) / sizeof(kShellAsked[0])); i++) {
+        HuPath(p, kShellAsked[i]);
+        asked = asked || There(p);
+    }
+    if (!StubHostEarly(asked, CntRead()))
+        return;
+    GetModuleFileName(NULL, p, MAX_PATH);
+    HostStart(p);
+}
+
 static bool FindVesta(wchar_t* exe)
 {
     static const wchar_t* kCand[] = { L"\\ResidentFlash\\VestaHome\\VestaHome.exe", L"\\SDMMC\\VestaHome\\VestaHome.exe",
@@ -1532,7 +1553,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
         okMs = (DWORD)atoi(e);
 #endif
     if (args && wcsstr(args, L"/mcu"))
-        return McuHost();
+        return McuHost(wcsstr(args, L"nobt") != NULL);   // (nobt: the boot install's, no Bluetooth needed)
     Log(L"=== VestaStub");
     {   // the boot picture until VestaHome is in sight (its own thread: the waits below go on)
         HANDLE t = CreateThread(NULL, 0, SplashThread, NULL, 0, NULL);
@@ -1595,7 +1616,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
         return GiveUp(args, sc, StubCntVerdict(sc));
     GetModuleFileName(NULL, self, MAX_PATH);
     WatchdogStart();   // (only when VestaHome goes in place of the shell: the shell starts its own)
-    HostStart(self);
+    if (!s_mcuHost)   // (up already: an update)
+        HostStart(self);
     bool cleaned = false;   // our SwDnl.exe looked at (BootClean)
     StubHang hang = { 0 };   // VestaHome hung (HangCheck): the boot's kills kept across its starts
 

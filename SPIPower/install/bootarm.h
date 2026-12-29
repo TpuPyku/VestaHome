@@ -109,6 +109,13 @@ inline bool BootStartsShell(int shellUp, bool resetComing)
     return shellUp == 0 && !resetComing;
 }
 
+// The set at the boot (a minute and more): the loader started as the MCU's host meanwhile - without one the MCU resets the
+// unit ~25 s after its start. Only our loader can (stubInPlace), the stock shell cannot.
+inline bool BootHostNeeded(bool bundle, bool stubInPlace)
+{
+    return bundle && stubInPlace;
+}
+
 // Init.exe would not start (the tester 2026-11-27: err 87): we do its work - the shell, then the panel as it would:
 // its exe there and no SwUpdate.flag.
 inline bool InitFallbackPanel(bool panelExists, bool updateFlag)

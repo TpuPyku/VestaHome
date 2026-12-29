@@ -103,6 +103,14 @@ int main()
     StubCnt v = StubCntParse("3 10 0 0");
     Check(StubCntVerdict(v) == STUB_CRASHES, "verdict: the crashes said first");
 
+    // the MCU's host before an update (the video 2026-12-29: the unit reset ~25 s after its start, in the middle of the
+    // set): only on the way to VestaHome - after our host the stock shell hung on its logo
+    Check(StubHostEarly(false, StubCntParse("")), "host early: no shell asked, no falls - before the installer");
+    Check(StubHostEarly(false, StubCntParse("2 8 1 0")), "host early: 9 unseen with this boot - still VestaHome");
+    Check(!StubHostEarly(true, StubCntParse("")), "host early: the stock shell asked - not started");
+    Check(!StubHostEarly(false, StubCntParse("3 0 0 1")), "host early: given up after falls - not started");
+    Check(!StubHostEarly(false, StubCntParse("0 9 1 0")), "host early: the 10th unseen boot - not started");
+
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

@@ -3279,6 +3279,46 @@ static void WdStop()
     KillProcess(kKill2[0], 1);
 }
 
+// The MCU's host while the boot install puts the set: the loader itself ("/mcu", no Bluetooth), asked to end after - the
+// proxies' part next replaces the DLL it holds, and the session's own host starts anew.
+static HANDLE s_bootHost;
+static bool s_bootHostStuck;   // (it would not end: its process, named as the shell, is not the shell)
+
+static void BootHostStart()
+{
+    if (!BootHostNeeded(true, IsStubFile(kShellPath) != 0))
+        return;
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+    if (!CreateProcess(kShellPath, L"/mcu nobt", NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi)) {
+        LogMsg(L"boot: the MCU's host not started");
+        return;
+    }
+    if (pi.hThread) CloseHandle(pi.hThread);
+    s_bootHost = pi.hProcess;
+    LogMsg(L"boot: the MCU's host started");
+}
+
+static void BootHostStop()
+{
+    if (!s_bootHost)
+        return;
+    HANDLE quit = CreateEvent(NULL, TRUE, FALSE, L"VestaMcuHostQuit");
+    if (quit)
+        SetEvent(quit);
+    if (WaitForSingleObject(s_bootHost, 5000) != WAIT_OBJECT_0) {
+        TerminateProcess(s_bootHost, 0);
+        s_bootHostStuck = WaitForSingleObject(s_bootHost, 2000) != WAIT_OBJECT_0;
+        LogMsg(s_bootHostStuck ? L"boot: the MCU's host does NOT end" : L"boot: the MCU's host ended by us");
+    }
+    if (quit) {
+        ResetEvent(quit);
+        CloseHandle(quit);
+    }
+    CloseHandle(s_bootHost);
+    s_bootHost = NULL;
+}
+
 // The silent update with loaders other than the unit's ("Обновить" of a VestaHome before 1.3.261206.10 - no vh-arm;
 // or its vh-arm failed): the loaders armed for the next boot (the shell's loader runs us now), the user asked on the
 // screen to turn the unit off and on once more - held till the loader's 3 minutes are nearly out; VestaHome then opens
@@ -3450,8 +3490,10 @@ static void BootRun()
             LogMsg(g_status);
         }
         if (bundle) {   // (before the proxies' part: their rollback starts the shell)
+            BootHostStart();
             allOk &= DoBundle(g_ownDir, vhOk != 0);
             ProgDone();
+            BootHostStop();
             WdStop();
             wchar_t upd[MAX_PATH];   // the stock shell's starter (B) - not needed once VestaHome is in
             Join(upd, g_ownDir, L"UPDATE\\Updater.exe");
@@ -3519,7 +3561,7 @@ static void BootRun()
     }
 
     // Main.exe went down its update branch and will not start the shell itself (it may have ended by now).
-    if (BootStartsShell(ProcExists(kShell), resetComing)) {
+    if (BootStartsShell(s_bootHostStuck ? 0 : ProcExists(kShell), resetComing)) {
         LogMsg(ProcExists(kMain) == 1 ? L"boot: no shell yet -> starting it" : L"boot: no shell, Main.exe gone -> starting it");
         StartSession(canrec != 0);
     }

@@ -73,6 +73,14 @@ static void StubCntBoot(StubCnt* s)
     s->running = 0;
 }
 
+// The MCU's host before an update of this boot? Not when the boot ends in the stock shell (shellAsked: its flags), s: the
+// file as read
+static bool StubHostEarly(bool shellAsked, StubCnt s)
+{
+    StubCntBoot(&s);
+    return !shellAsked && StubCntVerdict(s) == STUB_GO;
+}
+
 static void StubCntStart(StubCnt* s)
 {
     s->running = 1;

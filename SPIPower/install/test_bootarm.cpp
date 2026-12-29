@@ -102,6 +102,10 @@ static void SessionChecks()
     Check(!BootStartsShell(1, false), "the shell up (the rollback started it): not twice");
     Check(!BootStartsShell(-1, false), "no toolhelp, unknown: not started twice");
     Check(!BootStartsShell(0, true), "the MCU reset on its way: left alone");
+    // the set at the boot takes longer than the MCU waits for its host (~25 s, the video 2026-12-29)
+    Check(BootHostNeeded(true, true), "the set, our loader in place: it hosts the MCU meanwhile");
+    Check(!BootHostNeeded(true, false), "the stock shell in place: no host of ours");
+    Check(!BootHostNeeded(false, true), "no set: a few seconds, no host");
 }
 
 static void ResultChecks()
