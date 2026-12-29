@@ -159,11 +159,8 @@ static const wchar_t* kBootSub   = L"SPIPower_boot";   // on the SD: proxy + job
 // Shown once a boot job is armed (the tester 2026-11-23: updated, took the card out before the reboot, changed its
 // files - every boot then went to the factory "Update Navi ... No Memory Device Detected!").
 static const wchar_t* kBootWarn  =
-    L"Перезагрузите ГУ СЕЙЧАС: зажмите крутилку громкости на 10 секунд.\n\n"
-    L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ (до запуска VestaHome); файлы SwDnl.exe и папку SPIPower_boot на ней "
-    L"не трогать.\n\n"
-    L"Если всё же появился экран «Update Navi … No Memory Device Detected!»: положите этот установщик "
-    L"в корень карты под именем SwDnl.exe, вставьте карту в выключенное ГУ и включите его.";
+    L"Перезагрузите ГУ: зажмите крутилку громкости на 10 секунд.\n\n"
+    L"НЕ ВЫНИМАЙТЕ КАРТУ, пока не откроется VestaHome.";
 static const wchar_t* kBootJob   = L"job.txt";
 static const wchar_t* kBootLog   = L"boot.log";
 static const wchar_t* kBootRes   = L"result.txt";   // the boot run's outcome for VestaStub's cleanup (bootarm.h)
@@ -1415,10 +1412,7 @@ static void AppLauncherWarn(wchar_t* dst, int cap)
     if (!strstr(t, "applauncher") && !FileExists(b1) && !FileExists(b2))
         return;
     LogMsg(L"AppLauncher found: the warning shown");
-    AppendStr(dst, cap, L"\n\nВНИМАНИЕ: на ГУ есть AppLauncher. Не удаляйте его его же деинсталлятором, пока стоит "
-              L"VestaHome: он вернёт старую G3NavHMI.exe поверх загрузчика, и ГУ будет перезагружаться на логотипе. Чтобы "
-              L"убрать AppLauncher: УДАЛИТЬ VestaHome -> удалить AppLauncher -> снова УСТАНОВИТЬ; или только уберите его "
-              L"строку из Config\\ExternNavi.cfg.");
+    AppendStr(dst, cap, L"\n\nНа ГУ стоит AppLauncher. Не удаляйте его, пока стоит VestaHome: ГУ перестанет загружаться.");
 }
 
 // One status line: what is installed against what is packed in.
@@ -1431,18 +1425,17 @@ static void VhStatusLine(wchar_t* line, int cap)
     wchar_t exe[MAX_PATH];
     Join(exe, kVhDir, kVhExe);
     if (!VhGetPayload(&pl) || !VhEntry(pl, 0, name, MAX_PATH, &data, &len)) {
-        _snwprintf(line, cap, L"\nVestaHome: встроенные файлы повреждены (CRC) — установщик не годится");
+        _snwprintf(line, cap, L"\nУстановщик повреждён. Скачайте его заново.");
     } else if (!FileExists(exe)) {
-        _snwprintf(line, cap, L"\nVestaHome: в %s нет — кнопка VESTAHOME установит (%u файлов)",
-                   kVhDir, (unsigned)ReadU32(pl.base));
+        _snwprintf(line, cap, L"\nVestaHome не установлен");
     } else {
-        _snwprintf(line, cap, SameBytes(exe, data, len) ? L"\nVestaHome: %s — та же сборка, что встроена (%S)"
-                                                       : L"\nVestaHome: %s — другая сборка, кнопка VESTAHOME обновит до %S",
-                   kVhDir, kInstMark + 10);
+        _snwprintf(line, cap, SameBytes(exe, data, len) ? L"\nVestaHome установлен, версия %S"
+                                                       : L"\nVestaHome можно обновить до версии %S",
+                   kInstMark + 10);
     }
     line[cap - 1] = 0;
     if (FileExists(L"\\SDMemory\\VestaHome\\VestaHome.exe"))
-        AppendStr(line, cap, L"\n  есть и копия на SD (\\SDMemory\\VestaHome) — запускайте одну");
+        AppendStr(line, cap, L"\nНа карте есть ещё одна копия VestaHome");
 }
 
 // The GUI's progress line while VestaHome is waited for (set by the GUI; NULL - the command line, the boot).
@@ -1469,7 +1462,7 @@ static void VhClose()
     for (int i = 0; i < 100 && ProcExists(kVhExe) == 1; i++) {
         if (i % 20 == 0) {
             wchar_t m[160];
-            _snwprintf(m, 160, L"VestaHome ещё завершается (поток ждёт драйвер) — жду до %d с…", (100 - i) / 10);
+            _snwprintf(m, 160, L"Закрываю VestaHome, до %d с…", (100 - i) / 10);
             LogMsg(m);
             if (g_waitShow)
                 g_waitShow(m);
@@ -1514,7 +1507,7 @@ static int DoVhInstall()
 {
     VhPayload pl;
     if (!VhGetPayload(&pl)) {
-        wcscpy(g_status, L"VestaHome: встроенные файлы повреждены (CRC) — скачайте установщик заново.");
+        wcscpy(g_status, L"Установщик повреждён. Скачайте его заново.");
         return 0;
     }
     unsigned long n = ReadU32(pl.base);
@@ -1531,22 +1524,21 @@ static int DoVhInstall()
         ULARGE_INTEGER freeB, total, totalFree;
         if (GetDiskFreeSpaceEx(L"\\ResidentFlash", &freeB, &total, &totalFree) &&
             freeB.QuadPart < (ULONGLONG)pl.size + 4 * 1024 * 1024) {
-            _snwprintf(g_status, 4096, L"VestaHome: на \\ResidentFlash свободно %u КБ, нужно около %u КБ.",
+            _snwprintf(g_status, 4096, L"Мало места в памяти ГУ: свободно %u КБ, нужно %u КБ.",
                        (unsigned)(freeB.QuadPart / 1024), (unsigned)(pl.size / 1024 + 4096));
             return 0;
         }
     }
     VhClose();
     if (ProcExists(kVhExe) == 1) {
-        wcscpy(g_status, L"VestaHome не завершился за 10 с (процесс VestaHome.exe держит свои файлы). Обновите из "
-                         L"VestaHome: «О системе» → «Обновить» — установка пройдёт при загрузке, до запуска VestaHome.");
+        wcscpy(g_status, L"VestaHome не закрылся. Обновите его из VestaHome: «О системе» → «Обновить».");
         return 0;
     }
     bool moved = false;   // the old place's settings and data come along (only into a new install)
     if (FileExists(kVhOld) && !FileExists(kVhDir)) {
         if (!CopyTree(kVhOld, kVhDir)) {
             DelTree(kVhDir);
-            wcscpy(g_status, L"VestaHome: не удалось перенести \\SDMMC\\VestaHome на \\ResidentFlash — ничего не изменено.");
+            wcscpy(g_status, L"Не удалось перенести VestaHome в память ГУ. Ничего не изменено.");
             LogMsg(g_status);
             return 0;
         }
@@ -1575,7 +1567,7 @@ static int DoVhInstall()
     if (fail) {
         for (unsigned long k = 0; k < n; k++)
             if (VhEntry(pl, k, name, MAX_PATH, &data, &len)) { VhPath(pn, name, L".new"); DeleteFile(pn); }
-        wcscpy(g_status, L"VestaHome: ОШИБКА записи на \\SDMMC — ничего не заменено (журнал VestaHomeInstall_*.log в VestaLogs на SD-карте).");
+        wcscpy(g_status, L"Не удалось записать файлы VestaHome. Ничего не изменено.");
         return 0;
     }
 
@@ -1602,7 +1594,7 @@ static int DoVhInstall()
         for (unsigned long k = 0; k < n; k++)
             if (VhEntry(pl, k, name, MAX_PATH, &data, &len)) { VhPath(pn, name, L".new"); DeleteFile(pn); }
         LogMsg(L"vh: swap FAILED, old files put back");
-        wcscpy(g_status, L"VestaHome: ОШИБКА замены файла — прежняя версия возвращена (журнал VestaHomeInstall_*.log в VestaLogs на SD-карте).");
+        wcscpy(g_status, L"Не удалось заменить файлы VestaHome. Осталась прежняя версия.");
         return 0;
     }
 
@@ -1652,25 +1644,21 @@ static int DoVhInstall()
     for (i = 0; i < n; i++)
         if (VhEntry(pl, i, name, MAX_PATH, &data, &len) && !_stricmp(name, "Skin\\boot.mpg") && SameBytes(kVidOld, data, len))
             DeleteFile(kVidOld);
-    wchar_t exLine[160] = L"";
-    if (exAll)
-        _snwprintf(exLine, 160, L"Пример своего виджета (пробки) — \\ResidentFlash\\VHContent\\VHWidgets: новых файлов %d, "
-                   L"ваших оставлено %d.\n", exNew, exKept);
     {
         wchar_t m[200];
         _snwprintf(m, 200, L"vh: content examples: %d new, %d kept, %d in the payload", exNew, exKept, exAll);
         LogMsg(m);
+        _snwprintf(m, 200, L"vh: %u files into %s%s", (unsigned)(n - exAll - (keep ? 1 : 0)), kVhDir,
+                   keep ? L", the unit's radio.txt kept" : L"");
+        LogMsg(m);
     }
-    bool oldGone = false;
+    bool oldGone = true;
     if (FileExists(kVhOld)) {   // the old place: away, once the new one has everything (else two copies to confuse)
         oldGone = DelTree(kVhOld) != 0;
         LogMsg(oldGone ? L"vh: the old \\SDMMC\\VestaHome removed" : L"vh: the old \\SDMMC\\VestaHome NOT fully removed");
     }
-    _snwprintf(g_status, 4096, L"VestaHome установлен в %s: %u файлов.\n%s%s%s"
-               L"Настройки (VestaHome.ini, пароли Wi-Fi), apps.txt и база камер не тронуты.",
-               kVhDir, (unsigned)(n - exAll - (keep ? 1 : 0)), keep ? L"Свой radio.txt оставлен.\n" : L"", exLine,
-               moved ? (oldGone ? L"Перенесён с \\SDMMC\\VestaHome вместе с настройками, старая папка удалена.\n"
-                                : L"Перенесён с \\SDMMC\\VestaHome; старую папку удалить не удалось.\n") : L"");
+    wcscpy(g_status, oldGone ? L"VestaHome установлен."
+                             : L"VestaHome установлен. Старая папка \\SDMMC\\VestaHome не удалилась.");
     AppLauncherWarn(g_status, 4096);   // (how to remove it without the boot loop)
     LogMsg(g_status);
     return 1;
@@ -1781,18 +1769,17 @@ static int DoVhUninstall()
 {
     LogMsg(L"vh: uninstall \\ResidentFlash\\VestaHome");
     if (!FileExists(kVhDir) && !FileExists(kVhOld)) {
-        wcscpy(g_status, L"VestaHome: в \\ResidentFlash\\VestaHome его нет — удалять нечего.");
+        wcscpy(g_status, L"VestaHome не установлен.");
         return 1;
     }
     VhClose();
     if (ProcExists(kVhExe) == 1) {
-        wcscpy(g_status, L"VestaHome не закрылся — закройте его («О системе» → питание → «Выход») и повторите.");
+        wcscpy(g_status, L"Закройте VestaHome («О системе» → питание → «Выход») и повторите.");
         return 0;
     }
     int ok = (!FileExists(kVhDir) || DelTree(kVhDir)) & (!FileExists(kVhOld) || DelTree(kVhOld));
-    wcscpy(g_status, ok ? L"VestaHome удалён: папка \\ResidentFlash\\VestaHome со всеми настройками.\n"
-                          L"Журналы на SD-карте (\\SDMemory\\VestaLogs) оставлены."
-                        : L"VestaHome удалён не полностью — часть файлов занята (журнал VestaHomeInstall_*.log в VestaLogs на SD-карте).");
+    wcscpy(g_status, ok ? L"VestaHome удалён."
+                        : L"VestaHome удалён не полностью: часть файлов занята.");
     LogMsg(g_status);
     return ok;
 }
@@ -2156,10 +2143,10 @@ static void ProgShow(const wchar_t* line)
     GetClientRect(g_prog, &r);
     FillRect(dc, &r, (HBRUSH)GetStockObject(BLACK_BRUSH));
     SetBkMode(dc, TRANSPARENT);
-    ProgText(dc, 120, 170, g_progArm ? L"VestaHome: подготовка к установке" : L"VestaHome: установка с карты", 32, FW_BOLD, RGB(0xff, 0x6b, 0x1a));
+    ProgText(dc, 120, 170, g_progArm ? L"Подготовка к установке" : L"Установка VestaHome", 32, FW_BOLD, RGB(0xff, 0x6b, 0x1a));
     ProgText(dc, 200, 300, line, 26, FW_NORMAL, RGB(0xf3, 0xf1, 0xec));
     ProgText(dc, 340, 380, g_progArm ? L"НЕ ПЕРЕЗАГРУЖАЙТЕ ГУ И НЕ ВЫНИМАЙТЕ КАРТУ" : L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 28, FW_BOLD, RGB(0xe5, 0x39, 0x35));   // (the user
-    ProgText(dc, 390, 440, g_progArm ? L"дождитесь окна «Готово»" : L"и не выключайте ГУ: затем откроется VestaHome", 20, FW_NORMAL, RGB(0xa3, 0xa8, 0xb0));   // 06.12: red)
+    ProgText(dc, 390, 440, g_progArm ? L"Дождитесь окна «Готово»" : L"Не выключайте ГУ", 20, FW_NORMAL, RGB(0xa3, 0xa8, 0xb0));   // 06.12: red)
     ReleaseDC(g_prog, dc);
     LogMsg(line);
 }
@@ -2484,7 +2471,7 @@ static int BundleVhInstall()
 {
     if (!VhNewerHere())
         return DoVhInstall();
-    wcscpy(g_status, L"VestaHome на ГУ новее, чем на карте, — оставлена.");
+    wcscpy(g_status, L"VestaHome на ГУ новее, чем на карте.");
     return 1;
 }
 
@@ -2517,7 +2504,7 @@ static int BundlePartRun(const Bundle* b, const char* part, wchar_t* why, int ca
     if (done != BundleEach(b, part, -1, OneMore)) {
         BundleEach(b, part, done, SwapBack);
         BundleEach(b, part, -1, DropNew);
-        wcsncpy(why, L"не удалось заменить файл — прежние возвращены", cap);
+        wcsncpy(why, L"файлы не заменились, остались прежние", cap);
         return BR_FAIL;
     }
     BundleEach(b, part, -1, DropBak);
@@ -2669,8 +2656,7 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
     wchar_t wver[MAX_BUNDLE_LINE];
     Utf8W(b.version, wver, MAX_BUNDLE_LINE);
     // told now, the real outcome over it at the end: what a unit reset in the middle leaves for VestaHome to show
-    ResWrite(L"\\SDMMC\\VestaBundle.res", false, wver, L"Установка прервалась на середине: часть программ прежняя. "
-             L"Нажмите «Обновить», чтобы поставить остальное.");
+    ResWrite(L"\\SDMMC\\VestaBundle.res", false, wver, L"Установка прервалась. Нажмите «Обновить», чтобы её закончить.");
     _snwprintf(g_status, 4096, L"Набор с карты %S:", b.version);
     for (int i = 0; i < b.nParts; i++) {
         wchar_t tb[kBundlePartMax + 1];
@@ -2689,7 +2675,7 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
         BundleResultLine(line, sizeof(line), b.parts[i], st, w8);
         strcat(lines, line);
         allOk &= st == BR_OK || st == BR_KEEP;
-        _snwprintf(m, 600, L"\n• %s — %s%s%s", title, st == BR_OK ? L"установлено" : st == BR_KEEP ? L"на ГУ новее, оставлено"
+        _snwprintf(m, 600, L"\n• %s — %s%s%s", title, st == BR_OK ? L"установлено" : st == BR_KEEP ? L"на ГУ уже новее"
                    : st == BR_FAIL ? L"ОШИБКА" : L"пропущено",
                    why[0] ? L": " : L"", why);
         m[599] = 0;
@@ -2702,11 +2688,11 @@ static int DoBundle(const wchar_t* sd, bool vhOk)
         sets = BundleSets(&b);
     }
     allOk &= apps >= 0 && sets >= 0;
-    _snwprintf(m, 600, apps < 0 ? L"\n• ярлыки — apps.txt не записан" : L"\n• ярлыков добавлено: %d", apps);
+    _snwprintf(m, 600, apps < 0 ? L"\n• ярлыки не добавлены" : L"\n• ярлыков добавлено: %d", apps);
     AppendStr(g_status, 4096, m);
     if (sets) {
-        AppendStr(g_status, 4096, sets < 0 ? L"\n• тема и акцент — VestaHome.ini не записан"
-                                           : L"\n• тема и акцент — записаны (тема видна с запуска VestaHome)");
+        AppendStr(g_status, 4096, sets < 0 ? L"\n• тема и акцент не сохранены"
+                                           : L"\n• тема и акцент — установлено");
     }
     BundleResult(&b, lines, apps);
     ResWrite(L"\\SDMMC\\VestaBundle.res", allOk != 0, wver, g_status);   // (VestaHome shows it once)
@@ -2785,7 +2771,7 @@ static int BundleVerify(wchar_t* ver, int cap)
             wchar_t src[MAX_PATH];
             BundleSrc(&b, l, src);
             if (!SameCrc(src, l)) {
-                _snwprintf(why, kBundleWhy, L"на карте повреждён или нет файла %s", src);
+                _snwprintf(why, kBundleWhy, L"не читается файл %s", src);
                 ok = 0;
             }
         }
@@ -2793,8 +2779,7 @@ static int BundleVerify(wchar_t* ver, int cap)
         BundleFree(&b);
     }
     if (!ok)
-        _snwprintf(g_status, 4096, L"Набор с карты не годится, ничего не изменено: %s.\nЗапишите набор на карту заново "
-                   L"программой на ПК.", why);
+        _snwprintf(g_status, 4096, L"Карта записана с ошибкой: %s.\nЗапишите её заново программой на ПК.", why);
     return ok;
 }
 
@@ -3006,7 +2991,7 @@ static int DoBootArm(const char* verb, int force)
     int isRollback = strstr(verb, "rollback") != NULL, isInstall = strstr(verb, "install") != NULL;
     int isStub = strstr(verb, "stub") != NULL, stubOn = strstr(verb, "stub on") != NULL;
     if (isStub && !stubOn && !isRollback && !isInstall && !IsStubFile(kShellPath) && !IsStubFile(kPanelPlace.exe)) {
-        wcscpy(g_status, L"Загрузчик VestaHome не установлен — на месте G3NavHMI.exe штатная оболочка.");
+        wcscpy(g_status, L"VestaHome не установлен, на ГУ штатная оболочка.");
         return 0;
     }
 
@@ -3014,10 +2999,8 @@ static int DoBootArm(const char* verb, int force)
     const wchar_t* sd = SdRoot();
     if (!sd || _wcsicmp(g_sdName, L"SDMemory") != 0) {   // (the user 2026-11-23, 4125: which of the two - say it)
         wcscpy(g_status, !FileExists(L"\\SDMemory")
-            ? L"Загрузчик не обновлён: SD-карты нет в слоте (\\SDMemory не найден). Вставьте карту в слот SD "
-              L"(не USB) и нажмите «УСТАНОВИТЬ / ОБНОВИТЬ» ещё раз. VestaHome уже обновлён."
-            : L"Загрузчик не обновлён: на SD-карту нельзя записать. Проверьте переключатель защиты от записи на "
-              L"карте или переходнике и свободное место, затем «УСТАНОВИТЬ / ОБНОВИТЬ» ещё раз. VestaHome уже обновлён.");
+            ? L"Вставьте карту в слот SD (не в USB) и повторите."
+            : L"На карту не записать. Проверьте защиту от записи и свободное место на ней и повторите.");
         LogMsg(g_status);
         g_sd[0] = 0;   // (looked for again next time: \SDMMC kept here made the retry fail until a restart)
         return 0;
@@ -3028,8 +3011,10 @@ static int DoBootArm(const char* verb, int force)
         Join(u, sd, kDrillUpg);
         int fb = FlagByte(), v = ArmVerdict(fb, FileExists(c) || FileExists(u));
         if (v == ARM_REFUSE) {
-            _snwprintf(g_status, 512, L"Отказ: \\ResidentFlash\\SwUpdate.flag уже заряжен (0x%02X) не нами — "
-                       L"сначала кнопка ОТМЕНИТЬ ЗАДАНИЕ.", fb & 0xFF);
+            wchar_t m[80];
+            _snwprintf(m, 80, L"boot arm: refused, SwUpdate.flag 0x%02X is not ours", fb & 0xFF);
+            LogMsg(m);
+            wcscpy(g_status, L"ГУ уже ждёт другое обновление. Нажмите «ОТМЕНИТЬ ЗАДАНИЕ» и повторите.");
             return 0;
         }
         if (v == ARM_OVER)   // (2026-11-26: Main.exe's after 3 failed shells, or our old one - refused, nothing staged)
@@ -3040,28 +3025,26 @@ static int DoBootArm(const char* verb, int force)
         Join(p, sd, kDanger[i]);
         if (FileExists(p)) {
             _snwprintf(g_status, 512,
-                L"Отказ: на SD лежит %s (%s) — это файл заводского обновления OS/Radio/CAN. Убрать файл.",
-                kDanger[i], p);
+                L"На карте лежит заводское обновление: %s. Уберите его и повторите.", p);
             return 0;
         }
     }
 
     if (stubOn && StubOnVerdict(IsStubFile(kShellPath) != 0, FileExists(kShellOrig) != 0,
                                 SameFile(kShellPath, kShellOrig) != 0) == STUBON_REFUSE) {   // (2026-11-26)
-        wcscpy(g_status, L"Загрузчик не поставлен: в \\ResidentFlash\\navigation\\app есть и G3NavHMI.exe, и "
-                         L"G3NavHMI_orig.exe, и они разные — какая из них штатная, не угадать. Переименуйте "
-                         L"G3NavHMI_orig.exe (например в G3NavHMI_orig2.exe) и нажмите «УСТАНОВИТЬ / ОБНОВИТЬ» ещё раз.");
+        wcscpy(g_status, L"На ГУ две разные штатные оболочки. Переименуйте \\ResidentFlash\\navigation\\app\\"
+                         L"G3NavHMI_orig.exe в G3NavHMI_orig2.exe и повторите.");
         return 0;
     }
     if (isStub) {   // (the proxy's checks below, when it has a part too)
         wchar_t vh[MAX_PATH];
         Join(vh, kVhDir, kVhExe);
         if (stubOn && !FileExists(vh) && !strstr(verb, "vh")) {   // (the set's job: VestaHome first, at the boot)
-            wcscpy(g_status, L"Отказ: VestaHome не установлен (\\ResidentFlash\\VestaHome) — сначала кнопка 1.");
+            wcscpy(g_status, L"Сначала установите VestaHome.");
             return 0;
         }
         if (stubOn && !FileExists(g_stubSrc)) {
-            _snwprintf(g_status, 512, L"Ошибка: нет загрузчика VestaStub.exe (%s) — установщик повреждён?", g_stubSrc);
+            _snwprintf(g_status, 512, L"Установщик повреждён: нет файла %s. Скачайте его заново.", g_stubSrc);
             return 0;
         }
     }
@@ -3155,21 +3138,7 @@ static int DoBootArm(const char* verb, int force)
         wjob[n] = 0;
         _snwprintf(m, 128, L"boot: armed, job \"%s\", SwUpdate.flag = 0x02", wjob);
         LogMsg(m);
-        wchar_t what[160];   // the parts, in the boot run's order
-        _snwprintf(what, 160, L"%s%s%s", stubOn ? L"поставит загрузчик VestaHome вместо G3NavHMI.exe"
-                   : isStub ? L"вернёт штатную оболочку на место" : L"", isStub && (isRollback || isInstall) ? L", затем " : L"",
-                   isRollback ? L"вернёт заводскую SPIPowerMgr.dll" : isInstall ? L"поставит proxy MCU и Bluetooth" : L"");
-        what[159] = 0;
-        if (strstr(verb, "canrec"))
-            wcscpy(what, L"на эту загрузку оставит CAN-панель выключенной - VestaHome запишет её COM3 и запустит её");
-        _snwprintf(g_status, 4096,
-            L"Заряжено на следующую загрузку: %s.\nSD: %s (наш SwDnl.exe), %s\\ (задание%s%s)\n"
-            L"флаг: \\ResidentFlash\\SwUpdate.flag = 0x02\n\n"
-            L"Перезагрузите ГУ (зажмите крутилку громкости на 10 секунд), НЕ вынимая SD. Вместо оболочки запустится наш SwDnl.exe: "
-            L"снимет флаг, %s, затем поднимет оболочку.\n"
-            L"После загрузки — кнопка СТАТУС; журнал: VestaHomeInstall_*.log (VestaLogs на SD-карте) и %s\\%s.\n"
-            L"Передумали до перезагрузки — кнопка ОТМЕНИТЬ ЗАДАНИЕ.",
-            wjob, dstExe, dir, stubOn ? L" + загрузчик" : L"", isInstall ? L" + proxy" : L"", what, dir, kBootLog);
+        wcscpy(g_status, L"Перезагрузите ГУ, не вынимая карту: зажмите крутилку громкости на 10 секунд.");
     }
     return 1;
 }
@@ -3183,7 +3152,7 @@ static int SetupArm(bool bundle)
     unsigned problems = GateRun(gate, 2048);
     LogMsg(gate);
     if (!GateAllows(problems)) {
-        _snwprintf(g_status, 4096, L"Отказ, ничего не изменено:\n%s", gate);
+        _snwprintf(g_status, 4096, L"На это ГУ установить нельзя.\n%s", gate);
         g_status[4095] = 0;
         return 0;
     }
@@ -3207,7 +3176,7 @@ static int DoBundleArm()
     if (!BundleVerify(ver, 64) || !SetupArm(true))
         return 0;
     wchar_t m[200];
-    _snwprintf(m, 200, L"\n\nНабор с карты %s (VestaBundle) ставится тем же заданием, сразу после VestaHome.", ver);
+    _snwprintf(m, 200, L"\nНабор с карты: %s.", ver);
     m[199] = 0;
     AppendStr(g_status, 4096, m);
     return 1;
@@ -3336,7 +3305,7 @@ static void SilentLoaderArm()
     LogMsg(g_status);
     if (!armed)
         return;
-    ProgShow(L"VestaHome обновлён. Перезагрузите ГУ ещё раз (зажмите крутилку громкости на 10 секунд): ставится загрузчик");
+    ProgShow(L"Перезагрузите ГУ ещё раз: зажмите крутилку громкости на 10 секунд");
     Sleep(170000);
 }
 
@@ -3348,13 +3317,11 @@ static void UpdaterRun()
     wchar_t why[kBundleWhy];
     static wchar_t q[1600];
     if (!BundleLoad(&b, L"\\SDMemory", why, kBundleWhy)) {
-        _snwprintf(q, 1600, L"Набор VestaHome на карте не читается: %s.\nЗапишите его на карту заново программой на ПК.", why);
+        _snwprintf(q, 1600, L"Карта записана с ошибкой: %s.\nЗапишите её заново программой на ПК.", why);
         MessageBox(NULL, q, L"VestaHome Install", MB_OK | MB_ICONWARNING);
         return;
     }
-    _snwprintf(q, 1600, L"Установить VestaHome и набор программ с карты (%S)?\n\nПосле «Да» подождите: набор проверяется, "
-               L"это видно на экране. ГУ перезагружайте только после окна «Готово»: установка пройдёт при загрузке, затем "
-               L"откроется VestaHome. Карты областей остаются на карте.", b.version);
+    _snwprintf(q, 1600, L"Установить VestaHome и программы с карты (%S)?\n\nПосле «Да» дождитесь окна «Готово».", b.version);
     q[1599] = 0;
     BundleFree(&b);
     AppLauncherWarn(q, 1600);
@@ -3697,7 +3664,7 @@ static void Paint(HDC dc)
     FillC(dc, &full, C_INK);
 
     TextL(dc, 24, 12, L"Установка VestaHome", C_TEXT, g_fontB);   // (the user 2026-11-23: no ticks, no proxies)
-    TextL(dc, 24, 46, L"SD-карта в слоте; не вынимайте её до перезагрузки ГУ.", C_MUTED, g_fontS);
+    TextL(dc, 24, 46, L"Не вынимайте карту до перезагрузки ГУ", C_MUTED, g_fontS);
 
     RECT box = { kBoxL, kBoxT, kBoxR, kBoxB };
     FillC(dc, &box, C_PANEL);
@@ -3715,7 +3682,7 @@ static void Paint(HDC dc)
         FillC(dc, &bar, C_MUTED);
     }
 
-    if (g_busy) TextL(dc, 30, 268, L"идёт операция, подождите...", C_ORANGE, g_fontS);
+    if (g_busy) TextL(dc, 30, 268, L"Подождите…", C_ORANGE, g_fontS);
 
     TextL(dc, 24, kServiceY + 6, L"Сервис:", C_MUTED, g_fontS);
 
@@ -3778,7 +3745,7 @@ static void RunAction(int id)
             problems = GateRun(gate, 2048);
             LogMsg(gate);
             if (!GateAllows(problems)) {
-                _snwprintf(g_status, 4096, L"Отказ, ничего не изменено:\n%s", gate);
+                _snwprintf(g_status, 4096, L"На это ГУ установить нельзя.\n%s", gate);
                 g_status[4095] = 0;
                 InvalidateRect(g_hwnd, NULL, TRUE);
                 return;
@@ -3786,31 +3753,13 @@ static void RunAction(int id)
         }
         wchar_t msg[1024];
         if (id == B_SETUP)
-            _snwprintf(msg, 1024, L"Установить / обновить?\n%s%s%s%s%s%s%s",
+            _snwprintf(msg, 1024, L"Установить VestaHome?\n%s%s",
                        problems & GATE_CANPANEL_EXP ?
-                           L"ЭКСПЕРИМЕНТАЛЬНО: прошивка с CAN-панелью. Данные машины (климат, двери, скорость по CAN) "
-                           L"работать не будут; запуск панели выключается в VestaHome («Автомобиль»). Если что-то не так — "
-                           L"VestaHome сам вернёт штатную оболочку после 3 неудачных запусков; удаление — «УДАЛИТЬ».\n" : L"",
-                       problems & ~GATE_CANPANEL_EXP ?
-                           L"Внимание: проверка ГУ нашла, что часть функций работать не будет (Bluetooth или "
-                           L"маршрут звука) — подробно в журнале установщика.\n" : L"",
-                       L"• VestaHome — сейчас (настройки, пароли Wi-Fi и база камер сохранятся; "
-                       L"запущенный будет закрыт и запустится снова).\n",
-                       stubJob ? L"• Загрузчик VestaHome вместо штатной оболочки — при следующей загрузке (оболочка остаётся "
-                                 L"рядом и вернётся сама, если VestaHome 3 раза подряд не проработает 1 мин).\n" : L"",
-                       stubJob && FileExists(kPanelPath) ? L"• Он же — вместо can_panel.exe: запускает CAN-панель, если "
-                                                           L"она не выключена в VestaHome.\n" : L"",
-                       proxyJob ? L"• Прежние proxy MCU и Bluetooth убираются, заводские DLL возвращаются — при "
-                                  L"следующей загрузке (их работу теперь делает загрузчик).\n" : L"",
-                       stubJob || proxyJob ? L"Потом перезагрузите ГУ (зажмите крутилку громкости на 10 секунд), НЕ вынимая SD-карту." : L"");
+                           L"На прошивке с CAN-панелью он проверен мало: данные машины могут не работать.\n" : L"",
+                       problems & ~GATE_CANPANEL_EXP ? L"На этом ГУ может не работать Bluetooth или звук.\n" : L"");
         else
-            _snwprintf(msg, 1024, L"Удалить VestaHome?\n%s%s%s%s",
-                       L"• VestaHome полностью (\\ResidentFlash\\VestaHome: и настройки, пароли Wi-Fi, ярлыки, "
-                       L"база камер) — сейчас.\n",
-                       stubJob ? L"• Загрузчик VestaHome: штатная оболочка вернётся на место при следующей загрузке.\n" : L"",
-                       proxyJob ? L"• Proxy MCU и Bluetooth: заводские DLL вернутся при следующей загрузке "
-                                  L"(после неё нажмите «Удалить» ещё раз — уберёт SwDnl.exe с SD-карты).\n" : L"",
-                       stubJob || proxyJob ? L"Потом перезагрузите ГУ (зажмите крутилку громкости на 10 секунд), НЕ вынимая SD-карту." : L"");
+            _snwprintf(msg, 1024, L"Удалить VestaHome вместе с настройками?\n%s",
+                       stubJob || proxyJob ? L"Штатная оболочка вернётся после перезагрузки ГУ." : L"");
         msg[1023] = 0;
         if ((id == B_REMOVE || problems) && !Confirm(msg))   // (setup at once - the user 2026-11-23; the result and
             return;                                           // "reboot the unit" come in the window)
@@ -3832,8 +3781,7 @@ static void RunAction(int id)
                 vhBoot = 1;                                          // before it starts (2026-11-25)
                 ok = 1;
                 LogMsg(L"vh: VestaHome held - its install goes with the boot job");
-                wcscpy(g_status, L"VestaHome сейчас не завершается (его поток ждёт драйвер) — он установится при "
-                                 L"перезагрузке, до запуска.");
+                wcscpy(g_status, L"VestaHome обновится при перезагрузке.");
             }
             if (id == B_SETUP && ok && was && !stub && !vhBoot)
                 VhStart();
