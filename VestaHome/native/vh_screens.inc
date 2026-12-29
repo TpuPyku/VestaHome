@@ -941,7 +941,7 @@ static void ScrAudioBt(HDC dc)
     Ico(dc, playing ? IC_PAUSE : IC_PLAY, 504, 312, 48, ctl ? kInk : kOff);
     IconBtn(dc, IC_FWD, 616, 312, 48, ctl ? kText : kOff, ctl ? A_BTCMD : A_NONE, BT_CMD_NEXT);
     if (!proxy)
-        T(dc, 272, 392, L"Bluetooth не запущен (загрузчик VestaHome)", 14, kDim, 400, AL_START, 512);
+        T(dc, 272, 392, L"Bluetooth не запущен", 14, kDim, 400, AL_START, 512);
 }
 
 static void ScrAux(HDC dc)
@@ -1113,7 +1113,7 @@ static void ScrPhone(HDC dc)
     Disc(dc, 372, 272, 38, !can ? kPanel2 : d ? Mix(kOk, kInk, 160) : kOk);
     Ico(dc, IC_CALL, 356, 256, 32, can ? kInk : kDim);
     if (!proxy) {
-        EmptyList(dc, 436, 150, 348, L"Bluetooth не запущен", L"Его запускает загрузчик VestaHome (VestaHomeInstall)");
+        EmptyList(dc, 436, 150, 348, L"Bluetooth не запущен", L"Переустановите VestaHome");
     } else if (!on) {   // the phone last connected (bt.last) with its name from the paired list
         wchar_t last[48] = L"";
         char a[18];
@@ -1383,8 +1383,8 @@ static bool PbHead(HDC dc, int list, int n, const wchar_t* what)
 {
     BtState bt;
     bool proxy = BtGet(&bt, NULL);
-    const wchar_t* why = !proxy ? L"Bluetooth не запущен (загрузчик VestaHome)"
-                       : !PbShm() ? L"Загрузчик старый — переустановите (VestaHomeInstall)"
+    const wchar_t* why = !proxy ? L"Bluetooth не запущен"
+                       : !PbShm() ? L"Переустановите VestaHome"
                        : bt.hf != 2 ? L"Телефон не подключён" : NULL;
     if (why) {
         EmptyList(dc, 24, 150, 752, why);
@@ -1791,7 +1791,7 @@ static void ScrSetBt(HDC dc)
         Toggle(dc, 640, y + 10 + kSetPad, T_BT);
         if (pw != BT_POW_ON) {
             EmptyList(dc, 40, y + 100, 660, L"Сопряжённые телефоны сохраняются",
-                      L"после включения последний подключится сам (с автосоединением)");
+                      L"последний подключится сам, если включено автосоединение");
             SetScrollEnd(dc);
             return;
         }
@@ -1815,7 +1815,7 @@ static void ScrSetBt(HDC dc)
             _snwprintf(ss, 40, L" · сеть %d", bt.signal);
         _snwprintf(s, 200, L"музыка: %s · звонки: %s%s%s · ГУ %s", av, hf, bs, ss, McuBtAddr(a, 24) ? a : L"—");
         SetRowS(dc, y += kSetHS, L"Связь", s);
-        _snwprintf(s, 200, L"%s · видно телефонам, меняется после перезагрузки", BtUnitName());
+        _snwprintf(s, 200, L"%s · новое имя появится после перезагрузки", BtUnitName());
         SetRowS(dc, y += kSetHS, L"Имя ГУ", s, false, A_KEYS, K_BTNAME);
         SetRowS(dc, y += kSetHS, L"Музыка с телефона", src == 9 ? L"играет сейчас" : L"другой источник");
         if (src != 9)
@@ -1827,7 +1827,7 @@ static void ScrSetBt(HDC dc)
         SetRowS(dc, y += kSetHS, L"Сброс звонка 10000000",
                L"интернет-звонки, голосовой помощник");
         Toggle(dc, 640, y + 10 + kSetPad, T_BT_VIRTUAL);
-        SetRowS(dc, y += kSetHS, L"Книга при подключении", L"обновлять с телефона сама (иначе — «Обновить»)");
+        SetRowS(dc, y += kSetHS, L"Книга при подключении", L"обновлять при подключении телефона");
         Toggle(dc, 640, y + 10 + kSetPad, T_PB_AUTO);
         s[0] = 0;   // the paired ones (0x08), by name
         for (int i = 0; i < bt.paired && i < BT_PAIRED && wcslen(s) < 150; i++) {
@@ -1851,14 +1851,14 @@ static void ScrSetBt(HDC dc)
         }
         SetScrollEnd(dc);
     } else {
-        SetRow(dc, 64, L"Адрес Bluetooth ГУ", McuBtAddr(a, 24) ? a : L"MCU ещё не прислал (нужен загрузчик)");
+        SetRow(dc, 64, L"Адрес Bluetooth ГУ", McuBtAddr(a, 24) ? a : L"ещё не известно");
         SetRow(dc, 120, L"Музыка с телефона", src == 9 ? L"играет сейчас" : L"другой источник");
         if (src != 9)
             Button(dc, 560, 126, 200, 44, L"Включить", B_N, IC_BT, 15, 22, A_BTMUSIC);
         // no proxy Bluetooth (not installed or not started - the HU 2026-11-10): no shell under our stub to pair in
         SetRow(dc, 176, L"Сопряжение и подключение", L"недоступно: Bluetooth не запущен", true);
         EmptyList(dc, 40, 268, 700, L"Bluetooth не запущен",
-                  L"Его запускает загрузчик VestaHome: VestaHomeInstall → «Установить»");
+                  L"Переустановите VestaHome");
     }
 }
 
@@ -1878,12 +1878,12 @@ static void ScrBtPaired(HDC dc)
     }
     BtState bt;
     if (!BtGet(&bt, NULL)) {
-        SetRow(dc, 64, L"Сопряжённые", L"Bluetooth не запущен (загрузчик)", true);
+        SetRow(dc, 64, L"Сопряжённые", L"Bluetooth не запущен", true);
         return;
     }
     int n = bt.paired < BT_PAIRED ? bt.paired : BT_PAIRED;
     if (!n)
-        EmptyList(dc, 40, 100, 700, L"Сопряжённых нет", L"новый телефон — кнопка ниже");
+        EmptyList(dc, 40, 100, 700, L"Сопряжённых нет", L"новый телефон добавьте кнопкой ниже");
     Button(dc, 32, 340, 220, 40, L"+ Новый телефон", B_N, IC_NONE, 15, 0, A_SCREEN, S_BT_PAIRNEW);
     s_pairedList.content = n * kRowStep;
     ScrollBegin(dc, s_pairedList, 32, 72, 712, 328);
@@ -2004,7 +2004,7 @@ static void ScrSetObd(HDC dc)
     char addr[18];
     WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, addr, 18, NULL, NULL);
     addr[17] = 0;
-    wcscpy(s, L"не выбран: НАЙТИ, затем нажмите на адаптер");
+    wcscpy(s, L"не выбран");
     if (addr[0]) {
         _snwprintf(s, 160, L"%s", s_obdAddr);
         for (int i = 0; i < s_obdFoundN; i++)
@@ -2017,8 +2017,8 @@ static void ScrSetObd(HDC dc)
     if (ObdSearchBlocked(o.state))
         wcscpy(s, L"идёт подключение к OBDII");
     SetRow(dc, 64, L"OBD-адаптер (ELM327)", s);
-    T(dc, 40, 322, BtOwner() == BTO_OBD ? L"Bluetooth у адаптера: телефон отключён, «Отключить» вернёт его"
-                                         : L"Bluetooth у телефона: «Подключить» отключит телефон", 13, kMuted, 400,
+    T(dc, 40, 322, BtOwner() == BTO_OBD ? L"Bluetooth занят адаптером. «Отключить» вернёт телефон"
+                                         : L"Bluetooth занят телефоном. «Подключить» отключит его", 13, kMuted, 400,
       AL_START, 728);
     bool searching = s_obdEvSeen >= 0 && GetTickCount() - s_obdSearchTick < 15000;
     ObdSearchButton(dc, proxy, searching, o.state);
@@ -2036,7 +2036,7 @@ static void ScrSetObd(HDC dc)
                !strcmp(s_obdFound[i].addr, addr) ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPICK, i);
     }
     if (!s_obdFoundN && o.state != OBD_ON)
-        T(dc, 40, 168, !proxy ? L"Bluetooth не запущен (загрузчик)"
+        T(dc, 40, 168, !proxy ? L"Bluetooth не запущен"
                      : searching ? L"ищу устройства (около 10 с)…"
                      : L"адаптер в разъём OBD, зажигание включено, затем НАЙТИ", 15, kMuted, 400, AL_START, 724);
     T(dc, 40, 296, L"PIN", 15, kMuted, 700);
@@ -2193,7 +2193,7 @@ static void ScrBtPairNew(HDC dc)
                !strcmp(s_obdFound[i].addr, s_pnAddr) ? B_SEL : B_N, IC_NONE, 15, 0, A_PNPICK, i);
     }
     if (!proxy)
-        T(dc, 40, 168, L"Bluetooth не запущен (загрузчик VestaHome)", 15, kMuted, 400, AL_START, 724);
+        T(dc, 40, 168, L"Bluetooth не запущен", 15, kMuted, 400, AL_START, 724);
     else if (!s_obdFoundN && !searching)
         T(dc, 40, 168, L"Устройства не найдены", 15, kMuted, 400, AL_START, 724);
     bool can = proxy && s_pnAddr[0];

@@ -1909,7 +1909,7 @@ static void ScrSetNet(HDC dc)
     Toggle(dc, 640, y + 10 + kSetPad, T_NET_AUTO);
     SetRowS(dc, y += kSetHS, L"Телефон по USB", L"Android Auto и USB-модем телефона по кабелю");
     Toggle(dc, 640, y + 10 + kSetPad, T_PHONE_USB);
-    SetRowS(dc, y += kSetHS, L"Режим совместимости", L"телефон по USB любой марки (если свой не находится)", true);
+    SetRowS(dc, y += kSetHS, L"Режим совместимости", L"включите, если телефон не находится по USB", true);
     Toggle(dc, 640, y + 10 + kSetPad, T_PHONE_ANY);
     SetScrollEnd(dc);
 }

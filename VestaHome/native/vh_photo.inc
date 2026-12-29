@@ -223,7 +223,7 @@ static void ScrPhoto(HDC dc)
     bool pick = s_screen == S_SAVER_PICK;   // Settings -> Theme: the saver's picture, a tap picks it
     if (pick) {
         Frame(dc, L"Картинка заставки");
-        T(dc, 24, 92, L"Выберите картинку — она станет фоном заставки", 15, kMuted, 400, AL_START, 752);
+        T(dc, 24, 92, L"Выберите фон заставки", 15, kMuted, 400, AL_START, 752);
     } else {
         Frame(dc, L"Медиа · Фото");
         MediaTabs(dc, S_PHOTO, IC_NONE, A_NONE, 0);

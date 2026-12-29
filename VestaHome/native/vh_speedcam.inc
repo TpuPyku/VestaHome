@@ -616,7 +616,7 @@ static void ScrTestAv(HDC dc)
     WaveDevName(s_cfg.beepDev, s, 64);
     _snwprintf(b, 96, L"Устройство писка: %s", s);
     Button(dc, 40, 138, 720, 46, b, B_N, IC_NONE, 16, 0, A_AVDEV);   // the next device and a beep on it
-    TWrap(dc, 96, 436, L"Писк — через канал голоса навигации (радио тише). Не слышно — выберите другое устройство.", 13,
+    TWrap(dc, 96, 436, L"Если сигнала не слышно, выберите другое устройство.", 13,
           kDim, 400, 688, 2, 16);   // the bottom strip, right of "back"
 }
 

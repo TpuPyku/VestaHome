@@ -78,7 +78,7 @@ static void ScrWSetTrip(HDC dc)
     Panel(dc, 16, 64, 768, 344);   // (above y 408: "back" at the bottom left)
     wchar_t s[96];
     if (s_cfg.odoKm >= 0)
-        _snwprintf(s, 96, L"%.0f км · дальше считается по скорости (CAN или GPS)", s_cfg.odoKm);
+        _snwprintf(s, 96, L"%.0f км", s_cfg.odoKm);
     else
         wcscpy(s, L"не задан — нажмите, чтобы ввести (как на приборной панели)");
     WRow(dc, 68, L"Пробег сейчас", s, A_KEYS, K_ODO, 776);
@@ -89,14 +89,14 @@ static void ScrWSetTrip(HDC dc)
     else
         wcscpy(s, L"не задана — ДД.ММ.ГГГГ");
     WRow(dc, 180, L"Прошлое ТО: дата", s, A_KEYS, K_SVCDATE, 776);
-    _snwprintf(s, 96, L"%d км или 1 год — нажмите, чтобы ввести (по регламенту Весты 15000)",
+    _snwprintf(s, 96, L"%d км или 1 год (по регламенту 15000 км)",
                ServiceEveryOf(s_cfg.svcEvery, false));
     WRow(dc, 236, L"Межсервисный пробег", s, A_KEYS, K_SVCEVERY, 776);
     SvcText(s, 96);
     WRow(dc, 292, L"Следующее ТО", s, A_NONE, 0, 568, true);
     Button(dc, 576, 298, 192, 44, s_svcAsk ? L"Точно?" : L"ТО пройдено", s_cfg.odoKm < 0 ? B_DIS : s_svcAsk ? B_PRI : B_N,
            IC_NONE, 15, 0, A_SVCDONE);
-    T(dc, 96, 450, L"ТО — по пробегу или через год после прошлого, что раньше. «ТО пройдено» — сейчас, на этом пробеге.",
+    T(dc, 96, 450, L"ТО по пробегу или раз в год, что наступит раньше.",
       13, kDim, 400, AL_START, 680);
 }
 
@@ -403,7 +403,7 @@ static void ScrTestMcu(HDC dc)
     if (state < 0)
         wcscpy(s, L"Общей памяти нет — VestaHome не смог её создать");
     else if (!state)
-        wcscpy(s, L"Proxy не пишет: не установлен или старая версия — установить новую (VestaHomeInstall)");
+        wcscpy(s, L"нет данных: обновите VestaHome установщиком");
     else
         _snwprintf(s, 160, L"Proxy: загрузок %d, обработчиков %d · сообщений %u, разных %d", (int)attach, (int)wraps,
                    (unsigned)total, count);

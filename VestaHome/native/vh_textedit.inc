@@ -209,7 +209,7 @@ static void TeAction(Action a, int arg)
     case A_TEBACK:
         if (s_teDirty && !s_teQuitArm) {   // (the frame shows the status)
             s_teQuitArm = true;
-            wcscpy(s_status, L"не сохранено: назад ещё раз — выйти");
+            wcscpy(s_status, L"не сохранено, нажмите «Назад» ещё раз");
         } else
             TeClose();
         break;

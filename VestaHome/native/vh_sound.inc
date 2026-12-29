@@ -282,8 +282,8 @@ static void ScrSetBalance(HDC dc)
 // unit they showed and changed nothing, HU 2026-11-11, the user: not needed.)
 static void ScrSetVolume(HDC dc)
 {
-    static const wchar_t* rows[2][2] = { { L"Навигация и кнопки", L"подсказки, звук нажатий" },
-                                         { L"Макс. при включении", L"была громче — убавит до неё" } };
+    static const wchar_t* rows[2][2] = { { L"Навигация и кнопки", L"подсказки и звук нажатий" },
+                                         { L"Макс. при включении", L"если была громче, убавить" } };
     Settings(dc, S_SET_VOLUME);
     for (int i = 0; i < 2; i++) {
         wchar_t v[8];
@@ -295,7 +295,7 @@ static void ScrSetVolume(HDC dc)
         Stepper(dc, 560, 70 + i * kSetH, 200, v, 44, 20, A_SNDVOL, i * 4 + 2);   // (row * 4 + 1 down, + 3 up)
     }
     s_on[T_NAVI_MIX] = s_cfg.naviMix;   // Navitel's voice over the radio (navimix.h, NaviMixTick)
-    SetRow(dc, 64 + 2 * kSetH, L"Голос Навитела поверх радио", L"пока Навител запущен (без штатной оболочки)");
+    SetRow(dc, 64 + 2 * kSetH, L"Голос Навитела поверх радио", L"пока Навител запущен");
     Toggle(dc, 688, 74 + 2 * kSetH, T_NAVI_MIX);
     s_on[T_NAVI_VOLFIX] = s_cfg.naviVolFix;   // the navigator's voice volume fixed (NaviVolSend)
     SetRow(dc, 64 + 3 * kSetH, L"Голос навигатора", s_cfg.naviVolFix ? L"фиксированная громкость, 0..10" :
@@ -363,7 +363,7 @@ static void ScrTestCan(HDC dc)
         _snwprintf(s, 160, L"запись: can.log · %u КБ из %u · меток %d", (unsigned)(logBytes / 1024),
                    (unsigned)(kCanLogMax / 1024), s_canMarks);
     else
-        wcscpy(s, L"запись выключена: включите и делайте действия в машине, отмечая их МЕТКОЙ");
+        wcscpy(s, L"включите запись и отмечайте свои действия МЕТКОЙ");
     TWrap(dc, 96, 436, s, 13, rec ? kOrange : kDim, 400, 330, 2, 16);   // the bottom strip, right of "back"
     Button(dc, 440, 414, 160, 52, rec ? L"Стоп записи" : L"Запись", rec ? B_SEL : B_N, IC_NONE, 15, 0, A_CANLOG);
     Button(dc, 608, 414, 176, 52, L"Метка", rec ? B_N : B_DIS, IC_NONE, 15, 0, A_CANMARK);

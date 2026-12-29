@@ -1021,7 +1021,7 @@ static void WPhone(HDC dc, int x, int y, int w, int h)
     bool d = Widget(dc, x, y, w, h, title, IC_PHONE, A_NAV, S_PHONE);
     COLORREF big = d ? kInk : kText, mut = d ? kInk : kMuted;
     if (!proxy) {
-        TWrap(dc, x + 16, y + 92, L"Bluetooth не запущен (загрузчик)", 15, mut, 400, w - 32, 2, 20);
+        TWrap(dc, x + 16, y + 92, L"Bluetooth не запущен", 15, mut, 400, w - 32, 2, 20);
         return;
     }
     if (!on) {
@@ -1751,7 +1751,7 @@ static void ScrObdDtc(HDC dc)
             R(dc, x, y, 172, 44, 22, d ? kOrange : kPanel2);
             T(dc, x + 86, y + 30, c, 22, d ? kInk : kText, 700, AL_MID, 160);
         }
-    T(dc, 32, 380, L"P — двигатель и коробка, C — шасси, B — кузов, U — сеть. Нажмите на код — расшифровка.", 14,
+    T(dc, 32, 380, L"P — двигатель и коробка, C — шасси, B — кузов, U — сеть. Нажмите на код, чтобы прочитать расшифровку.", 14,
       kDim, 400, AL_START, 736);
     Dock(dc);
     Button(dc, 200, 412, 190, 52, L"Прочитать", on && !busy ? B_N : B_DIS, IC_NONE, 17, 0,
@@ -1851,7 +1851,7 @@ static void ScrObdMon(HDC dc)
     else if (rec)
         _snwprintf(s, 128, L"Слушаю %03X: кадров %lu%s", o.monId, o.monFrames, o.monFulls ? L" · были переполнения" : L"");
     else
-        wcscpy(s, L"Выберите ID и нажмите «Слушать»: опрос двигателя на это время остановится");
+        wcscpy(s, L"Выберите ID и нажмите «Слушать»");
     s[127] = 0;
     T(dc, 32, 206, s, 18, on ? kText : kOrange, 700, AL_START, 736);
     _snwprintf(s, 128, L"последний кадр: %S", rec && o.monLast[0] ? o.monLast : "—");
@@ -1864,7 +1864,7 @@ static void ScrObdMon(HDC dc)
     for (int i = 0; i < OMK_COUNT; i++)   // the marks: when the tester did it
         Button(dc, 32 + i * 124, 280, 116, 48, ObdMonMarkName(i), rec ? B_N : B_DIS, IC_NONE, 16, 0,
                rec ? A_OBDMARK : A_NONE, i);
-    T(dc, 32, 352, L"Метка — в тот момент, когда сделали действие: её время и вид пишутся рядом с записью", 13,
+    T(dc, 32, 352, L"Нажмите метку в момент действия", 13,
       kDim, 400, AL_START, 736);
     T(dc, 32, 372, L"(файл _marks.txt). Запись — в VestaLogs на SD-карте или USB-диске.", 13, kDim, 400, AL_START, 736);
     Dock(dc);

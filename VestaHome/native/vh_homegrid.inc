@@ -329,7 +329,7 @@ static void HomeEditList(HDC dc)
     int left = BarLeft() ? 100 : 16, pw = 800 - 16 - left, rw = (pw - 48) / 2;   // (right of the bar on the left)
     Panel(dc, left, 16, pw, 388, 20);
     T(dc, left + 24, 58, L"Виджеты", 20, kText, 700);
-    T(dc, left + pw - 24, 56, s_edMsg ? s_edMsg : L"включённый встаёт на первое свободное место", 13,
+    T(dc, left + pw - 24, 56, s_edMsg ? s_edMsg : L"новый виджет встаёт на свободное место", 13,
       s_edMsg ? kOrange : kMuted, 400, AL_END, pw - 160);
     for (int i = s_edListPage * kWgEdPer; i < n && i < (s_edListPage + 1) * kWgEdPer; i++) {
         int k = i % kWgEdPer;
@@ -374,7 +374,7 @@ static void ScrHomeEdit(HDC dc)
         return;
     }
     T(dc, 24, 36, L"Расстановка виджетов", 20, kText, 700);
-    T(dc, 776, 34, s_edMsg ? s_edMsg : L"тяните виджет, к краю — другая страница · угол — размер · × — скрыть", 13, s_edMsg ? kOrange : kMuted,
+    T(dc, 776, 34, s_edMsg ? s_edMsg : L"тяните: виджет — переместить, угол — размер, край экрана — страница", 13, s_edMsg ? kOrange : kMuted,
       400, AL_END, 500);
     HomeEditGrid(dc);
     if (s_edCarry >= 0 && !s_edSize)

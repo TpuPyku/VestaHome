@@ -105,7 +105,7 @@ static void UpdByHand()
         CloseHandle(pi.hProcess);
     }
     VLog(L"обновление: загрузчик старый (не знает задания) - установщик %s %s", s_upd.exe, run ? L"открыт" : L"не запустился");
-    wcscpy(s_status, run ? L"загрузчик старый: открыт установщик, обновите в нём" : L"установщик не запустился");
+    wcscpy(s_status, run ? L"открыт установщик: обновите в нём" : L"установщик не запустился");
     if (!run)
         s_updPop = UPDPOP_FAIL;
 }
@@ -172,8 +172,7 @@ static void UpdGo()
     VLog(L"обновление: задание до %S%s%S (%s), просьба перезагрузить ГУ", s_upd.ver,
          go == UPDGO_SET ? L", только программы набора " : L"", go == UPDGO_SET ? s_upd.set : "", s_upd.exe);
     _snwprintf(s_status, 96, go == UPDGO_SET ? L"%s - поставятся программы набора" :
-               arm == UPDARM_SILENT ? L"%s - обновление пройдёт при загрузке"
-                                    : L"%s - обновится VestaHome, загрузчик прежний", kOffOn);
+                                   L"%s - обновление пройдёт при загрузке", kOffOn);
     s_status[95] = 0;
 }
 
@@ -183,6 +182,8 @@ static void UpdResultLoad()
     if (!UpdLastText(kUpdRes, s_updLast, 200))
         return;
     VLog(L"обновление: %s", s_updLast);
+    if (!wcsstr(s_updLast, L"не удалось"))   // (went well: the version above says it, nothing more to show)
+        s_updLast[0] = 0;
 }
 
 // The set's outcome (the boot job or the loader's update): read once - the file deleted, the screen opened for it.
@@ -192,6 +193,8 @@ static void SetResultLoad()
         return;
     DeleteFile(kSetRes);
     VLog(L"набор с карты: %s", s_setLast);
+    if (wcsncmp(s_setLast, L"Не всё", 6))   // (all in place: "Набор … установлен" is enough)
+        s_setLast[0] = 0;
     s_setShow = true;
     UpdCheckStart();
 }
@@ -200,10 +203,10 @@ static void UpdPopDraw(HDC dc)
 {
     static const struct { const wchar_t *title, *text; } k[] = {
         { L"", L"" },
-        { L"Готовлю установку…", L"Не перезагружайте ГУ: дождитесь сообщения, что можно." },
+        { L"Готовлю установку…", L"Не перезагружайте ГУ." },
         { L"Готово: можно перезагружать", L"Зажмите крутилку громкости на 10 секунд. Обновление установится при загрузке." },
         { L"Подготовка затянулась", L"Подождите ещё минуту, затем зажмите крутилку громкости на 10 секунд." },
-        { L"Обновление не подготовлено", L"Нажмите «Обновить» ещё раз. Не помогло — перезагрузите ГУ и повторите." } };
+        { L"Обновление не подготовлено", L"Нажмите «Обновить» ещё раз. Если не помогло, перезагрузите ГУ и повторите." } };
     bool fail = s_updPop == UPDPOP_FAIL;
     int top = Sheet(dc, 316);
     Ico(dc, fail || s_updPop == UPDPOP_SLOW ? IC_WARN : s_updPop == UPDPOP_WAIT ? IC_DOWN : IC_POWER, kSheetInX, top + 18, 56,
@@ -227,42 +230,41 @@ static void ScrUpdate(HDC dc)
     const wchar_t* line;
     COLORREF c = kText;
     if (s_updArmed) {
-        line = L"Установка заряжена: пройдёт при следующей загрузке ГУ, вместе с загрузчиком VestaHome";
+        line = L"Обновление готово. Перезагрузите ГУ: зажмите крутилку громкости на 10 секунд";
         c = kOrange;
     } else if (s_upd.state < 2) {
-        line = L"Ищу установщик на SD-карте и флешке…";
+        line = L"Ищу обновление…";
     } else if (s_upd.result < 0 && s_upd.done[0]) {   // (the user 2026-12-28: "no installer" after the set went in)
         wchar_t dv[32];
         MultiByteToWideChar(CP_ACP, 0, s_upd.done, -1, dv, 32);
-        _snwprintf(s, 200, L"Набор программ %s с этой карты уже установлен. Для другого ГУ запишите карту заново программой на ПК",
-                   dv);
+        _snwprintf(s, 200, L"Набор %s установлен", dv);
         line = s;
         c = kMuted;
     } else if (s_upd.result < 0) {
-        line = L"Установщика нет: положите папку VestaHomeInstall из архива в корень SD-карты или флешки";
+        line = L"Обновления нет. Скопируйте папку VestaHomeInstall из архива в корень карты или флешки";
         c = kMuted;
     } else if (s_upd.result == UPDATE_NO_MARK || s_upd.result == UPDATE_NO_FILE) {
-        line = L"VestaHomeInstall.exe на карте не читается или старый (без версии) — скачайте архив заново";
+        line = L"VestaHomeInstall.exe повреждён или слишком старый. Скачайте архив заново";
         c = kStop;
     } else if (s_upd.result != UPDATE_OK) {
-        _snwprintf(s, 200, L"%s %s: %s", L"На карте", v, s_upd.result == UPDATE_NO_SIG ?
-                   L"нет подписи VestaHomeInstall.sig — скопируйте папку из архива целиком" :
-                   L"подпись не подходит — файл изменён, не запускаю");
+        _snwprintf(s, 200, L"VestaHome %s: %s", v, s_upd.result == UPDATE_NO_SIG ?
+                   L"нет файла VestaHomeInstall.sig. Скопируйте папку из архива целиком" :
+                   L"файл установщика изменён. Скачайте архив заново");
         line = s;
         c = kStop;
     } else if (s_upd.set[0]) {   // the set from the card
         wchar_t sv[32];
         MultiByteToWideChar(CP_ACP, 0, s_upd.set, -1, sv, 32);
         int go = UpdWhat();
-        _snwprintf(s, 200, L"Набор программ %s (VestaHome %s) — %s", sv, v, go == UPDGO_ALL ? L"можно установить" :
-                   go == UPDGO_SET ? L"можно установить его программы; всё, что на ГУ новее, останется" :
-                   L"VestaHome в нём старее установленного: запишите набор заново программой на ПК");
+        _snwprintf(s, 200, L"Набор %s, VestaHome %s%s", sv, v, go == UPDGO_ALL ? L"" :
+                   go == UPDGO_SET ? L". Обновятся только программы, которые новее установленных" :
+                   L". Он старее установленного. Запишите карту заново");
         line = s;
         c = go != UPDGO_NONE ? kOrange : kStop;
     } else {
         int cmp = UpdVsMine();
-        _snwprintf(s, 200, L"На карте %s — %s", v, cmp > 0 ? L"новее, можно обновить" :
-                   cmp == 0 ? L"та же версия" : L"старее установленной");
+        _snwprintf(s, 200, L"VestaHome %s — %s", v, cmp > 0 ? L"новая версия" :
+                   cmp == 0 ? L"уже установлена" : L"старее установленной");
         line = s;
         c = cmp > 0 ? kOrange : kMuted;
     }
@@ -279,9 +281,6 @@ static void ScrUpdate(HDC dc)
     bool ready = UpdReady() && !s_updArmed;
     if (ready || s_updArmed)   // (the user 2026-12-06: red, the card out before the end - the factory updater's screen)
         T(dc, 40, 288, L"НЕ ВЫНИМАЙТЕ КАРТУ ДО ПОЛНОЙ УСТАНОВКИ", 17, kStop, 700);
-    TWrap(dc, 40, 318, s_updArmed ? L"Перезагрузите ГУ (зажмите крутилку громкости на 10 с): установка пройдёт при загрузке."
-                                  : L"После «Обновить» перезагрузите ГУ (крутилка громкости 10 с): установка до запуска VestaHome.",
-          13, kDim, 400, 720, 2, 18);
     Button(dc, 40, 338, 260, 56, L"Проверить снова", s_upd.state == 1 || s_updArmed ? B_DIS : B_N, IC_REFRESH, 15, 26,
            A_UPDCHECK);
     Button(dc, 316, 338, 444, 56, L"Обновить", ready ? B_SEL : B_DIS, IC_DOWN, 15, 26, A_UPDGO);

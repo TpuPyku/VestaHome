@@ -380,14 +380,14 @@ static void ScrExit(HDC dc)
         T(dc, kSheetInX, top + 92, s_status[0] ? s_status : L"выключаю службы VestaHome…", 20, kText, 400, AL_START,
           kSheetInW);
         wchar_t then[96];
-        _snwprintf(then, 96, L"Затем: %s — загрузится штатная.", kOffOn);
+        _snwprintf(then, 96, L"%s.", kOffOn);
         then[95] = 0;
         T(dc, kSheetInX, top + 136, then, 15, kMuted, 400, AL_START, kSheetInW);
         return;
     }
     Ico(dc, IC_POWER, kSheetInX, top + 14, 48, kText);
     T(dc, kSheetInX + 60, top + 48, L"VestaHome", 24, kText, 700, AL_START, 600);
-    T(dc, kSheetInX, top + 88, L"Свернуть — останется позади.  Штатная — перезагрузка в штатную.  Выход — закроется.",
+    T(dc, kSheetInX, top + 88, L"«Штатная» перезагрузит ГУ в штатную оболочку.",
       15, kMuted, 400, AL_START, kSheetInW);
     int w = (kSheetInW - 3 * kSheetGap) / 4;
     Button(dc, kSheetInX, kSheetBtnY, w, kSheetBtnH, L"Отмена", B_N, IC_NONE, 16, 0, A_BACK);
@@ -463,7 +463,7 @@ static void VolumePanel(HDC dc)   // at (150, 150), 500 x 180: its own window's 
         R(dc, 182 + i * 15, 300 - h, 10, h, 2, i < lit ? kOrange : kLine);
     }
     if (!have)
-        T(dc, 182, 316, L"MCU ещё не присылал громкость (нужен загрузчик)", 13, kDim, 400);
+        T(dc, 182, 316, L"громкость ещё не известна", 13, kDim, 400);
 }
 
 static void ScrVolume(HDC dc)

@@ -1448,8 +1448,8 @@ static void DrawApps(HDC dc)
     Button(dc, 430, 60, 170, 44, L"Изменить", s_editMode ? B_SEL : B_N, IC_EDIT, 16, 24, A_EDITMODE);
     Button(dc, 612, 60, 172, 44, L"Диспетчер", B_N, IC_TASKS, 16, 24, A_SCREEN, S_TASKS);
     if (s_editMode && s_appCount > 0) {
-        T(dc, 24, 80, L"Нажмите ярлык — изменить", 13, kMuted, 400, AL_START, 396);
-        T(dc, 24, 98, L"Тяните — переставить, к краю — на другую страницу", 13, kMuted, 400, AL_START, 396);
+        T(dc, 24, 80, L"Нажмите ярлык, чтобы изменить", 13, kMuted, 400, AL_START, 396);
+        T(dc, 24, 98, L"Тяните ярлык, чтобы переставить", 13, kMuted, 400, AL_START, 396);
     }
     int first = s_page * kAppsPerPage;
     int tiles = s_appCount + (s_appCount < kMaxApps ? 1 : 0);

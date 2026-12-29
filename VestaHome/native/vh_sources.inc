@@ -407,7 +407,7 @@ static void ScrVideoPlay(HDC dc)
           AL_MID, 720);
     } else if (s_vidMoving) {
         T(dc, 400, 210, L"В движении — пауза", 22, kText, 700, AL_MID, 720);
-        T(dc, 400, 244, L"Картинка вернётся на остановке (или включите её в настройках видео)", 16, kMuted, 400,
+        T(dc, 400, 244, L"Картинка вернётся на остановке", 16, kMuted, 400,
           AL_MID, 720);
     }
     Dock(dc);

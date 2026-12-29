@@ -304,7 +304,7 @@ static void VhDo(int act, const wchar_t* who)
         return;
     }
     BtCmdText(BT_CMD_VOICEDIAL, L"1");
-    wcscpy(s_status, L"помощник телефона: команда послана — говорите");
+    wcscpy(s_status, L"говорите");
     VLog(L"помощник телефона: голосовой набор (Hf_VoiceDial) послан (%s)", who);
 }
 
