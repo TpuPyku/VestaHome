@@ -31,10 +31,12 @@ int main()
     Check(UpdGoWhat(0, false, true) == UPDGO_NONE, "the same VestaHome, no set: nothing");
     Check(UpdGoWhat(-1, false, true) == UPDGO_NONE, "an older VestaHome, no set: nothing");
     // opened by itself when a card is put in: not for a set older than mine (vhcan21 17.12: a 14.12 set offered to 16.12)
-    Check(UpdAutoOffer(UPDGO_ALL, 1), "put in: a newer VestaHome - offered");
-    Check(UpdAutoOffer(UPDGO_SET, 0), "put in: a set, its VestaHome the same - offered");
-    Check(!UpdAutoOffer(UPDGO_SET, -1), "put in: a set, its VestaHome older - not offered (by hand still)");
-    Check(!UpdAutoOffer(UPDGO_NONE, 1), "put in: nothing to put - not offered");
+    Check(UpdAutoOffer(UPDGO_ALL, 1, false), "put in: a newer VestaHome - offered");
+    Check(UpdAutoOffer(UPDGO_SET, 0, false), "put in: a set, its VestaHome the same - offered");
+    Check(!UpdAutoOffer(UPDGO_SET, -1, false), "put in: a set, its VestaHome older - not offered (by hand still)");
+    Check(!UpdAutoOffer(UPDGO_NONE, 1, false), "put in: nothing to put - not offered");
+    Check(!UpdAutoOffer(UPDGO_SET, 0, true), "put in again: the same set, VestaHome the same - not offered (VL18)");
+    Check(UpdAutoOffer(UPDGO_ALL, 1, true), "put in again: a newer VestaHome - offered");
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

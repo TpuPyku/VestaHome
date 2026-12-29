@@ -165,6 +165,14 @@ static void TestTexts()
     Check(UpdSetText(res, out, 200) && !wcscmp(out, L"?"), "nothing said: ?");
     DeleteFile(res);
     Check(!UpdSetText(res, out, 200), "no set's outcome: false");
+    Path(res, s_root, L"VestaBundle.seen");
+    Check(!UpdSeen(res, "261228-e7be"), "no set offered yet");
+    UpdSeenPut(res, "261228-e7be");
+    Check(UpdSeen(res, "261228-e7be") && !UpdSeen(res, "261229-e82f") && !UpdSeen(res, "261228-e7b"), "that set seen, no other");
+    UpdSeenPut(res, "261229-e82f");
+    Check(UpdSeen(res, "261229-e82f") && !UpdSeen(res, "261228-e7be"), "the last one kept");
+    Check(!UpdSeen(res, ""), "no set: not seen");
+    DeleteFile(res);
 }
 
 static void TestThread()

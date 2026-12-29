@@ -32,6 +32,10 @@ int  UpdArmAsk(const wchar_t* exe, bool* started, bool* finished, DWORD* code);
 // then job. false: not written (setOnly deleted).
 bool UpdJobPut(const UpdState* u, int go, const wchar_t* job, const wchar_t* setOnly);
 
+// The set offered by itself last (its version in a small file on the unit): not opened for it again (UpdAutoOffer)
+bool UpdSeen(const wchar_t* file, const char* set);
+void UpdSeenPut(const wchar_t* file, const char* set);
+
 // The outcomes the installer left (UTF-16 "ok|fail\n<version>\n<what>"), as the screen shows them; false - no file
 bool UpdLastText(const wchar_t* res, wchar_t* out, int cap);   // the last update's
 bool UpdSetText(const wchar_t* res, wchar_t* out, int cap);    // the set's (its lines as one)

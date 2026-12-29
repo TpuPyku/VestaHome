@@ -41,9 +41,10 @@ static int UpdGoWhat(int cmp, bool set, bool setOnly)
 
 // The update screen opened by itself when a card is put in (UpdTaken): what "Обновить" puts (go), the card's VestaHome against
 // mine (cmp) - not for a set older than mine: a stale card's (vhcan21 2026-12-17: the 14.12 set, never "installed" as
-// a set - VestaHome put by its installer -, offered to 16.12); "О системе" still shows it
-static bool UpdAutoOffer(int go, int cmp)
+// a set - VestaHome put by its installer -, offered to 16.12); "О системе" still shows it. seen: this set offered already with VestaHome the same
+// (VL18 2026-12-29: VestaHome up to date, the set not marked installed on the card - offered at each card put in)
+static bool UpdAutoOffer(int go, int cmp, bool seen)
 {
-    return go != UPDGO_NONE && cmp >= 0;
+    return go != UPDGO_NONE && (cmp > 0 || (cmp == 0 && !seen));
 }
 #endif

@@ -160,6 +160,17 @@ bool UpdJobPut(const UpdState* u, int go, const wchar_t* job, const wchar_t* set
     return ok;
 }
 
+bool UpdSeen(const wchar_t* file, const char* set)
+{
+    char t[33];
+    return set[0] && FileRead(file, t, sizeof(t)) > 0 && !strcmp(t, set);
+}
+
+void UpdSeenPut(const wchar_t* file, const char* set)
+{
+    FileWrite(file, set, (int)strlen(set));
+}
+
 // An outcome the installer left: r holds it, ver and why point into it (NULL none); false - no file.
 static bool ResRead(const wchar_t* path, wchar_t* r, int cap, wchar_t** ver, wchar_t** why)
 {

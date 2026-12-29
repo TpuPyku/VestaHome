@@ -21,6 +21,8 @@ static const wchar_t kSetRes[] = L"\\SDMMC\\VestaBundle.res";
 static const wchar_t kLoader[] = L"\\ResidentFlash\\navigation\\app\\G3NavHMI.exe";   // VestaStub on the unit
 static const wchar_t kSetOnly[] = L"\\SDMMC\\VestaBundle.only";   // the set's version: its programs alone (UPDGO_SET)
 
+static const wchar_t kSetSeen[] = L"\\SDMMC\\VestaBundle.seen";   // the set offered at a card put in (UpdSeen)
+
 static UpdState      s_upd;
 static wchar_t       s_updLast[200];   // the last update's outcome (VestaUpdate.res), "" none
 static wchar_t       s_setLast[600];   // the set's outcome (VestaBundle.res), "" none
@@ -78,10 +80,12 @@ static void UpdTaken()   // WM_APP_UPDATE: the look is done
     char what[64];
     _snprintf(what, 63, "%s|%s", s_upd.ver, s_upd.set);
     what[63] = 0;
-    bool offer = s_updAuto && UpdAutoOffer(UpdWhat(), UpdVsMine()) && s_screen != S_UPDATE && strcmp(what, s_updOffered);
+    bool offer = s_updAuto && UpdAutoOffer(UpdWhat(), UpdVsMine(), UpdSeen(kSetSeen, s_upd.set)) && s_screen != S_UPDATE && strcmp(what, s_updOffered);
     s_updAuto = false;
     if (offer) {
         strcpy(s_updOffered, what);
+        if (UpdVsMine() == 0)   // (VestaHome the same: this set is offered once, "О системе" shows it still)
+            UpdSeenPut(kSetSeen, s_upd.set);
         VLog(L"обновление: вставлена карта с %S - экран обновления открыт", what);
     }
     if (s_setShow || offer) {   // the set just installed: its outcome on the screen, once; or the card's offer
@@ -131,7 +135,7 @@ static int UpdArmAskShown()
     bool started, finished;
     DWORD code;
     int what = UpdArmAsk(s_upd.exe, &started, &finished, &code);
-    VLog(L"обновление: установщик vh-arm - %s, код %u -> %d", started ? (finished ? L"ответил" : L"не ответил за 90 с")
+    VLog(L"обновление: установщик vh-arm - %s, код %u -> %d", started ? (finished ? L"ответил" : L"90 с без ответа")
                                                              : L"не запустился", (unsigned)code, what);
     return what;
 }
