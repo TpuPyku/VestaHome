@@ -65,7 +65,7 @@ PARTS = (
                  (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs', 'NES'), 'SDMemory\\ROMs\\NES', ('240pee.nes', 'thwaite.nes', 'nova.nes')),
                  (os.path.join(ROOT, 'RetroCE', 'RetroCE', 'ROMs', 'SEGA'), 'SDMemory\\ROMs\\SEGA',
                   ('240pSuite.bin', 'minesweeper.bin', 'paper-io.bin', 'dragon_blaster.sms')))),
-    ('boomboxce', ((os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), VHC + 'VHPlugins\\BoomboxCE', ('BoomboxCE.exe', 'Skin')),
+    ('boomboxce', ((os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), VHC + 'VHPlugins\\BoomboxCE', ('BoomboxCE.exe', 'ondemand.txt', 'Skin')),
                    (os.path.join(ROOT, 'BoomboxCE', 'third_party', 'bass-ce'), VHC + 'VHPlugins\\BoomboxCE\\bass',
                     ('bass.dll', 'bass_aac.dll', 'bassflac.dll', 'bassalac.dll', 'bassopus.dll', 'basswv.dll',
                      'bass_mpc.dll', 'tags.dll')))),

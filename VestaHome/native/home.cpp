@@ -370,6 +370,9 @@ static const wchar_t* kMonths[12] = { L"января", L"февраля", L"ма
                                       L"июля", L"августа", L"сентября", L"октября", L"ноября", L"декабря" };
 static const wchar_t* kDays[7] = { L"воскресенье", L"понедельник", L"вторник", L"среда", L"четверг",
                                    L"пятница", L"суббота" };
+static const wchar_t* kMonths3[12] = { L"янв", L"фев", L"мар", L"апр", L"мая", L"июн",
+                                       L"июл", L"авг", L"сен", L"окт", L"ноя", L"дек" };
+static const wchar_t* kDays2[7] = { L"Вс", L"Пн", L"Вт", L"Ср", L"Чт", L"Пт", L"Сб" };   // (the top bar's date)
 
 // Night mode only dims the menu: colours lose a third of their brightness.
 static COLORREF C(COLORREF c)

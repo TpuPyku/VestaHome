@@ -948,8 +948,7 @@ static void DrawHome(HDC dc)
     SYSTEMTIME t;
     GetLocalTime(&t);
     wchar_t s[48];
-    _snwprintf(s, 48, L"%s, %d %s", kDays[t.wDayOfWeek % 7], t.wDay, kMonths[(t.wMonth + 11) % 12]);
-    CharUpperBuff(s, 1);
+    _snwprintf(s, 48, L"%s, %d %s", kDays2[t.wDayOfWeek % 7], t.wDay, kMonths3[(t.wMonth + 11) % 12]);
     Frame(dc, s);
     WgPlace at[kWgMax];
     int pages = HomeLayout(at);

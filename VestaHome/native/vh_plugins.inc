@@ -32,7 +32,9 @@ struct Plugin {
     HWND       hwnd;                                       // its window (0 - not connected)
     bool       off;                                        // switched off: not started with VestaHome
     bool       met;                                        // it was connected since VestaHome started
+    bool       lazy;                                       // ondemand.txt: started only by its tile or widget
     DWORD      startTick;                                  // started by its tile: opened once connected (plugpage.h)
+    int        startScreen;                                //  - if this screen of ours is still shown
     Icon       icon;                                       // its tile's, kept while it is not connected
     int        sub;                                        // subscribed: 1 gps, 2 car, 4 media, 8 night, 16 keys
     int        minS1;                                      // its own screen + 1 it went back from with "back min=1"
@@ -565,7 +567,7 @@ static void PlugWgRefs()   // VestaHome's own OBD2 widgets, then the connected a
         s_pwRef[s_pwCount].k = (unsigned char)s_pwCount;
     }
     for (int i = 0; i < s_plugN; i++)
-        for (int k = 0; s_plug[i].hwnd && k < s_plug[i].nw && s_pwCount < s_obdWgN + kWgPlug; k++) {
+        for (int k = 0; (s_plug[i].hwnd || (s_plug[i].lazy && !s_plug[i].off)) && k < s_plug[i].nw && s_pwCount < s_obdWgN + kWgPlug; k++) {
             s_pwRef[s_pwCount].p = (unsigned char)i;
             s_pwRef[s_pwCount++].k = (unsigned char)k;
         }
@@ -642,6 +644,9 @@ static void PlugWgCompact(Plugin& p)   // the ones taken away (widget.del) out o
     }
 }
 
+static int s_pwPage = -1;   // the home page to come back to: an on-demand add-on's hello takes its widget off for a moment,
+                            // the last page with it
+
 // Declared or taken away since: the list again (their state kept first, the taken away ones' places stay in the texts)
 static void PlugWgRebuild()
 {
@@ -650,6 +655,9 @@ static void PlugWgRebuild()
     for (int i = 0; i < s_plugN; i++)
         PlugWgCompact(s_plug[i]);
     PlugWgRefresh();
+    if (s_pwPage >= 0)
+        s_homePage = s_pwPage;   // (DrawHome keeps it within the pages)
+    s_pwPage = -1;
     if (IsWindowVisible(s_wnd) && (s_screen == S_HOME || s_screen == S_WGEDIT || s_screen == S_SET_HOME))
         Redraw();
 }
@@ -663,6 +671,9 @@ static void PwRedraw(const PlugWidget* g)   // its new values: only its rectangl
 }
 
 static bool PlugWgTapKey(const wchar_t* key, int rx, int ry);   // (below)
+static bool PlugStart(Plugin& p);
+static PlugWidget* PlugWgNew(Plugin& p, const wchar_t* id);
+static void PlugWidgetSet(PlugWidget& g, const wchar_t* cmd);
 
 // (rx, ry: the tap from the widget's corner; -1000 none - a list's)
 static bool PlugWidgetTap(const UserWg& u, int rx, int ry)   // OSMapsCE's map widget tapped (its key "p:"); false - not an add-on's
@@ -721,7 +732,7 @@ static bool PlugWgTapKey(const wchar_t* key, int rx, int ry)
             RunApp(NaviApp());
         return true;
     }
-    if (!p)
+    if (!p || (p->lazy && PlugStart(*p)))
         return true;
     for (int k = 0; k < p->nw; k++)
         if (!p->wg[k].gone && !wcscmp(p->wg[k].key, key)) {
@@ -840,18 +851,68 @@ static bool PlugRun(const Plugin& p)   // its program started (it connects by it
     _snwprintf(exe, MAX_PATH, L"%s%s.exe", p.dir, p.id);
     exe[MAX_PATH - 1] = 0;
     PROCESS_INFORMATION pi;
+    wchar_t args[MAX_PATH + 8];   // (on demand: "/vh" - its window hidden until we open its screen)
 #ifdef UNDER_CE
-    bool ok = CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi) != 0;
+    wcscpy(args, L"/vh");
+    bool ok = CreateProcess(exe, p.lazy ? args : NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi) != 0;
 #else
     STARTUPINFO si;
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
-    bool ok = CreateProcess(exe, NULL, NULL, NULL, FALSE, 0, NULL, p.dir, &si, &pi) != 0;
+    _snwprintf(args, MAX_PATH + 8, L"\"%s\" /vh", exe);
+    bool ok = CreateProcess(exe, p.lazy ? args : NULL, NULL, NULL, FALSE, 0, NULL, p.dir, &si, &pi) != 0;
 #endif
     if (!ok)
         return false;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+    return true;
+}
+
+// ondemand.txt in an add-on's folder (the user 2026-12-29: BoomboxCE started with VestaHome, its window flashed): it is
+// not started with us, only by its tile or widget. The file, UTF-8: "name=" and "icon=" of its tile, and its "widget"
+// commands as shown while it does not run (plugin-api.md 1). Read again when it ends.
+static void PlugLazyRead(Plugin& p)
+{
+    wchar_t path[MAX_PATH], id[24];
+    _snwprintf(path, MAX_PATH, L"%sondemand.txt", p.dir);
+    path[MAX_PATH - 1] = 0;
+    wchar_t* text = p.dir[0] ? ReadText(path) : NULL;
+    p.lazy = text != NULL;
+    for (wchar_t* l = text; l;) {
+        wchar_t* end = wcspbrk(l, L"\r\n");
+        if (end)
+            *end = 0;
+        if (!wcsncmp(l, L"addon\t", 6)) {
+            VhapField(l, L"name", p.name, 48);
+            p.icon = VhapField(l, L"icon", id, 24) ? PlugIcon(id) : IC_PLUGIN;
+        } else if (!wcsncmp(l, L"widget\t", 7) && VhapField(l, L"id", id, 24)) {
+            PlugWidget* g = PlugWgNew(p, id);
+            if (g)
+                PlugWidgetSet(*g, l);
+        }
+        l = end ? end + 1 : NULL;
+    }
+    free(text);
+    p.met = p.met || p.lazy;   // (its tile starts it: plugpage.h)
+}
+
+static bool PlugStart(Plugin& p)   // by its tile or widget; true - started or starting, false - it runs (or can't be)
+{
+    if (p.hwnd && !IsWindow(p.hwnd))
+        p.hwnd = NULL;
+    if (PlugTileWaits(p.startTick, GetTickCount()))   // (starting: a second tap would start another copy)
+        return true;
+    if (!PlugTileStarts(p.hwnd != NULL, p.off, p.met, p.dir[0] != 0))
+        return false;
+    bool ok = PlugRun(p);
+    VLog(L"дополнение: %s не работало - %s", p.id, ok ? L"запущено" : L"не запустилось");
+    _snwprintf(s_status, 96, ok ? L"%s запускается…" : L"%s не запускается", p.name);
+    s_status[95] = 0;
+    if (ok) {
+        p.startTick = GetTickCount() | 1;
+        p.startScreen = s_screen;
+    }
     return true;
 }
 
@@ -862,25 +923,17 @@ static void PlugTileTap(int i)
     if (i < 0 || i >= s_plugN)
         return;
     Plugin& p = s_plug[i];
-    if (p.hwnd && !IsWindow(p.hwnd))
-        p.hwnd = NULL;
-    int t = PlugTileOf(p);
-    if (PlugTileWaits(p.startTick, GetTickCount()))   // (starting: a second tap would start another copy)
+    if (PlugStart(p))
         return;
-    if (PlugTileStarts(p.hwnd != NULL, p.off, p.met, p.dir[0] != 0)) {
-        bool ok = PlugRun(p);
-        VLog(L"дополнение: %s не работало - %s", p.id, ok ? L"запущено заново" : L"не запустилось");
-        _snwprintf(s_status, 96, ok ? L"%s запускается…" : L"%s не запускается", p.name);
-        s_status[95] = 0;
-        if (ok)
-            p.startTick = GetTickCount() | 1;
-    } else if (t == kPlugTileSettings)
+    int t = PlugTileOf(p);
+    if (t == kPlugTileSettings)
         Go(S_SET_PLUGINS, true);
     else
         PlugOpen(s_plug[i], t);
 }
 
-// Once a second: an add-on started by its tile has connected and declared its screen - opened, if the page is still shown
+// Once a second: an add-on started by its tile or widget has connected and declared its screen - opened, if ours is
+// still the one it was started from
 static void PlugStartTick()
 {
     for (int i = 0; i < s_plugN; i++) {
@@ -890,8 +943,10 @@ static void PlugStartTick()
                              (t == kPlugTileSettings || (p.sc[t].own && !p.sc[t].win))))
             continue;
         p.startTick = 0;
-        if (t != kPlugTileSettings && s_screen == S_PLUGINS && IsWindowVisible(s_wnd))
+        if (t != kPlugTileSettings && s_screen == p.startScreen && IsWindowVisible(s_wnd)) {
+            s_status[0] = 0;   // ("запускается…")
             PlugOpen(p, t);
+        }
     }
 }
 
@@ -1468,6 +1523,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         p->icon = IC_PLUGIN;
         p->minS1 = 0;
         bool had = p->nw > 0;
+        if (p->lazy)
+            s_pwPage = s_homePage;
         PlugWgDrop(*p);   // (declared again after each hello)
         p->ns = 0;
         if (had)
@@ -1567,6 +1624,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         p->hwnd = NULL;
         p->ns = 0;
         p->minS1 = 0;
+        if (p->lazy && !s_quitting)
+            PlugLazyRead(*p);   // (its widgets again, as while it does not run)
         if (!s_quitting)   // (at the exit: no rescan - it would start the widgets' fetch)
             UserWidgetsScan();
         if (s_screen == S_PLUGIN && s_plugCur == (int)(p - s_plug))
@@ -1790,8 +1849,11 @@ static void PluginsIn(const wchar_t* dir)
         s_plugN++;
         _snwprintf(off, MAX_PATH, L"%sdisabled", p.dir);
         p.off = GetFileAttributes(off) != 0xFFFFFFFF;
-        if (p.off)
+        PlugLazyRead(p);
+        if (p.off || p.lazy) {
+            VLog(L"дополнение: %s %s", exe, p.off ? L"выключено" : L"запускается по нажатию");
             continue;
+        }
         bool ok = PlugRun(p);
         VLog(L"дополнение: %s %s", exe, ok ? L"запущено" : L"не запустилось");
     } while (FindNextFile(f, &fd));
@@ -1853,7 +1915,8 @@ static void PlugSwitch(int i)   // "Add-ons": on / off (the file "disabled" in i
     if (p.off) {
         DeleteFile(off);
         p.off = false;
-        PlugRun(p);
+        if (!p.lazy)
+            PlugRun(p);
     } else {
         HANDLE h = CreateFile(off, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
         if (h != INVALID_HANDLE_VALUE)
@@ -1861,6 +1924,7 @@ static void PlugSwitch(int i)   // "Add-ons": on / off (the file "disabled" in i
         p.off = true;
         PlugSend(p, L"quit");
     }
+    s_pwDirty = s_pwDirty || p.lazy;   // (its widgets while it does not run: there or not)
     VLog(L"дополнение: %s %s", p.id, p.off ? L"выключено" : L"включено");
 }
 
@@ -1880,7 +1944,7 @@ static void ScrSetPlugins(HDC dc)
         int y = y0 + i * h, cy = y + (scroll ? kSetPad : 0);
         wchar_t sub[96];
         _snwprintf(sub, 96, L"%s%s%s", p.ver[0] ? p.ver : L"", p.ver[0] ? L" · " : L"",
-                   p.hwnd ? L"подключено" : p.off ? L"выключено" : L"не подключено");
+                   p.hwnd ? L"подключено" : p.off ? L"выключено" : p.lazy ? L"запускается по нажатию" : L"не подключено");
         SetRow(dc, y, p.name, sub, i == s_plugN - 1, A_NONE, 0, h);
         if (p.dir[0]) {   // the switch (s_on is for the fixed ones: drawn here)
             bool on = !p.off != Zone(678 - sx, cy + 2, 92, 52, A_PLUGON, i);

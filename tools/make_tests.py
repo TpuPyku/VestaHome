@@ -88,7 +88,7 @@ PLAN = (
          'doom1.wad')),
     # BoomboxCE: the music player (for co-authors since 2026-12-24; VestaHome's add-on when it runs - started by
     # hand from the card); its icons, and BASS for CE (ARM) from its third_party into bass\ beside it
-    (os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), r'SDCard\BoomboxCE', ('BoomboxCE.exe', 'Skin')),
+    (os.path.join(ROOT, 'BoomboxCE', 'BoomboxCE'), r'SDCard\BoomboxCE', ('BoomboxCE.exe', 'ondemand.txt', 'Skin')),
     (os.path.join(ROOT, 'BoomboxCE', 'third_party', 'bass-ce'), r'SDCard\BoomboxCE\bass',
         ('bass.dll', 'bass_aac.dll', 'bassflac.dll', 'bassalac.dll', 'bassopus.dll', 'basswv.dll', 'bass_mpc.dll',
          'tags.dll')),
