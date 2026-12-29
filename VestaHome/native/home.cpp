@@ -157,6 +157,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
 #include "wglayout.h"  // the main screen's widgets in their places
 #include "wggrid.h"    // ... on the free 6 x 4 grid (an ini of before taken over from wglayout's)
+#include "carry.h"     // a widget, a shortcut carried by the finger: the page turned at the edge, its place
 #include "webcover.h"  // a song's cover from the net (Bluetooth, the internet radio)
 #include "callwin.h"   // an incoming call over any program
 #include "tonequeue.h" // the call's tones (the keypad in a call) one at a time
@@ -458,6 +459,7 @@ static bool VhSeen()
 #include "vh_video.inc"
 #include "vh_sources.inc"
 #include "vh_speedcam.inc"
+#include "vh_carry.inc"
 #include "vh_apps.inc"
 #include "vh_tasks.inc"
 #include "vh_userwidgets.inc"
@@ -508,6 +510,25 @@ static void FingerDragBegin()
     }
 }
 
+// A widget or a shortcut carried (TIMER_CARRY): held at the screen's edge, the page turned.
+static void CarryTick()
+{
+    bool wg = s_screen == S_WGEDIT && s_edCarry >= 0 && !s_edSize, app = s_screen == S_APPS && s_appCarry >= 0;
+    if (!wg && !app) {
+        KillTimer(s_wnd, TIMER_CARRY);
+        return;
+    }
+    int was = s_edge.dir, dir = EdgeTurnAt(&s_edge, s_vt.x, wg && BarLeft() ? kEdBarRight : 0, 800, GetTickCount());
+    if (dir) {
+        if (wg)
+            s_edPage = ClampI(s_edPage + dir, 0, HomeEditPages() - 1);
+        else
+            AppCarryTurn(dir);
+    }
+    if (dir || s_edge.dir != was)
+        Redraw();
+}
+
 // The finger moved (its points filtered by vtouch): the balance point, a page or a list follows it
 static void FingerMove(int x, int y)
 {
@@ -536,6 +557,8 @@ static void FingerMove(int x, int y)
     if (HomeEditCarry())   // a widget carried / its corner pulled (arranging the main screen)
         return;
     if (st != VT_DRAG)
+        return;
+    if (AppCarry())   // a shortcut carried to another place ("Приложения", "Изменить")
         return;
     KillTimer(s_wnd, TIMER_WGHOLD);   // (a swipe is no hold)
     if (!s_drag && !s_listDrag)
@@ -653,6 +676,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == TIMER_VOLPOP) {
             VolPopTick();
+            return 0;
+        }
+        if (wp == TIMER_CARRY) {
+            CarryTick();
             return 0;
         }
         if (wp == TIMER_WGHOLD) {   // a finger held still on the main screen: arranging its widgets
@@ -1542,6 +1569,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
         s_lastTouch = GetTickCount();   // (also the finger's press: vtouch)
         SaverWake();   // (the saver "black": lit at the press, its tap closes it)
+        s_edCarry = s_appCarry = -1;   // (one left by a lost release)
         s_downX = (short)LOWORD(lp);
         s_downY = (short)HIWORD(lp);
         s_pressed = HitTest((short)LOWORD(lp), (short)HIWORD(lp));
@@ -1656,6 +1684,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (was >= 0 && s_btns[was].action == A_VSEEK) {   // the video's bar: the seek where the finger left it
             VidBarUp(dragged ? s_vt.x : s_vt.px);
+            Redraw();
+            return 0;
+        }
+        if (s_appCarry >= 0) {   // a shortcut put down
+            AppDrop();
             Redraw();
             return 0;
         }

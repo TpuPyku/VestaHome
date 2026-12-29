@@ -97,12 +97,11 @@ static void WgPlaceText(int id, wchar_t* out, int cap)
 }
 
 // ---- arranging (S_WGEDIT)
-enum { TIMER_WGHOLD = 48, kWgHoldMs = 1000, kWgEdPer = 10, kWgFlipMs = 800 };
+enum { TIMER_WGHOLD = 48, kWgHoldMs = 1000, kWgEdPer = 10, kEdBarRight = 94 };
 static WgBox s_edUndo[kWgMax];   // as it was when arranging began ("Как было")
 static bool  s_edUndoHide[kWgMax];
 static bool  s_edList;           // "Добавить": the list of all
 static int   s_edListPage;
-static DWORD s_edFlipTick;       // a widget carried to the screen's edge: the page turned then
 static int   s_edCarry = -1;     // the widget the finger carries (its corner: s_edSize), -1 none
 static bool  s_edSize;
 
@@ -184,8 +183,8 @@ static bool HomeEditTarget(bool size, int id, WgBox* to)
 }
 
 // The finger moved: a widget pressed (its body, its corner) is taken - carried from here on (the frames that follow
-// draw it under the finger, their buttons in another order: s_pressed off); the frame again; at the screen's left /
-// right edge the page turns (once a while). false: no widget taken.
+// draw it under the finger, their buttons in another order: s_pressed off); the frame again; held at the screen's left
+// / right edge it turns the page (CarryTick). false: no widget taken.
 static bool HomeEditCarry()
 {
     static int s_lx, s_ly;
@@ -196,11 +195,9 @@ static bool HomeEditCarry()
         s_edSize = s_btns[s_pressed].action == A_WGSIZE;
         s_pressed = -1;
         s_edMsg = NULL;
+        CarryStart();
     }
-    if (!s_edSize && (s_vt.x < 14 || s_vt.x > 786) && GetTickCount() - s_edFlipTick > kWgFlipMs) {
-        s_edFlipTick = GetTickCount();
-        s_edPage = ClampI(s_edPage + (s_vt.x < 14 ? -1 : 1), 0, HomeEditPages() - 1);
-    } else if (abs(s_vt.x - s_lx) < 3 && abs(s_vt.y - s_ly) < 3) {
+    if (abs(s_vt.x - s_lx) < 3 && abs(s_vt.y - s_ly) < 3) {
         return true;
     }
     s_lx = s_vt.x;
@@ -382,8 +379,10 @@ static void ScrHomeEdit(HDC dc)
         return;
     }
     T(dc, 24, 36, L"Расстановка виджетов", 20, kText, 700);
-    T(dc, 776, 34, s_edMsg ? s_edMsg : L"тяните виджет · угол — размер · × — скрыть", 13, s_edMsg ? kOrange : kMuted,
-      400, AL_END, 460);
+    T(dc, 776, 34, s_edMsg ? s_edMsg : L"тяните виджет, к краю — другая страница · угол — размер · × — скрыть", 13, s_edMsg ? kOrange : kMuted,
+      400, AL_END, 500);
     HomeEditGrid(dc);
+    if (s_edCarry >= 0 && !s_edSize)
+        CarryArrows(dc, BarLeft() ? kEdBarRight : 0, 170, s_edPage, pages);
     HomeEditBar(dc, s_edPage, pages);
 }

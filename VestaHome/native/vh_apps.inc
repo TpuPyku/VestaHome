@@ -1372,7 +1372,7 @@ static void AppIcon(HDC dc, const App& a, int x, int y, int size, bool d)
 // (the task manager) - the user 2026-11-19, variant B: in the top bar they hid its messages; then program tiles
 // 184 x 130, 4 x 2 per page, the last one "Add" as a dashed empty slot; in edit mode the tiles are framed orange and
 // open the editor. Page dots under the tiles.
-enum { kAppY = 112, kAppH = 130, kAppStep = 138 };
+enum { kAppY = 112, kAppH = 130, kAppStep = 138, kAppStepX = 194 };
 
 // A program's (or an add-on's) tile, 184 x kAppH: orange pressed, else the panel, every corner rounded alike (the
 // orange facet of the top right corner gone - the user 2026-12-01); outlined - the edit mode.
@@ -1381,15 +1381,83 @@ static void AppTile(HDC dc, int x, int y, bool d, bool outline)
     R(dc, x, y, 184, kAppH, 18, d ? kOrange : kPanel, d || !outline ? CLR_INVALID : kOrange);
 }
 
+// A shortcut carried in the edit mode (the user 2026-12-29): the list's order follows the finger - its place kept
+// dashed, the others make room; saved when put down.
+static int  s_appCarry = -1;        // its place in s_apps, -1 none
+static int  s_appCarryDx, s_appCarryDy;   // the finger in its tile
+static bool s_appMoved;
+
+static void AppCarryPlace()
+{
+    int to = SlotAt(s_vt.x, s_vt.y, 16, kAppY, kAppStepX, kAppStep, s_page, s_appCount);
+    if (to == s_appCarry)
+        return;
+    ItemMove(s_apps, sizeof(App), s_appCarry, to);
+    s_appCarry = to;
+    s_appMoved = true;
+}
+
+static bool AppCarry()   // the finger drags: a tile it began on is taken, then follows it; false: none
+{
+    if (s_appCarry < 0) {
+        if (s_screen != S_APPS || !s_editMode || s_pressed < 0 || s_btns[s_pressed].action != A_RUN)
+            return false;
+        s_appCarry = s_btns[s_pressed].arg;
+        s_appCarryDx = s_vt.px - s_btns[s_pressed].rc.left;
+        s_appCarryDy = s_vt.py - s_btns[s_pressed].rc.top;
+        s_appMoved = false;
+        s_pressed = -1;
+        if (s_waitApp >= 0)   // (the places change: no more waiting for a started program's window)
+            WaitStop();
+        CarryStart();
+    }
+    AppCarryPlace();
+    Redraw();
+    return true;
+}
+
+static int AppCarryPages() { return (s_appCount + kAppsPerPage - 1) / kAppsPerPage; }   // (not the "Add" tile's own)
+
+static void AppCarryTurn(int dir)
+{
+    int to = s_page + dir;
+    if (to < 0 || to >= AppCarryPages())
+        return;
+    s_page = to;
+    AppCarryPlace();
+}
+
+static void AppDrop()
+{
+    s_appCarry = -1;
+    if (s_appMoved && !SaveApps())
+        wcscpy(s_status, L"не удалось записать apps.txt");
+}
+
+static void AppFace(HDC dc, const App& a, int x, int y, bool d)   // a tile's icon and name
+{
+    AppIcon(dc, a, x + 60, y + 16, 64, d);
+    T(dc, x + 92, y + 110, a.exists ? a.name : L"нет файла", 15, d ? kInk : a.exists ? kMuted : kDim,
+      d ? 700 : 600, AL_MID, 168);
+}
+
 static void DrawApps(HDC dc)
 {
     Frame(dc, s_editMode ? L"Приложения · Изменение" : L"Приложения", A_BACK);
     Button(dc, 430, 60, 170, 44, L"Изменить", s_editMode ? B_SEL : B_N, IC_EDIT, 16, 24, A_EDITMODE);
     Button(dc, 612, 60, 172, 44, L"Диспетчер", B_N, IC_TASKS, 16, 24, A_SCREEN, S_TASKS);
+    if (s_editMode && s_appCount > 0) {
+        T(dc, 24, 80, L"Нажмите ярлык — изменить", 13, kMuted, 400, AL_START, 396);
+        T(dc, 24, 98, L"Тяните — переставить, к краю — на другую страницу", 13, kMuted, 400, AL_START, 396);
+    }
     int first = s_page * kAppsPerPage;
     int tiles = s_appCount + (s_appCount < kMaxApps ? 1 : 0);
     for (int k = 0; k < kAppsPerPage && first + k < tiles; k++) {
-        int i = first + k, x = 16 + (k % 4) * 194, y = kAppY + (k / 4) * kAppStep;
+        int i = first + k, x = 16 + (k % 4) * kAppStepX, y = kAppY + (k / 4) * kAppStep;
+        if (i == s_appCarry) {
+            DashRect(dc, x, y, 184, kAppH, 18, kOrange);
+            continue;
+        }
         if (i == s_appCount) {   // "Add"
             bool d = Zone(x, y, 184, kAppH, A_ADD);
             if (d)
@@ -1400,18 +1468,21 @@ static void DrawApps(HDC dc)
             T(dc, x + 92, y + 110, L"Добавить", 15, d ? kInk : kDim, 600, AL_MID);
             continue;
         }
-        const App& a = s_apps[i];
         bool d = Zone(x, y, 184, kAppH, A_RUN, i);
         AppTile(dc, x, y, d, s_editMode);
-        AppIcon(dc, a, x + 60, y + 16, 64, d);
-        T(dc, x + 92, y + 110, a.exists ? a.name : L"нет файла", 15, d ? kInk : a.exists ? kMuted : kDim,
-          d ? 700 : 600, AL_MID, 168);
+        AppFace(dc, s_apps[i], x, y, d);
     }
     if (s_appCount == 0) {
         EmptyList(dc, 16 + 194 + 8, kAppY + 38, 560, L"Список программ пуст",   // (right of the "Add" tile: over it
                   L"Нажмите «Добавить» или впишите программы в apps.txt");     // before - HU photo 2026-11-23)
     }
     PageDots(dc, s_page, AppsPages());
+    if (s_appCarry >= 0) {
+        int x = s_vt.x - s_appCarryDx, y = s_vt.y - s_appCarryDy;
+        AppTile(dc, x, y, false, true);
+        AppFace(dc, s_apps[s_appCarry], x, y, false);
+        CarryArrows(dc, 0, kAppY + 74, s_page, AppCarryPages());
+    }
 }
 
 static const wchar_t* kFieldCaption[4] = { L"Название", L"Программа", L"Параметры запуска", L"Иконка" };
