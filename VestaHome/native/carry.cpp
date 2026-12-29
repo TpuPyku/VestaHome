@@ -2,16 +2,21 @@
 #include <string.h>
 #include "carry.h"
 
-void EdgeTurnStart(EdgeTurn* e)
+static int EdgeOf(int x, int lo, int hi)
+{
+    return x < lo + kEdgeZone ? -1 : x > hi - kEdgeZone ? 1 : 0;
+}
+
+void EdgeTurnStart(EdgeTurn* e, int x, int lo, int hi)
 {
     e->dir = 0;
     e->due = 0;
-    e->out = false;
+    e->out = !EdgeOf(x, lo, hi);
 }
 
 int EdgeTurnAt(EdgeTurn* e, int x, int lo, int hi, unsigned long now)
 {
-    int dir = x < lo + kEdgeZone ? -1 : x > hi - kEdgeZone ? 1 : 0;
+    int dir = EdgeOf(x, lo, hi);
     if (!dir)
         e->out = true;
     if (!e->out)

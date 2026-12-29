@@ -187,7 +187,6 @@ static bool HomeEditTarget(bool size, int id, WgBox* to)
 // / right edge it turns the page (CarryTick). false: no widget taken.
 static bool HomeEditCarry()
 {
-    static int s_lx, s_ly;
     if (s_edCarry < 0) {
         if (s_pressed < 0 || (s_btns[s_pressed].action != A_WGGRAB && s_btns[s_pressed].action != A_WGSIZE))
             return false;
@@ -195,14 +194,10 @@ static bool HomeEditCarry()
         s_edSize = s_btns[s_pressed].action == A_WGSIZE;
         s_pressed = -1;
         s_edMsg = NULL;
-        CarryStart();
+        CarryStart(BarLeft() ? kEdBarRight : 0);
     }
-    if (abs(s_vt.x - s_lx) < 3 && abs(s_vt.y - s_ly) < 3) {
-        return true;
-    }
-    s_lx = s_vt.x;
-    s_ly = s_vt.y;
-    Redraw();
+    if (CarryMoved())
+        Redraw();
     return true;
 }
 
@@ -383,6 +378,6 @@ static void ScrHomeEdit(HDC dc)
       400, AL_END, 500);
     HomeEditGrid(dc);
     if (s_edCarry >= 0 && !s_edSize)
-        CarryArrows(dc, BarLeft() ? kEdBarRight : 0, 170, s_edPage, pages);
+        CarryArrows(dc, 170, s_edPage, pages);
     HomeEditBar(dc, s_edPage, pages);
 }

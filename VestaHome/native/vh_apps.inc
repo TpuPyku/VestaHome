@@ -1409,10 +1409,11 @@ static bool AppCarry()   // the finger drags: a tile it began on is taken, then 
         s_pressed = -1;
         if (s_waitApp >= 0)   // (the places change: no more waiting for a started program's window)
             WaitStop();
-        CarryStart();
+        CarryStart(0);
     }
     AppCarryPlace();
-    Redraw();
+    if (CarryMoved())
+        Redraw();
     return true;
 }
 
@@ -1481,7 +1482,7 @@ static void DrawApps(HDC dc)
         int x = s_vt.x - s_appCarryDx, y = s_vt.y - s_appCarryDy;
         AppTile(dc, x, y, false, true);
         AppFace(dc, s_apps[s_appCarry], x, y, false);
-        CarryArrows(dc, 0, kAppY + 74, s_page, AppCarryPages());
+        CarryArrows(dc, kAppY + 74, s_page, AppCarryPages());
     }
 }
 

@@ -6,11 +6,11 @@
 
 enum { kEdgeZone = 40, kEdgeFirstMs = 450, kEdgeNextMs = 900 };
 
-// The finger at an edge: dir -1 / 1 (0 none), since when; out: it has been off the edges since the press (a thing
-// taken right at the edge does not turn the page at once).
+// The finger at an edge: dir -1 / 1 (0 none), since when; out: it was taken, or has been since, off the edges (a
+// thing taken right at the edge does not turn the page at once).
 struct EdgeTurn { int dir; unsigned long due; bool out; };
 
-void EdgeTurnStart(EdgeTurn* e);
+void EdgeTurnStart(EdgeTurn* e, int x, int lo, int hi);   // x: where it was taken
 // The finger at x now, the pages between lo and hi: the page to turn (-1, 1) - held there kEdgeFirstMs, then again
 // every kEdgeNextMs - or 0.
 int EdgeTurnAt(EdgeTurn* e, int x, int lo, int hi, unsigned long now);

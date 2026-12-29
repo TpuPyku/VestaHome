@@ -16,7 +16,7 @@ static void Check(bool ok, const char* what)
 static void TestEdge()
 {
     EdgeTurn e;
-    EdgeTurnStart(&e);
+    EdgeTurnStart(&e, 400, 0, 800);
     Check(EdgeTurnAt(&e, 400, 0, 800, 1000) == 0, "in the middle: nothing");
     Check(EdgeTurnAt(&e, 761, 0, 800, 1100) == 0 && e.dir == 1, "at the right edge: not at once");
     Check(EdgeTurnAt(&e, 770, 0, 800, 1549) == 0, "a moment short");
@@ -33,19 +33,22 @@ static void TestEdge()
 static void TestEdgeTaken()
 {
     EdgeTurn e;
-    EdgeTurnStart(&e);
+    EdgeTurnStart(&e, 20, 0, 800);
     Check(EdgeTurnAt(&e, 20, 0, 800, 0) == 0 && e.dir == 0 && EdgeTurnAt(&e, 20, 0, 800, 5000) == 0,
           "taken at the edge: no turn");
     EdgeTurnAt(&e, 60, 0, 800, 5100);
     EdgeTurnAt(&e, 20, 0, 800, 5200);
     Check(EdgeTurnAt(&e, 20, 0, 800, 5650) == -1, "gone and back: turns");
-    EdgeTurnStart(&e);
+    EdgeTurnStart(&e, 400, 0, 800);
+    EdgeTurnAt(&e, 780, 0, 800, 0);
+    Check(EdgeTurnAt(&e, 780, 0, 800, 450) == 1, "taken in the middle, first seen at the edge (a slow unit): turns");
+    EdgeTurnStart(&e, 300, 94, 800);
     EdgeTurnAt(&e, 300, 94, 800, 0);
     EdgeTurnAt(&e, 133, 94, 800, 10);
     Check(e.dir == -1, "the left edge right of the bar");
     EdgeTurnAt(&e, 134, 94, 800, 20);
     Check(e.dir == 0, "past its zone");
-    EdgeTurnStart(&e);
+    EdgeTurnStart(&e, 300, 0, 800);
     EdgeTurnAt(&e, 300, 0, 800, 0xFFFFFF00UL);
     EdgeTurnAt(&e, 790, 0, 800, 0xFFFFFF00UL);
     Check(EdgeTurnAt(&e, 790, 0, 800, 0xFFFFFFF0UL) == 0 && EdgeTurnAt(&e, 790, 0, 800, 0xC2UL) == 1,

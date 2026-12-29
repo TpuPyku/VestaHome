@@ -511,6 +511,7 @@ static void FingerDragBegin()
 }
 
 // A widget or a shortcut carried (TIMER_CARRY): held at the screen's edge, the page turned.
+static void FingerMove(int x, int y);
 static void CarryTick()
 {
     bool wg = s_screen == S_WGEDIT && s_edCarry >= 0 && !s_edSize, app = s_screen == S_APPS && s_appCarry >= 0;
@@ -518,7 +519,9 @@ static void CarryTick()
         KillTimer(s_wnd, TIMER_CARRY);
         return;
     }
-    int was = s_edge.dir, dir = EdgeTurnAt(&s_edge, s_vt.x, wg && BarLeft() ? kEdBarRight : 0, 800, GetTickCount());
+    if (GetTickCount() - s_vt.tRaw > 60)   // (a finger stopped sends no points: its last one again, or the smoothed
+        FingerMove(s_vt.pend ? s_vt.qx : s_vt.lx, s_vt.pend ? s_vt.qy : s_vt.ly);   // one stays short of the edge)
+    int was = s_edge.dir, dir = EdgeTurnAt(&s_edge, s_vt.x, s_carryLeft, 800, GetTickCount());
     if (dir) {
         if (wg)
             s_edPage = ClampI(s_edPage + dir, 0, HomeEditPages() - 1);
