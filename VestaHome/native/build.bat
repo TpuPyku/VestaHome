@@ -59,6 +59,10 @@ call "%~dp0test_canbuf.bat"
 if errorlevel 1 goto fail
 call "%~dp0test_sdprobe.bat"
 if errorlevel 1 goto fail
+call "%~dp0test_volchan.bat"
+if errorlevel 1 goto fail
+call "%~dp0test_instwait.bat"
+if errorlevel 1 goto fail
 call "%~dp0test_carry.bat"
 if errorlevel 1 goto fail
 if errorlevel 1 goto fail

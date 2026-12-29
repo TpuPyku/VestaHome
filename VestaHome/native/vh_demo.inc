@@ -257,6 +257,13 @@ static void DmExtKeyCall(int a, int b, int) { if (!b) DmKeyRun(a, true); }
 static void DmEq(int band, int v, int) { DmPost4((unsigned short)(0x3104 - band), 2, 0, v); }   // band 0 = high
 static void DmBalance(int a, int b, int) { DmPost4(0x3105, 3, 0, a, b); }
 static void DmVolume(int type, int v, int) { if (!type) DmPost4(0x3101, 3, 0, 0, v); }
+static int s_dmPhoneVol = 8;
+static void DmKnob(int v, bool phone)   // the volume's knob: the channel that sounds
+{
+    if (phone)
+        s_dmPhoneVol = v;
+    DmPost4(0x3101, 3, 0, phone, v);
+}
 static void DmMediaSrc(int, int, int) { DmPost4(0x4904, 2, 0, 6); }   // (5, 3): the media player
 static void DmInfoCall(int, int, int) { DmInfo(); }
 
@@ -429,6 +436,9 @@ static void DmCallSet(int state, const char* num)   // num NULL: the number kept
     }
     s.hfAudio = state == BT_CALL_ACTIVE;
     s.callTick = GetTickCount();
+    DmPost4(0x3101, 3, 0, 1, s_dmPhoneVol);   // (as the MCU: the phone's level in it, the source's after its end)
+    if (state == BT_CALL_NONE)
+        DmPost4(0x3101, 3, 0, 0, s_vol);
 }
 
 static void DmCallTime(int minAgo, char* out)   // "20261021T153000", minAgo before now

@@ -46,6 +46,7 @@
 #include "bootvid.h"     // the boot animation
 #include "stubhang.h"    // VestaHome alive but hung: ended, counted as a fall
 #include "panelstub.h"   // in place of the CAN panel's can_panel.exe
+#include "instwait.h"   // (VestaHome's native\: the installer waited for while it works)
 #include "clockfix.h"   // (VestaHome's native\: the MCU's clock without its date)
 #include "../../SPIPower/native/mcushm.h"   // VestaHome's ring of MCU messages (ShmPut)
 #include "../../SPIPower/native/mcucmd.h"   // VestaHome's MCU calls (CmdThread)
@@ -574,6 +575,7 @@ static void UpdateRun()
     ReadFile(f, t, sizeof(t) - 1, &n, NULL);
     CloseHandle(f);
     DeleteFile(job);   // (once)
+    WatchdogStart();   // (before the card is waited for: unfed from the start the MCU reset the unit in the middle - VL17, 2026-12-27)
     if (!UpdateJobParse(t, (int)n, hu, MAX_PATH, ver, 32, sha)) {
         UpdateResult(L"?", L"задание обновления повреждено");
         return;
@@ -587,20 +589,23 @@ static void UpdateRun()
         return;
     }
     Log(L"обновление до %s: %s vh-silent", wver, exe);
-    WatchdogStart();   // (the set takes a minute and more: unfed, the MCU reset the unit in the middle - VL17, 2026-12-27)
+    HANDLE step = InstStepEvent();
     HANDLE h = Start(exe, L"vh-silent");
     if (!h) {
         UpdateResult(wver, L"установщик не запустился");
         return;
     }
     DWORD code = 99;
-    if (WaitForSingleObject(h, 180000) == WAIT_TIMEOUT) {
+    DWORD t0 = GetTickCount();
+    if (!InstWait(h, step, 180000)) {   // (the set with DOOM on a slow card takes longer: ended only when it stands still)
         TerminateProcess(h, 3);
-        Log(L"обновление: установщик не закончил за 3 минуты - остановлен");
+        Log(L"обновление: установщик 3 минуты ничего не делает - остановлен");
     }
     GetExitCodeProcess(h, &code);
     CloseHandle(h);
-    Log(L"обновление: установщик закончил, код %u (0 - готово)", (unsigned)code);
+    if (step)
+        CloseHandle(step);
+    Log(L"обновление: установщик закончил за %u с, код %u (0 - готово)", (GetTickCount() - t0) / 1000, (unsigned)code);
 }
 
 // ---- the MCU's host (McuHost, in "G3NavHMI.exe /mcu")

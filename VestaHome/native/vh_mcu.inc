@@ -58,6 +58,7 @@ enum { kVolMax = 50, WP_MCU_VOLUME = 1, WP_MCU_MARK = 2, WP_MCU_TUNER = 3, WP_MC
 struct McuSound { int eq[3], bal, fad, loud; };   // VestaHome's units (-6..6, -8..8), 99 = not seen; loud -1 = not seen
 static McuSound s_mcuSnd = { { 99, 99, 99 }, 99, 99, -1 };
 static int      s_vol = -1, s_mute = -1, s_src = -1;
+static VolChan  s_volChan = { -1, false };   // the phone's level (volchan.h)
 static volatile LONG s_volPosted;
 
 static Tuner s_tun;
@@ -362,13 +363,16 @@ static void McuTake(const McuMsg& m)
             s_hvac.tick = GetTickCount();
     }
     bool volume = false, mark = false;
-    if (m.id == 0x3101 && p[1] == 0 && p[2] <= kVolMax) {
+    if (m.id == 0x3101 && p[2] <= kVolMax && p[1] == kVolSource) {
         volume = s_vol >= 0 && s_vol != p[2];
         if (s_vol != p[2])
             s_radioDirty = true;   // the cache in the ini
         if (volume)
             NaviVolSend(L"громкость сменилась");
         s_vol = p[2];
+        volume = VolChanTake(&s_volChan, p[1], p[2]) || volume;
+    } else if (m.id == 0x3101 && p[2] <= kVolMax) {
+        volume = VolChanTake(&s_volChan, p[1], p[2]);
     } else if (m.id == 0x3109) {
         volume = s_mute >= 0 && s_mute != (p[1] != 0);
         mark = s_mute == 0 && p[1] != 0;   // MUTE pressed: a mark in the records (the hardware key - an on-screen
@@ -526,6 +530,23 @@ static bool VolGet(int* vol, int* mute, int* src)
     LeaveCriticalSection(&s_mcuCs);
     s_volPosted = 0;
     return *vol >= 0;
+}
+
+// What the top bar and the volume's window show: as VolGet, in a call the phone's level with kVolSrcPhone for the source.
+static bool VolShown(int* vol, int* mute, int* src)
+{
+    bool have = VolGet(vol, mute, src);
+    EnterCriticalSection(&s_mcuCs);
+    VolChan c = s_volChan;
+    LeaveCriticalSection(&s_mcuCs);
+    BtState bt;
+    bool known = BtGet(&bt, NULL);
+    int line = known ? CallLine(bt.call[0], bt.call[1]) : BT_CALL_NONE;
+    if (!VolChanPhone(c, known, line != BT_CALL_NONE, line == BT_CALL_ACTIVE && bt.hfAudio == 0))
+        return have;
+    *vol = c.phone;
+    *src = kVolSrcPhone;
+    return true;
 }
 
 // Polls the ring 10 times a second. At the first look it takes what is there (up to 256 back): the climate and

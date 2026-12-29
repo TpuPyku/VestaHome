@@ -2334,6 +2334,7 @@ static void Now(wchar_t* s, int n)   // the clock: 24 h, or 12 h ("General -> Ti
 // A main screen may put one action button of its own before the marks (act). Demo: the Bluetooth mark opens
 // the incoming call window, the clock the volume window. VestaHome is closed from the settings' diagnostics.
 static bool VolGet(int* vol, int* mute, int* src);
+static bool VolShown(int* vol, int* mute, int* src);
 static bool CamChip(wchar_t* s, int n);
 static bool PlugCanBack();   // (vh_plugins.inc: an add-on screen under the one shown)
 static bool CamOver();
@@ -2500,7 +2501,7 @@ static void Frame(HDC dc, const wchar_t* title, Action back = A_BACK, Icon act =
     s_barDrawn = true;
     wchar_t s[40];
     {   // the volume (MCU, through the proxy): a speaker and the level, "–" before the first value; opens its window
-        bool have = VolGet(&vol, &mute, &src);
+        bool have = VolShown(&vol, &mute, &src);   // (in a call: the phone's)
         if (!have)
             wcscpy(s, L"–");
         else if (mute)

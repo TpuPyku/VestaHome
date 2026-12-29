@@ -5,6 +5,7 @@
 #include <string.h>
 #include "vupdate.h"   // VestaCore: the installer's version and signature, the job, the set
 #include "updarm.h"
+#include "instwait.h"
 #include "stubcan.h"
 
 // A small file whole, 0-ended (cap with the 0); its length, -1 none.
@@ -130,15 +131,18 @@ int UpdArmAsk(const wchar_t* exe, bool* started, bool* finished, DWORD* code)
 {
     wchar_t cmd[16] = L"vh-arm";
     PROCESS_INFORMATION pi;
+    HANDLE step = InstStepEvent();
     *started = CreateProcess(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi) != 0;
     *finished = false;
     *code = 2;
     if (*started) {
-        *finished = WaitForSingleObject(pi.hProcess, 90000) == WAIT_OBJECT_0;
+        *finished = InstWait(pi.hProcess, step, 90000);   // (the set checked: as long as it goes on)
         GetExitCodeProcess(pi.hProcess, code);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
+    if (step)
+        CloseHandle(step);
     return UpdArmWhat(*started, *finished, *code);
 }
 

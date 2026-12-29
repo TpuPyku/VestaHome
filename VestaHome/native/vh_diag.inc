@@ -444,8 +444,8 @@ static void VolumePanel(HDC dc)   // at (150, 150), 500 x 180: its own window's 
     // the MCU's volume of the current source, 0..30 as the shell's (30 bars, one a step), as it comes (the knob,
     // the wheel)
     int vol, mute, src;
-    bool have = VolGet(&vol, &mute, &src);
-    const wchar_t* name = src == 0 ? L"Громкость · Радио" : src == 6 || src == 7 ? L"Громкость · Медиа"
+    bool have = VolShown(&vol, &mute, &src);
+    const wchar_t* name = src == kVolSrcPhone ? L"Громкость · Телефон" : src == 0 ? L"Громкость · Радио" : src == 6 || src == 7 ? L"Громкость · Медиа"
                         : src == 9 ? L"Громкость · Bluetooth" : L"Громкость";
     Ico(dc, IC_VOL, 182, 182, 48, have && !mute ? kText : kDim);
     T(dc, 246, 216, name, 15, kMuted, 700);

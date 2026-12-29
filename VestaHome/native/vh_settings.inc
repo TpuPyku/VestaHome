@@ -243,6 +243,76 @@ static bool CfgBool(const wchar_t* v) { return v[0] == L'1' || !_wcsicmp(v, L"tr
 
 static void SaveCfg();
 
+static void CfgTmpPath(wchar_t* path)
+{
+    _snwprintf(path, MAX_PATH, L"%sVestaHome.tmp", s_dir);
+}
+
+// The access point's password kept beside the settings too (the user 2026-12-29: it kept changing, the phone had to be
+// told anew): the settings lost or VestaHome put in anew - the same password, not another one made.
+static void ApPassPath(wchar_t* path)
+{
+#ifdef UNDER_CE
+    wcscpy(path, L"\\SDMMC\\VestaHome.ap");
+#else
+    _snwprintf(path, MAX_PATH, L"%sVestaHome.ap", s_dir);
+#endif
+}
+
+static bool ApPassRead(wchar_t* pass, int cap)   // false: none kept (8..63 characters)
+{
+    wchar_t path[MAX_PATH];
+    ApPassPath(path);
+    DWORD size;
+    char* b = ReadAll(path, &size);
+    int n = b ? (int)size : 0;
+    bool ok = n >= 8 && n < cap;
+    for (int i = 0; ok && i < n; i++) {
+        ok = b[i] > ' ' && b[i] < 127;
+        pass[i] = (wchar_t)b[i];
+    }
+    if (ok)
+        pass[n] = 0;
+    free(b);
+    return ok;
+}
+
+static void ApPassKeep(const wchar_t* pass)   // written when another one or none is there
+{
+    wchar_t was[65], path[MAX_PATH];
+    if (ApPassRead(was, 65) && !wcscmp(was, pass))
+        return;
+    char t[65];
+    int n = WideCharToMultiByte(CP_ACP, 0, pass, -1, t, sizeof(t), NULL, NULL) - 1;
+    ApPassPath(path);
+    HANDLE h = n >= 8 ? CreateFile(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL) : INVALID_HANDLE_VALUE;
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    DWORD w;
+    WriteFile(h, t, n, &w, NULL);
+    FlushFileBuffers(h);
+    CloseHandle(h);
+}
+
+static void ApPassReady()   // at the start: the settings' own, else the kept one, else 8 digits made once
+{
+    if (!s_cfg.wifiApPass[0]) {
+        wchar_t kept[65];
+        bool have = ApPassRead(kept, 65);
+        if (have) {
+            wcscpy(s_cfg.wifiApPass, kept);
+        } else {
+            srand(GetTickCount() ^ (DWORD)(INT_PTR)s_wnd);
+            for (int i = 0; i < 8; i++)
+                s_cfg.wifiApPass[i] = (wchar_t)(L'0' + (rand() ^ (GetTickCount() >> i)) % 10);
+            s_cfg.wifiApPass[8] = 0;
+        }
+        VLog(have ? L"wifi: пароль точки доступа - прежний (в настройках его не было)" : L"wifi: пароль точки доступа создан");
+        SaveCfg();
+    }
+    ApPassKeep(s_cfg.wifiApPass);
+}
+
 static const wchar_t* ToneSlot(int i)   // a saved tone sequence (the keypad in a call), "" none
 {
     return s_cfg.tones[i];
@@ -745,6 +815,15 @@ static void LoadCfg()
     CfgPath(path);
     DWORD size;
     char* buf = ReadAll(path, &size);
+    if (buf && !size) {   // (emptied by a power cut)
+        free(buf);
+        buf = NULL;
+    }
+    if (!buf) {   // (the power cut between SaveCfg's two steps: the new file is whole, under its first name)
+        CfgTmpPath(path);
+        buf = ReadAll(path, &size);
+        VLog(buf ? L"настройки: VestaHome.ini нет - взят VestaHome.tmp" : L"настройки: VestaHome.ini нет - по умолчанию");
+    }
     if (!buf) {
         CfgNetMode();
         return;
@@ -1304,14 +1383,14 @@ static void SaveCfg()
     int len = WideCharToMultiByte(CP_UTF8, 0, text, -1, out, sizeof(out), NULL, NULL);
     wchar_t path[MAX_PATH], tmp[MAX_PATH];
     CfgPath(path);
-    _snwprintf(tmp, MAX_PATH, L"%sVestaHome.tmp", s_dir);
+    CfgTmpPath(tmp);
     HANDLE h = CreateFile(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     if (h == INVALID_HANDLE_VALUE)
         return;
     DWORD w;
-    bool ok = len > 1 && WriteFile(h, out, len - 1, &w, NULL);
+    bool ok = len > 1 && WriteFile(h, out, len - 1, &w, NULL) && w == (DWORD)len - 1 && FlushFileBuffers(h);
     CloseHandle(h);
-    if (ok) {
+    if (ok) {   // (on the disk before the old one goes: the ignition off is a power cut)
         DeleteFile(path);
         MoveFile(tmp, path);
     } else {

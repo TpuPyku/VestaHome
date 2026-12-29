@@ -106,6 +106,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "mdm.h"       // VestaModem: the operators' presets (Settings -> Network)
 #include "saverink.h"   // the screen saver's text dimmed at night (vh_diag.inc)
 #include "volpop.h"
+#include "volchan.h"
 #include "alertpop.h"
 #include "camdelay.h"
 #include "vhseen.h"     // VestaHome seen (drawn) with another program's small window in front
@@ -633,13 +634,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         GpsStartCore();
         McuStart();
         VLog(L"поток главный (окно): id %08X", (unsigned)GetCurrentThreadId());
-        if (!s_cfg.wifiApPass[0]) {   // the access point's password: 8 digits, made once
-            srand(GetTickCount() ^ (DWORD)(INT_PTR)hwnd);
-            for (int i = 0; i < 8; i++)
-                s_cfg.wifiApPass[i] = (wchar_t)(L'0' + (rand() ^ (GetTickCount() >> i)) % 10);
-            s_cfg.wifiApPass[8] = 0;
-            SaveCfg();
-        }
+        ApPassReady();
         WifiEnable(s_cfg.wifiOn);
         WifiApSetup(s_cfg.wifiApSsid, s_cfg.wifiApPass, false);   // (no automatic access point: the user 2026-11-08)
         WifiStart(hwnd, WM_APP_WIFI, VLog);
@@ -1469,7 +1464,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     s_muteWas = mu;
                 }
             }
-            VolPopNews(v, mu, src);
+            int pv, pmu, psrc;
+            VolShown(&pv, &pmu, &psrc);   // (in a call: the phone's level)
+            VolPopNews(pv, pmu, psrc);
             if (!IsWindowVisible(hwnd))
                 return 0;
             // no window by itself over our screens (the user 2026-11-04: it held the whole screen while up; the level
@@ -1756,8 +1753,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DemoRing();
         } else if (wp == VK_ADD || wp == VK_SUBTRACT) {   // the volume's knob
             int v, mu, src;
-            if (VolGet(&v, &mu, &src))
-                DmVolume(0, wp == VK_ADD ? v + 1 : v - 1, 0);
+            if (VolShown(&v, &mu, &src))
+                DmKnob(wp == VK_ADD ? v + 1 : v - 1, src == kVolSrcPhone);
         } else if (wp == VK_ESCAPE) {
             DestroyWindow(hwnd);
         }
