@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "obdtcp.h"
+#include "vsock.h"
 
 // One number of 1..maxDigits digits at *p, up to max; p moved past it
 static bool Num(const char** p, int maxDigits, unsigned long max, unsigned long* v)
@@ -92,7 +93,7 @@ static bool Wait(SOCKET s, bool write, int ms)   // readable (or writable) withi
     FD_SET(s, &f);
     FD_SET(s, &e);
     timeval tv = { ms / 1000, (ms % 1000) * 1000 };
-    return select(0, write ? NULL : &f, write ? &f : NULL, &e, &tv) > 0 && FD_ISSET(s, &f) && !FD_ISSET(s, &e);
+    return VSockSelect(write ? NULL : &f, write ? &f : NULL, &e, &tv) > 0 && FD_ISSET(s, &f) && !FD_ISSET(s, &e);
 }
 
 bool ObdTcpOpen(unsigned long ip, int port, int ms)
@@ -108,7 +109,7 @@ bool ObdTcpOpen(unsigned long ip, int port, int ms)
     a.sin_family = AF_INET;
     a.sin_port = htons((u_short)port);
     a.sin_addr.s_addr = htonl(ip);
-    if ((connect(s, (sockaddr*)&a, sizeof(a)) && WSAGetLastError() != WSAEWOULDBLOCK) || !Wait(s, true, ms)) {
+    if ((VSockConnect(s, (sockaddr*)&a, sizeof(a)) && WSAGetLastError() != WSAEWOULDBLOCK) || !Wait(s, true, ms)) {
         closesocket(s);
         return false;
     }
@@ -126,7 +127,7 @@ int ObdTcpRead(char* buf, int cap, int waitMs)
         return -1;
     if (!Wait(s_sock, false, waitMs))
         return 0;
-    int n = recv(s_sock, buf, cap, 0);
+    int n = VSockRecv(s_sock, buf, cap);
     if (n > 0)
         return n;
     ObdTcpClose();   // (0: the adapter closed it)
@@ -137,7 +138,7 @@ bool ObdTcpWrite(const char* p, int n)
 {
     DWORD t0 = GetTickCount();
     while (n > 0 && s_sock != INVALID_SOCKET && GetTickCount() - t0 < 2000) {
-        int k = send(s_sock, p, n, 0);
+        int k = VSockSend(s_sock, p, n);
         if (k > 0) {
             p += k;
             n -= k;

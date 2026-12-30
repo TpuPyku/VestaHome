@@ -26,6 +26,7 @@
 #endif
 #include "dialloc.h"    // its number as a local call; the modem ready to dial
 #include "vhttp.h"     // VestaCore's HTTP(S) client (HttpInit at the start)
+#include "vsock.h"     // VestaCore: the sockets' calls, a fault inside CE's stack caught
 #include "neterr.h"    // its errors' text
 #include "vhap.h"      // VestaCore: the add-ons' protocol
 #include "drawwhy.h"   // who asks for the full frames (the load line)

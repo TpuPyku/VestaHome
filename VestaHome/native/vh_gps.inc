@@ -1526,7 +1526,7 @@ static bool PanReach(const char* ip, int port)   // a TCP handshake to a number,
         sa.sin_addr.s_addr = inet_addr(ip);
         u_long nb = 1;
         ioctlsocket(s, FIONBIO, &nb);
-        if (connect(s, (sockaddr*)&sa, sizeof(sa)) == 0) {
+        if (VSockConnect(s, (sockaddr*)&sa, sizeof(sa)) == 0) {
             ok = true;   // connected at once
         } else if (WSAGetLastError() == WSAEWOULDBLOCK) {
             fd_set set, err;
@@ -1537,7 +1537,7 @@ static bool PanReach(const char* ip, int port)   // a TCP handshake to a number,
             timeval tv;
             tv.tv_sec = PAN_PROBE_SEC;
             tv.tv_usec = 0;
-            if (select(0, NULL, &set, &err, &tv) > 0 && FD_ISSET(s, &set)) {
+            if (VSockSelect(NULL, &set, &err, &tv) > 0 && FD_ISSET(s, &set)) {
                 int so = 0, len = sizeof(so);   // writable also when refused: the real answer is the error
                 if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&so, &len) == 0 && so == 0)
                     ok = true;
@@ -1552,7 +1552,7 @@ static bool PanReach(const char* ip, int port)   // a TCP handshake to a number,
 // handshake to it.
 static bool PanReachName(const char* host, int port)
 {
-    hostent* he = gethostbyname(host);
+    hostent* he = VSockHost(host);
     if (!he || he->h_addrtype != AF_INET || !he->h_addr_list[0])
         return false;
     in_addr a;
