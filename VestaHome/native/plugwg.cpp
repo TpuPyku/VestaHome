@@ -177,6 +177,24 @@ int PwY(float v, float lo, float hi, int top, int h)
     return top + h - (int)floor(Share(v, lo, hi) * h + 0.5f);
 }
 
+bool PwBtnBox(int w, int h, PwBox* b)
+{
+    bool row = h < kPwRowH;
+    b->r = w - (row ? 8 : 12);
+    b->l = b->r - kPwBtnW;
+    b->b = h - (row ? 8 : 12);
+    b->t = row ? 8 : b->b - 44;
+    return w >= 2 * kPwBtnW + 16;
+}
+
+bool PwBtnTap(int rx, int ry, int w, int h)
+{
+    PwBox b;
+    if (!PwBtnBox(w, h, &b) || rx < b.l - 8 || rx >= w || ry >= h)
+        return false;
+    return h < kPwRowH ? ry >= 0 : ry >= b.t - 8;
+}
+
 bool PwImageTap(int rx, int ry, int iw, int ih, int* x, int* y)
 {
     *x = rx - kPwImX;

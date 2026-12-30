@@ -39,5 +39,13 @@ bool PwImageTap(int rx, int ry, int iw, int ih, int* x, int* y);
 // The picture's size in a widget of w x h: what is left under its caption, 8 px around (16 x 16 at least).
 void PwImageSize(int w, int h, int* iw, int* ih);
 
+// The widget's button (btn=, API 7), in a w x h widget from its corner: at the right - one row high the whole height,
+// bigger at the bottom beside the text. False: too narrow, none. A tap at (rx, ry) on it (a finger's 8 px around it;
+// one row high - all of that side).
+struct PwBox { int l, t, r, b; };
+enum { kPwBtnW = 84, kPwRowH = 120 };              // (under kPwRowH high: a row of cells)
+bool PwBtnBox(int w, int h, PwBox* b);
+bool PwBtnTap(int rx, int ry, int w, int h);
+
 void PwNumText(float v, wchar_t* out, int cap);    // "7,4", "2566", "-40": one decimal at most, a comma
 void PwSpanText(int s, wchar_t* out, int cap);     // the chart's period: "45 с", "10 мин", "1 ч", "1 ч 30 мин"

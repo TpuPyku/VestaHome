@@ -11,8 +11,8 @@ enum { TIMER_PLUGDRAW = 49, kPlugDrawMs = 40 };   // (its rows' frame: PlugDrawD
 // (the protocol's send and fields: VestaCore vhap.h)
 #include "plugvol.h"   // the volumes add-ons start from
 #include "plugwg.h"    // an add-on widget's fields and drawing numbers (API 3)
-// (api 2: type=text; 3: the widgets' cells=, kind= gauge / chart, short=, hidden=, widget.del)
-enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 6 };
+// (api 2: type=text; 3: the widgets' cells=, kind= gauge / chart, short=, hidden=, widget.del; 7: btn=)
+enum { kPlugMax = 8, kPlugScreens = 4, kPlugItems = 36, kPlugWidgets = 96, kPlugRows = 6, kPlugApi = 7 };
 
 struct PlugItem { wchar_t id[24], type[12], label[48], sub[128], value[48], options[64], link[24]; bool secret; };
 // (sub: 127 characters - a trouble code's meaning, VestaTrip; cut in its row, whole in the full text's window)
@@ -23,7 +23,7 @@ struct PlugScreen { wchar_t id[24], title[48], icon[16]; bool nav, own; int cols
 // src: its source's word on the lists (src=, "" - the add-on's name); locked: not to be switched on (locked=1: the
 // add-on's key missing), never drawn. About 800 bytes (a chart's 240 more), in the add-on's own array: as many as it
 // declared (VestaTrip's dozens). VestaHome's own OBD2 widgets are ones too (obdwg.h, s_obdWg: key "obd.").
-struct PlugWidget { wchar_t key[40], title[40], shortT[16], screen[24], value[24], unit[24], text[2][96], src[12];
+struct PlugWidget { wchar_t key[40], title[40], shortT[16], screen[24], value[24], unit[24], text[2][96], src[12], btn[12];
                     Icon ic; int state, span, npts; float num; PwScale sc; float* pts;
                     unsigned char kind, cw, ch; bool wide, big, image, shown, hidden, gone, hasNum, locked, taps;
                     HANDLE map; BYTE* view; int iw, ih; };   // the picture (4.1): its shared memory and size
@@ -715,6 +715,16 @@ static const wchar_t* PlugWgSrc(int k)   // its source's word on the lists: src=
     return !g ? L"" : g->src[0] || !p ? g->src : p->name;
 }
 
+static bool PlugBtnTapped(Plugin& p, const PlugWidget& g, int rx, int ry)   // on its button (btn=): no screen opened
+{
+    RECT r;
+    int id = g.btn[0] ? PwListId(&g) : -1;
+    if (id < 0 || !HomeRect(id, &r) || !PwBtnTap(rx, ry, r.right - r.left, r.bottom - r.top))
+        return false;
+    PlugSend(p, L"widget.tap\tid=%s\tbtn=1", PwIdOf(g));
+    return true;
+}
+
 // An add-on's widget tapped: its screen, or the event; a picture's with taps=1 (4.1): only the event with the point in
 // the picture - the add-on decides (its buttons drawn in it)
 static bool PlugWgTapKey(const wchar_t* key, int rx, int ry)
@@ -737,6 +747,8 @@ static bool PlugWgTapKey(const wchar_t* key, int rx, int ry)
     for (int k = 0; k < p->nw; k++)
         if (!p->wg[k].gone && !wcscmp(p->wg[k].key, key)) {
             int s, px, py;
+            if (PlugBtnTapped(*p, p->wg[k], rx, ry))
+                continue;
             bool in = p->wg[k].image && PwImageTap(rx, ry, p->wg[k].iw, p->wg[k].ih, &px, &py);
             if (in && p->wg[k].taps) {
                 PlugSend(*p, L"widget.tap\tid=%s\tx=%d\ty=%d", PwIdOf(p->wg[k]), px, py);
@@ -1193,7 +1205,8 @@ static const struct { const wchar_t* key; int at, cap; } kPwTexts[] = {
     { L"title", offsetof(PlugWidget, title), 40 }, { L"short", offsetof(PlugWidget, shortT), 16 },
     { L"screen", offsetof(PlugWidget, screen), 24 }, { L"value", offsetof(PlugWidget, value), 24 },
     { L"unit", offsetof(PlugWidget, unit), 24 }, { L"text", offsetof(PlugWidget, text), 96 },
-    { L"text2", offsetof(PlugWidget, text) + 96 * sizeof(wchar_t), 96 }, { L"src", offsetof(PlugWidget, src), 12 } };
+    { L"text2", offsetof(PlugWidget, text) + 96 * sizeof(wchar_t), 96 }, { L"src", offsetof(PlugWidget, src), 12 },
+    { L"btn", offsetof(PlugWidget, btn), 12 } };
 static const struct { const wchar_t* key; int num, has; } kPwScale[] = {
     { L"min", offsetof(PwScale, lo), offsetof(PwScale, hasLo) }, { L"max", offsetof(PwScale, hi), offsetof(PwScale, hasHi) },
     { L"warn", offsetof(PwScale, warn), offsetof(PwScale, hasWarn) },
@@ -1328,6 +1341,26 @@ static bool PwAlarm(const PlugWidget& g)   // state=warn / alert, or the number 
     return g.state >= 2 || (g.hasNum && PwWarned(g.sc, g.num));
 }
 
+static void PlugBtnDraw(HDC dc, const PlugWidget& g, int x, int y, const PwBox& b, bool d)   // btn=: a pill with its word
+{
+    int w = b.r - b.l, h = b.b - b.t;
+    R(dc, x + b.l, y + b.t, w, h, h / 2 < 18 ? h / 2 : 18, d ? kInk : Mix(kText, kPanel2, 36));
+    T(dc, x + b.l + w / 2, y + b.t + h / 2 + 5, g.btn, 15, kText, 700, AL_MID, w - 12);
+}
+
+// A row of cells with a button: the caption, the value with its unit, the text under them - left of the button
+static void PlugBtnRowDraw(HDC dc, const PlugWidget& g, int x, int y, int h, const PwBox& b, bool d)
+{
+    int top = y + (h - 77) / 2, right = x + b.l - 8;
+    COLORREF mg = d ? kInk : kMuted;
+    T(dc, x + 12, top + 20, g.shortT[0] ? g.shortT : g.title, 12, mg, 400, AL_START, right - x - 12);
+    int end = T(dc, x + 12, top + 46, g.value[0] ? g.value : L"—", 22, d ? kInk : PwAlarm(g) ? kStop : kText, 700,
+                AL_START, right - x - 12);
+    if (g.unit[0] && end + 4 < right)
+        T(dc, end + 4, top + 46, g.unit, 11, mg, 400, AL_START, right - end - 4);
+    T(dc, x + 12, top + 66, g.text[0], 12, mg, 400, AL_START, right - x - 12);
+}
+
 // One cell (or a row of them): the short caption small, the value big with its unit small after it.
 static void PlugSmallDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int h, bool d)
 {
@@ -1417,6 +1450,18 @@ static void PlugChartDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int 
 
 // An add-on's widget k on the list, in its rectangle: one cell (or a row) - the caption and the number; bigger - by
 // its kind: the picture, the arc, the chart, the text (as the user widgets').
+static void PlugBigDraw(HDC dc, const PlugWidget& g, int x, int y, int w, int h, bool d, int btnW)
+{
+    if (g.image)
+        PlugImageDraw(dc, g, x, y, w, h);
+    else if (g.kind == PW_GAUGE)
+        PlugGaugeDraw(dc, g, x, y, w, h, d);
+    else if (g.kind == PW_CHART)
+        PlugChartDraw(dc, g, x, y, w, h, d);
+    else
+        WgValueBody(dc, x, y, w, d, g.state, g.value, g.unit, g.text[0], g.text[1], btnW);
+}
+
 static void WPlug(HDC dc, int x, int y, int w, int h, int k)
 {
     const PlugWidget* g = PwAt(k);
@@ -1424,16 +1469,16 @@ static void WPlug(HDC dc, int x, int y, int w, int h, int k)
         return;
     bool cell = (w < 200 || h < 120) && !g->image;
     bool d = Widget(dc, x, y, w, h, cell ? NULL : g->title, g->ic, A_USERWG, s_uwCount + k);
-    if (cell)
+    PwBox b;
+    bool btn = g->btn[0] && !g->image && PwBtnBox(w, h, &b);
+    if (cell && btn)
+        PlugBtnRowDraw(dc, *g, x, y, h, b, d);
+    else if (cell)
         PlugSmallDraw(dc, *g, x, y, w, h, d);
-    else if (g->image)
-        PlugImageDraw(dc, *g, x, y, w, h);
-    else if (g->kind == PW_GAUGE)
-        PlugGaugeDraw(dc, *g, x, y, w, h, d);
-    else if (g->kind == PW_CHART)
-        PlugChartDraw(dc, *g, x, y, w, h, d);
     else
-        WgValueBody(dc, x, y, w, d, g->state, g->value, g->unit, g->text[0], g->text[1]);
+        PlugBigDraw(dc, *g, x, y, w, h, d, btn ? kPwBtnW + 8 : 0);
+    if (btn)
+        PlugBtnDraw(dc, *g, x, y, b, d);
 }
 
 static PlugWidget* PlugWgFind(Plugin& p, const wchar_t* id, bool gone)   // by its own id; gone: a taken away one too

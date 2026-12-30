@@ -668,7 +668,7 @@ static bool PlugWidgetDraw(HDC dc, const UserWg& w, int x, int y, int ww, int hh
 // A widget's data as the user widgets show it (an add-on's text widget too): the state's lamp, the value big with
 // its unit and two lines under it; no value - the text bigger.
 static void WgValueBody(HDC dc, int x, int y, int ww, bool d, int state, const wchar_t* value, const wchar_t* unit,
-                        const wchar_t* text, const wchar_t* text2)
+                        const wchar_t* text, const wchar_t* text2, int btnW = 0)   // btnW: a button's beside the texts
 {
     COLORREF fg = d ? kInk : kText, mg = d ? kInk : kMuted;
     if (state) {
@@ -679,8 +679,8 @@ static void WgValueBody(HDC dc, int x, int y, int ww, bool d, int state, const w
         int end = T(dc, x + 16, y + 96, value, 44, fg, 700, AL_START, ww - 32);
         if (unit[0] && end + 8 < x + ww - 16)
             T(dc, end + 8, y + 96, unit, 18, mg, 600, AL_START, x + ww - 16 - end - 8);
-        TWrap(dc, x + 16, y + 124, text, 15, mg, 400, ww - 32, 1, 0);
-        TWrap(dc, x + 16, y + 146, text2, 14, d ? kInk : kDim, 400, ww - 32, 1, 0);
+        TWrap(dc, x + 16, y + 124, text, 15, mg, 400, ww - 32 - btnW, 1, 0);
+        TWrap(dc, x + 16, y + 146, text2, 14, d ? kInk : kDim, 400, ww - 32 - btnW, 1, 0);
     } else {
         int n = TWrap(dc, x + 16, y + 80, text, 19, fg, 700, ww - 32, 2, 24);
         TWrap(dc, x + 16, y + 80 + n * 24 + 8, text2, 15, mg, 400, ww - 32, 2, 19);

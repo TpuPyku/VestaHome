@@ -216,6 +216,14 @@ static bool Band(const PwGauge& g)
 static void TestImageTap()
 {
     int x, y;
+    PwBox b;
+    Check(PwBtnBox(250, 77, &b) && b.l == 158 && b.r == 242 && b.t == 8 && b.b == 69, "the button, a row: its whole height");
+    Check(PwBtnBox(250, 160, &b) && b.l == 154 && b.r == 238 && b.t == 104 && b.b == 148, "bigger: at the bottom");
+    Check(!PwBtnBox(121, 77, &b) && PwBtnBox(184, 77, &b) && !PwBtnTap(100, 40, 121, 77), "one cell: none");
+    Check(PwBtnTap(150, 0, 250, 77) && PwBtnTap(249, 76, 250, 77) && !PwBtnTap(149, 40, 250, 77) &&
+          !PwBtnTap(250, 40, 250, 77) && !PwBtnTap(200, -1, 250, 77) && !PwBtnTap(200, 77, 250, 77), "its taps, a row");
+    Check(PwBtnTap(146, 96, 250, 160) && !PwBtnTap(200, 95, 250, 160) && PwBtnTap(200, 159, 250, 160), "its taps, bigger");
+    Check(!PwBtnTap(-1000, -1000, 250, 77), "no tap (a list's): no");
     Check(PwImageTap(8, 44, 500, 120, &x, &y) && x == 0 && y == 0, "the picture's corner: 0, 0");
     Check(PwImageTap(507, 163, 500, 120, &x, &y) && x == 499 && y == 119, "its last pixel");
     Check(!PwImageTap(508, 100, 500, 120, &x, &y) && !PwImageTap(100, 164, 500, 120, &x, &y), "right of it, under it: no");
