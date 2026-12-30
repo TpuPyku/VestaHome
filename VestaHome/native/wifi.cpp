@@ -1132,6 +1132,13 @@ static void FrozenSet(bool on)
     s_frozen = on;
 }
 
+// The poll's word is real now: the start's line goes, and the connecting one once connected.
+static void DropDoneMsg(WifiInfo& w)
+{
+    if (!wcsncmp(w.msg, L"запуск", 6) || (w.state == WIFI_CONNECTED && !wcsncmp(w.msg, L"подключение", 11)))
+        w.msg[0] = 0;
+}
+
 static DWORD WINAPI WifiThread(LPVOID)
 {
     Log(L"поток Wi-Fi: id %08X", (unsigned)GetCurrentThreadId());
@@ -1508,8 +1515,7 @@ static DWORD WINAPI WifiThread(LPVOID)
             ReadIp(w.ip);
         else
             w.ip[0] = 0;
-        if (connected && !wcsncmp(w.msg, L"подключение", 11))
-            w.msg[0] = 0;   // done
+        DropDoneMsg(w);
         w.scanning = scan;
         PublishAt(w, gen);
         bool watch = link.linkTick && !link.hadIp && GetTickCount() - link.linkTick < 15000;   // the handshake: each second
@@ -1569,8 +1575,7 @@ static DWORD WINAPI WifiThread(LPVOID)
         w.state = !w.ssid[0] ? WIFI_DISCONNECTED : GetTickCount() - connectTick < 2000 ? WIFI_CONNECTING : WIFI_CONNECTED;
         w.rssi = w.state == WIFI_CONNECTED ? -52 : 0;
         strcpy(w.ip, w.state != WIFI_CONNECTED ? "" : wcscmp(w.ssid, kNames[3]) ? "192.168.1.57" : "127.0.0.11");
-        if (w.state == WIFI_CONNECTED && !wcsncmp(w.msg, L"подключение", 11))
-            w.msg[0] = 0;
+        DropDoneMsg(w);
         w.scanning = scan;
         PublishAt(w, gen);
         PollWait(1000);

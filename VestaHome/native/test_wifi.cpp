@@ -69,13 +69,14 @@ int main()
     WifiStart(NULL, 0, TestLog);
     WifiGet(&w);
     Check(w.state == WIFI_DISCONNECTED || !wcscmp(w.msg, L"запуск Wi-Fi…"), "the start: \"запуск Wi-Fi…\", not \"нет службы\"");
-    Check(Reaches(WIFI_DISCONNECTED, 3000, &w) && w.count == 3, "the imitation's 3 networks in sight");
+    Check(Reaches(WIFI_DISCONNECTED, 3000, &w) && w.count == 4, "the imitation's 4 networks in sight");
+    Check(!w.msg[0], "the first real state: \"запуск\" is gone");
     WifiEnable(false);
     Check(Reaches(WIFI_OFF, 1000, &w), "switched off: off within a second");
     WifiEnable(true);
     Check(Until(WIFI_OFF, L"включение Wi-Fi:", 2000, &w), "on again at once: the 30 s shown");
     Check(!Reaches(WIFI_DISCONNECTED, 25000, &w), "not on before the 30 s");
-    Check(Reaches(WIFI_DISCONNECTED, 8000, &w) && w.count == 3, "on after the 30 s, the networks back");
+    Check(Reaches(WIFI_DISCONNECTED, 8000, &w) && w.count == 4, "on after the 30 s, the networks back");
     WifiConnect(L"AndroidAP", L"12345678");
     Check(Reaches(WIFI_CONNECTED, 4000, &w) && !wcscmp(w.ssid, L"AndroidAP"), "connected");
     WifiWatch();
