@@ -131,6 +131,7 @@ static WifiLogFn  s_log;
 static wchar_t    s_guid[64];          // the adapter
 static volatile bool s_wantOn = true;  // WifiEnable
 static volatile LONG s_offs;           // WifiEnable(false) so far: a quick off - on is still a restart (RadioStep)
+static volatile bool s_apAnew;             // WifiApAnew
 static volatile bool s_wantAp, s_apAuto;   // WifiApManual, WifiApSetup
 static volatile bool s_frozen;             // the driver stuck (wifilink.h Frozen; SwitchStep): only a reboot helps
 static wchar_t s_joined[33];               // the network the SDK was last told to join (the worker's thread)
@@ -1189,6 +1190,13 @@ static DWORD WINAPI WifiThread(LPVOID)
             if (!s_apAuto)
                 autoAp = false;
             bool wantAp = s_wantAp || autoAp;
+            if (s_apAnew && ap) {   // (the driver kept a phone gone without a goodbye and refused it, HU 2026-12-30)
+                Step(L"SDK: точка заново");
+                Log(L"wifi: точка заново: телефонов в её списке %d", ApClients());
+                DkModeAt(DK_STA, gen);
+                ap = false;
+            }
+            s_apAnew = false;
             if (wantAp && !ap) {
                 Step(L"SDK: точка");
                 ap = ApStart(gen);
@@ -1711,6 +1719,13 @@ void WifiApSetup(const wchar_t* ssid, const wchar_t* pass, bool autoOn)
 void WifiApManual(bool on)
 {
     s_wantAp = on;
+    if (s_thread)
+        SetEvent(s_pollWake);
+}
+
+void WifiApAnew()
+{
+    s_apAnew = true;
     if (s_thread)
         SetEvent(s_pollWake);
 }

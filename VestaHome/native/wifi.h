@@ -64,6 +64,7 @@ void WifiCoex(bool on);
 // raises it, waits for a phone, then goes back to a client and joins the phone's hotspot (a known network).
 void WifiApSetup(const wchar_t* ssid, const wchar_t* pass, bool autoOn);
 void WifiApManual(bool on);   // by hand: the access point until switched off
+void WifiApAnew();            // the access point up now goes down and up: a phone it still lists is let in again
 // 0..4 bars from dBm
 int  WifiBars(int rssi);
 // An adapter's IPv4 address by its name (e.g. "BTCENDIS1", Bluetooth PAN); "" none yet (ip: 16 chars)

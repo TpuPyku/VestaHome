@@ -1590,6 +1590,8 @@ static void PlugReceive(HWND from, const wchar_t* cmd)
         if (on)
             ApAaAll(cmd);
         ApAaAskNow(p->id, on);
+        if (on && VhapField(cmd, L"anew", v, 4) && v[0] == L'1')
+            WifiApAnew();
         if (!on && VhapField(cmd, L"now", v, 4) && v[0] == L'1' && !wcscmp(p->id, s_apAaWho))
             ApAaNow(&s_apAa, GetTickCount());
     } else if (!wcscmp(verb, L"phone.usb")) {   // Android Auto by cable chosen there: its driver on (the user
