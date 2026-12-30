@@ -4,8 +4,9 @@
 Reads the tables (cp1251, ';'-separated: code;ECU;system;meaning[;more]) and writes
 VestaHome/VestaHome/obd_codes.txt (UTF-8, one code a line, the same fields; a code may have several lines -
 for different ECUs), which VestaHomeInstall carries next to the exe. By default MAIN/obdII.csv (the user's
-table), MAIN/obdII_vesta.csv (tools/fetch_obd_codes.py) and MAIN/obdII_vesta_modules.csv (the units' own
-dealer lists, filled in by hand).
+table), MAIN/obdII_vesta.csv (tools/fetch_obd_codes.py), MAIN/obdII_vesta_modules.csv (the units' own
+dealer lists, filled in by hand) and MAIN/obdII_units.csv (the codes the others lack: the Renault engines,
+the CVT, the airbags..., our wording; not checked on a car).
 
 A code may be claimed by several tables: the unit's own list wins over the community one over the generic
 VAZ one (RANK), and a row whose meaning repeats a row already taken for that code is dropped - the window
@@ -22,14 +23,15 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAIN = os.path.join(HERE, '..', '..', 'MAIN')
 SRC = sys.argv[1:] or [os.path.join(MAIN, 'obdII.csv'), os.path.join(MAIN, 'obdII_vesta.csv'),
-                       os.path.join(MAIN, 'obdII_vesta_modules.csv')]
+                       os.path.join(MAIN, 'obdII_vesta_modules.csv'), os.path.join(MAIN, 'obdII_units.csv')]
 OUT = os.path.join(HERE, '..', 'VestaHome', 'VestaHome', 'obd_codes.txt')
 # the ECU's own (dealer) list first, then the community one, the rest last
 RANK = (('БДФКЭ', 0), ('ЦБКЭ', 0), ('HFM', 0), ('БКЭД', 0), ('АБС', 0), ('Приборка', 0), ('УБКЭ', 0),
-        ('ЭРА-ГЛОНАСС', 0), ('М86', 1), ('VestaXR', 2), ('AMT', 10))
-# Units whose codes share the engine's P range (the AMT's P0115-86 is not the ECU's): their rows are kept apart, after
-# the engine's - VestaHome reads only the engine's codes, VestaTrip picks the line by the unit that sent the code
-APART = ('AMT',)
+        ('ЭРА-ГЛОНАСС', 0), ('SRS', 1), ('М86', 1), ('VestaXR', 2), ('AMT', 10), ('CVT', 11), ('Renault', 12))
+# Units whose codes mean other things than the same codes of the others (the AMT's P0115-86 is not the ECU's; the
+# airbags' B0010 is not the VAZ body pack's): their rows are kept apart - VestaHome shows them all, VestaTrip picks
+# the line by the unit that sent the code (its dtcmean.cpp knows the same names)
+APART = ('AMT', 'CVT', 'SRS', 'Renault')
 TYPE = re.compile(r'^[0-9A-F]{2} - ')     # "11 - text": the failure type byte of a UDS code B1001-11
 
 
