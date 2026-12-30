@@ -322,7 +322,7 @@ static void PhotoShow(bool on)   // the slide show
 // A file another program asks to open ("open" by WM_COPYDATA, VestaFiles - the user 2026-11-27): music, video, a
 // photo into VestaHome's own player / viewer with its folder as the list, text (.txt .ini .cfg) into the editor;
 // VestaHome comes in front. Anything else - nothing (programs are VestaFiles's own to start, asked first).
-static bool OpenOutside(const wchar_t* path)
+static bool OpenOutside(const wchar_t* path, HWND from)   // from: "back" returns to it
 {
     DWORD a = GetFileAttributes(path);
     const wchar_t* slash = wcsrchr(path, L'\\');
@@ -360,6 +360,7 @@ static bool OpenOutside(const wchar_t* path)
         return false;
     }
     VLog(L"открыть из другой программы: %s - %s", file, ok ? L"открыт" : L"не открылся");
+    s_outWnd = ok ? from : NULL;
     if (!ok)
         return false;   // (VestaHome stays where it was; the program says so)
 #ifdef UNDER_CE

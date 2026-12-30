@@ -28,6 +28,16 @@ static WxNums WxMainSide(int pref, bool haveCar, int car, bool haveNet, int net)
     return n;
 }
 
+struct WxDegText { wchar_t s[12]; };
+
+static WxDegText WxDeg(int t)   // "+5°", "-3°"; zero without a sign (the user 2026-12-30)
+{
+    WxDegText d;
+    _snwprintf(d.s, 12, t ? L"%+d°" : L"%d°", t);
+    d.s[11] = 0;
+    return d;
+}
+
 enum { WXS_NONE, WXS_DASH, WXS_NUM };   // the saver's weather: no line, a dash, the number
 
 // The saver's number: the main one (*t), a dash while only the other has one, no line when neither has.

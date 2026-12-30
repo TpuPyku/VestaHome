@@ -762,6 +762,7 @@ static void UiRememberTick()
 
 static void Nav(Screen s)
 {
+    s_outWnd = NULL;
     if (s == S_RADIO)
         RadioOn();
     s_histLen = 0;

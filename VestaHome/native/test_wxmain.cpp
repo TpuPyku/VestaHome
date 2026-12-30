@@ -37,6 +37,8 @@ int main()
     Check(WxSaver(WXM_CAR, false, 0, true, 4, &t) == WXS_DASH, "the saver, no car sensor: a dash, not the internet's");
     Check(WxSaver(WXM_CAR, false, 0, false, 0, &t) == WXS_NONE, "the saver: none at all - no weather line");
     Check(WxSaver(WXM_NET, false, 0, false, 0, &t) == WXS_NONE, "the saver: none at all (internet main) - no line");
+    Check(!wcscmp(WxDeg(5).s, L"+5°") && !wcscmp(WxDeg(-3).s, L"-3°") && !wcscmp(WxDeg(0).s, L"0°"),
+          "the degrees: a sign, zero without one");
     Check(WxMainKey(L"car") == WXM_CAR && WxMainKey(L"net") == WXM_NET && WxMainKey(L"") == WXM_NET &&
           WxMainKey(L"x") == WXM_NET, "the ini's weather.main: car / net (net by default)");
     Check(!wcscmp(WxMainName(WXM_CAR), L"car") && !wcscmp(WxMainName(WXM_NET), L"net"), "the ini's names back");

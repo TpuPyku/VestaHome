@@ -713,7 +713,7 @@ static void WWeather(HDC dc, int x, int y, int cw, int ch)
     bool haveCar = CarOutside(&car);
     WxNums n = WxMainSide(s_cfg.weatherMain, haveCar, car, w.have, w.temp);
     if (n.mainHave)
-        _snwprintf(s, 16, L"%+d°", n.mainT);   // the degrees (ideas 0.7), under them the sky and the wind
+        wcscpy(s, WxDeg(n.mainT).s);   // the degrees (ideas 0.7), under them the sky and the wind
     else
         wcscpy(s, L"—");
     T(dc, x + 16, y + 108, s, 64, fg, 700);
@@ -724,7 +724,7 @@ static void WWeather(HDC dc, int x, int y, int cw, int ch)
         bool netSide = n.sideHave && n.mainSrc == WXM_CAR;
         T(dc, x + cw - 16, y + 64, netSide ? L"интернет" : L"за бортом", 12, mg, 400, AL_END, x + cw - 16 - right);
         if (n.sideHave) {
-            _snwprintf(s, 16, L"%+d°", n.sideT);
+            wcscpy(s, WxDeg(n.sideT).s);
             T(dc, x + cw - 16, y + 96, s, 28, mg, 700, AL_END, x + cw - 16 - right);
         }
     }
@@ -739,7 +739,7 @@ static void WWeather(HDC dc, int x, int y, int cw, int ch)
     if (w.ok < 0)
         _snwprintf(s, 100, L"не обновилась: %s", w.err);
     else
-        _snwprintf(s, 100, L"днём %+d°, ночью %+d° · %02d:%02d", w.tmax, w.tmin, w.at.wHour, w.at.wMinute);   // (the user 2026-11-06: back)
+        _snwprintf(s, 100, L"днём %s, ночью %s · %02d:%02d", WxDeg(w.tmax).s, WxDeg(w.tmin).s, w.at.wHour, w.at.wMinute);   // (the user 2026-11-06: back)
     TWrap(dc, x + 16, y + 146, s, 14, d ? kInk : kDim, 400, cw - 32, 1, 0);
 }
 
@@ -756,7 +756,7 @@ static void SaverWeather(HDC dc, int ax, int y, int align)   // ax: its left, mi
         return;
     wchar_t ts[16];
     if (shown == WXS_NUM)
-        _snwprintf(ts, 16, L"%+d°", temp);
+        wcscpy(ts, WxDeg(temp).s);
     else
         wcscpy(ts, L"—");
     int tw = TextWidth(dc, ts, 40, 700), iw = w.have ? 72 : 0;
@@ -988,7 +988,7 @@ static void WClimate(HDC dc, int x, int y, int cw, int ch)
         R(dc, x + 152, y + 120, 80, 28, 14, h.rear == 1 ? kOrange : kPanel2);
         T(dc, x + 192, y + 140, L"Обогрев", 12, h.rear == 1 ? kInk : kMuted, 700, AL_MID);
         if (h.outer > -100) {
-            _snwprintf(s, 24, L"за бортом %+d°", h.outer);
+            _snwprintf(s, 24, L"за бортом %s", WxDeg(h.outer).s);
             T(dc, x + cw - 16, y + 54, s, 13, kMuted, 600, AL_END);
         }
         return;
@@ -1251,7 +1251,7 @@ static void WWeatherPill(HDC dc, int x, int y, int w, int h)
     Ico(dc, wx.have && wx.kind == WX_SUN ? IC_SUN : IC_CLOUD, x + 16, cy - 16, 32, d ? kInk : kOrange);
     wchar_t s[100];
     if (n.mainHave)
-        _snwprintf(s, 16, L"%+d°", n.mainT);
+        wcscpy(s, WxDeg(n.mainT).s);
     else
         wcscpy(s, L"—");
     int mid = T(dc, x + 58, cy + 10, s, 28, fg, 700) + 12;
@@ -1261,7 +1261,7 @@ static void WWeatherPill(HDC dc, int x, int y, int w, int h)
         int lw = TextWidth(dc, lab, 11, 400);
         T(dc, right, cy - 4, lab, 11, mg, 400, AL_END);
         if (n.sideHave) {
-            _snwprintf(s, 16, L"%+d°", n.sideT);
+            wcscpy(s, WxDeg(n.sideT).s);
             T(dc, right, cy + 16, s, 17, mg, 700, AL_END);
         }
         right -= lw + 10;

@@ -757,8 +757,11 @@ static void HistPush(Screen s)   // (16 kept: the oldest goes)
     s_hist[s_histLen++] = s;
 }
 
+static HWND s_outWnd;   // the program that opened the screen shown (OpenOutside): "back" returns to it; NULL - none
+
 static void Go(Screen s, bool push)
 {
+    s_outWnd = NULL;
     s_status[0] = 0;
     s_plugStackN = 0;   // (the add-on screens' own stack: only while one opens over another)
     s_padFromCall = false;
@@ -790,6 +793,12 @@ static void Back()
     if (PlugBack())
         return;   // the add-on screen under this one
     s_screen = s_histLen ? s_hist[--s_histLen] : S_HOME;
+    HWND from = s_outWnd;
+    s_outWnd = NULL;
+    if (from && IsWindow(from)) {
+        SetWindowPos(from, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(from);
+    }
 }
 
 // The call's "Клавиатура": the phone's screen over the call's window - pushed even when the phone's screen is in the

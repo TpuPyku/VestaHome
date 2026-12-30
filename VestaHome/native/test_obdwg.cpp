@@ -23,7 +23,8 @@ static ObdInfo None()   // an adapter that answered nothing
 {
     ObdInfo o;
     memset(&o, 0, sizeof(o));
-    o.rpm = o.speed = o.coolant = o.load = o.throttle = o.intake = o.ambient = o.fuel = o.maf100 = o.mil = o.dtcs = -1;
+    o.rpm = o.speed = o.coolant = o.load = o.throttle = o.fuel = o.maf100 = o.mil = o.dtcs = -1;
+    o.intake = o.ambient = -1000;   // (obdinfo.h: the temperatures' "none")
     return o;
 }
 
@@ -63,6 +64,8 @@ static void TestValues()
     Check(Is(o, OV_THROTTLE, L"0", true, 0), "the throttle shut: 0, a value");
     Check(Is(o, OV_INTAKE, L"-12", true, -12), "the intake below zero");
     Check(Is(o, OV_AMBIENT, L"0", true, 0), "zero outside: a value");
+    o.intake = o.ambient = -1;
+    Check(Is(o, OV_INTAKE, L"-1", true, -1) && Is(o, OV_AMBIENT, L"-1", true, -1), "a degree of frost: a value");
     Check(Is(o, OV_FUEL, L"100", true, 100), "the tank full");
     Check(Is(o, OV_MAF, L"7,5", true, 7.45f), "the air flow: g/s, one decimal, a comma");
     Check(Is(o, OV_VOLT, L"14,2", true, 14.2f), "the voltage: ATRV's \"14.2V\"");

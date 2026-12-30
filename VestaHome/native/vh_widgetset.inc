@@ -49,7 +49,7 @@ static void ScrWSetWeather(HDC dc)
     else if (w.ok < 0)
         _snwprintf(s, 120, L"ошибка: %s", w.err);
     else if (w.have)
-        _snwprintf(s, 120, L"обновлено %02d:%02d · %s · %+d°", w.at.wHour, w.at.wMinute, w.place, w.temp);
+        _snwprintf(s, 120, L"обновлено %02d:%02d · %s · %s", w.at.wHour, w.at.wMinute, w.place, WxDeg(w.temp).s);
     else
         wcscpy(s, L"ещё не загружалась");
     WRow(dc, 348, L"Состояние", s, A_NONE, 0, 568, true);
@@ -415,7 +415,7 @@ static void ScrTestMcu(HDC dc)
     if (HvacGet(&h) && HvacChip(s, 160)) {
         if (h.outer > -100) {
             wchar_t o[24];
-            _snwprintf(o, 24, L" · за бортом %+d°", h.outer);
+            _snwprintf(o, 24, L" · за бортом %s", WxDeg(h.outer).s);
             wcscat(s, o);
         }
     } else {

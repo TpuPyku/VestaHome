@@ -80,12 +80,17 @@ static bool Volt(const wchar_t* s, float* out)   // ATRV's "14.2V" (or without t
     return true;
 }
 
-static int Int(const ObdInfo& o, int v)   // the whole ones; -1: none
+static int Int(const ObdInfo& o, int v)   // the whole ones; none: NoneOf
 {
     static const int ObdInfo::* const kField[] = { &ObdInfo::rpm, &ObdInfo::speed, &ObdInfo::coolant, &ObdInfo::load,
                                                    &ObdInfo::throttle, &ObdInfo::intake, &ObdInfo::ambient,
                                                    &ObdInfo::fuel };
     return o.*kField[v];
+}
+
+static int NoneOf(int v)   // no answer: -1, the air's temperatures -1000 (a degree of frost is a value)
+{
+    return v == OV_INTAKE || v == OV_AMBIENT ? -1000 : -1;
 }
 
 static bool Number(const ObdInfo& o, int v, wchar_t* text, int cap, float* num)
@@ -97,7 +102,7 @@ static bool Number(const ObdInfo& o, int v, wchar_t* text, int cap, float* num)
         return true;
     }
     int n = v == OV_MAF ? o.maf100 : Int(o, v);
-    if (n == -1)
+    if (n == NoneOf(v))
         return false;
     if (v == OV_MAF) {   // g/s x 100: one decimal, rounded in whole numbers
         *num = n / 100.0f;

@@ -1776,7 +1776,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         // a file from another program (VestaFiles: "open\tpath=..."): no hello - it only shows it; FALSE: not opened.
         // An add-on's "open\tscreen=..." has no path: it goes on to PlugReceive (VestaTrip 0.8 «Все датчики», 03.12)
         if (!wcsncmp(cmd, L"open\t", 5) && VhapField(cmd, L"path", path, MAX_PATH))
-            return OpenOutside(path);
+            return OpenOutside(path, (HWND)wp);
         PlugReceive((HWND)wp, cmd);
         return TRUE;
     }

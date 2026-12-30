@@ -57,13 +57,13 @@ class TestMake(unittest.TestCase):
     def test_owned_units_kept_beside_the_others(self):
         got = self.run_tables(['P1570;ВАЗ (М74 и МЕ17.9.7);ЭСУД;Иммобилизатор',
                                'B0010;ВАЗ (М74 и МЕ17.9.7);Электропакет;Моторедуктор'],
-                              ['P1570;Renault (H4M, K4M);Двигатель;Газ;на машине не проверено',
+                              ['P1570;Renault (H4M);Двигатель;Газ;на машине не проверено',
                                'B0010;SRS (подушки);Подушки;Подушка пассажира'])
         self.assertEqual([(l[:5], l.split(';')[1][:3]) for l in got],
                          [('B0010', 'SRS'), ('B0010', 'ВАЗ'), ('P1570', 'ВАЗ'), ('P1570', 'Ren')])
 
     def test_renault_kept_with_the_same_words(self):
-        got = self.run_tables(['P0100;ВАЗ (М86);ЭСУД;Датчик'], ['P0100;Renault (H4M, K4M);Двигатель;Датчик'])
+        got = self.run_tables(['P0100;ВАЗ (М86);ЭСУД;Датчик'], ['P0100;Renault (H4M);Двигатель;Датчик'])
         self.assertEqual(len(got), 2)
 
 
