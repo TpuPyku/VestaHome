@@ -91,6 +91,8 @@ static void ScrDiag(HDC dc)
     bool busy;
     CanRecLabel(cr, 64, &busy);
     Button(dc, 40, 300, 352, 38, cr, busy ? B_SEL : B_N, IC_NONE, 15, 0, A_CANREC);
+    if (kObdOn)   // (one CAN message through the OBD2 adapter; from the adapter's page, 2026-12-30)
+        Button(dc, 408, 300, 352, 38, L"Слушать ID (OBD2)", B_N, IC_NONE, 15, 0, A_SCREEN, S_OBD_MON);
     Sep(dc, 40, 340, 720);
     T(dc, 40, 368, L"Журналы", 19, kText, 700);   // VestaHome, the proxies, VestaStub (vhlog.h)
     T(dc, 40, 390, L"в VestaLogs на SD или USB", 14, kMuted, 400, AL_START, 230);

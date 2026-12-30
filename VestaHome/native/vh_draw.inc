@@ -2876,7 +2876,7 @@ static const wchar_t* SetPageName(Screen s)   // a nested page's own name, NULL:
     case S_SET_ACCENT:  return L"Свой цвет";
     case S_WIFI_SAVED:  return L"Сохранённые сети";
     case S_SET_NET3G:   return L"Модем";
-    case S_SET_OBD:     return L"OBD-адаптер";
+    case S_SET_OBD:     return L"OBD2-адаптер";
     case S_BT_PAIRED:   return L"Сопряжённые";
     case S_BT_PAIRNEW:  return L"Новый телефон";
     default:            return NULL;

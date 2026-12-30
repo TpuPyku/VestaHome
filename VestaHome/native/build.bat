@@ -44,6 +44,9 @@ call "%~dp0test_obdtake.bat"
 if errorlevel 1 goto fail
 call "%~dp0test_carcan.bat"
 if errorlevel 1 goto fail
+rem the OBD2 adapter's page: its state, the adapters' names
+call "%~dp0test_obdpage.bat"
+if errorlevel 1 goto fail
 rem the rear camera a moment late, the warnings' window (camdelay.h, alertpop.h)
 call "%~dp0test_camdelay.bat"
 if errorlevel 1 goto fail

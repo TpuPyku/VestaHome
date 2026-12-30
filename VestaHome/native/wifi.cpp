@@ -1516,9 +1516,10 @@ static DWORD WINAPI WifiThread(LPVOID)
         PollWait(scan ? 3000 : watch ? 1000 : connectTick && GetTickCount() - connectTick < 30000 ? 2000 : 5000);
     }
 #else
-    // PC test build: no WZC; three networks to try the screens, "connecting" takes 2 s
-    static const wchar_t* kNames[3] = { L"Keenetic-4213", L"AndroidAP", L"Vesta_Garage" };
-    static const int kRssi[3] = { -52, -68, -80 }, kSec[3] = { WSEC_WPA2, WSEC_WPA2, WSEC_OPEN };
+    // PC test build: no WZC; four networks to try the screens, "connecting" takes 2 s; an OBD2 adapter's one
+    // (in it the unit is 127.0.0.11: a made-up adapter may listen on 127.0.0.10:35000)
+    static const wchar_t* kNames[4] = { L"Keenetic-4213", L"AndroidAP", L"Vesta_Garage", L"WiFi_OBDII" };
+    static const int kRssi[4] = { -52, -68, -80, -60 }, kSec[4] = { WSEC_WPA2, WSEC_WPA2, WSEC_OPEN, WSEC_OPEN };
     wcscpy(w.adapter, L"ПК: имитация");
     s_dkReady = true;   // (no SDK: the switch acts at once)
     SetEvent(s_wake);
@@ -1530,12 +1531,12 @@ static DWORD WINAPI WifiThread(LPVOID)
             PollWait(1000);
             continue;
         }
-        w.count = 3;
+        w.count = 4;
         for (int i = 0; i < w.count; i++) {
             wcscpy(w.nets[i].ssid, kNames[i]);
             w.nets[i].rssi = kRssi[i];
             w.nets[i].sec = kSec[i];
-            w.nets[i].ch = 1 + i * 5;
+            w.nets[i].ch = 1 + i * 3;
             w.nets[i].known = IsKnown(kNames[i], NULL);
         }
         EnterCriticalSection(&s_cs);
@@ -1567,7 +1568,7 @@ static DWORD WINAPI WifiThread(LPVOID)
         s_apTick = 0;
         w.state = !w.ssid[0] ? WIFI_DISCONNECTED : GetTickCount() - connectTick < 2000 ? WIFI_CONNECTING : WIFI_CONNECTED;
         w.rssi = w.state == WIFI_CONNECTED ? -52 : 0;
-        strcpy(w.ip, w.state == WIFI_CONNECTED ? "192.168.1.57" : "");
+        strcpy(w.ip, w.state != WIFI_CONNECTED ? "" : wcscmp(w.ssid, kNames[3]) ? "192.168.1.57" : "127.0.0.11");
         if (w.state == WIFI_CONNECTED && !wcsncmp(w.msg, L"подключение", 11))
             w.msg[0] = 0;
         w.scanning = scan;

@@ -12,6 +12,10 @@ enum { kObdTcpPort = 35000 };
 bool ObdTcpAddr(const char* s, unsigned long* ip, int* port);
 // The unit's address ("" none yet) in the adapter's network: the same first three numbers (its /24)
 bool ObdTcpSameNet(const char* unitIp, unsigned long ip);
+// The addresses to try in the unit's network, in order: the one set (when it is in that /24), then the usual ones -
+// .10:35000 (most), .10:23, .10:30000 (PLX KiWi), .74:23 (OBDKey); the count, 0: the unit has no address yet
+enum { kObdTcpCands = 5 };
+int ObdTcpCands(const char* unitIp, const char* set, char (*out)[24]);
 
 // The socket (one at a time, as btrf.h's channel; WSAStartup done by the program)
 bool ObdTcpOpen(unsigned long ip, int port, int ms);   // connected within ms; false: refused, nobody, no time

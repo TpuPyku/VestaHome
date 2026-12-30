@@ -208,9 +208,31 @@ static void CanStatusText(wchar_t* s, int n)
     s[n - 1] = 0;
 }
 
-// Settings -> Car -> "OBD-адаптер Wi-Fi" (obdtcp.h; vh_resume.inc ObdWifiTick): its address typed, its state
+// The Wi-Fi OBD adapter (obdtcp.h; vh_resume.inc ObdWifiTick, its page: vh_obdpage.inc): its address, its network
 static wchar_t s_obdWifiText[24];   // the keyboard's
 static DWORD   s_obdWifiTry;        // our last connect (0 none yet)
+static int     s_obdWifiCand;       // the tries of this round: which of ObdTcpCands' addresses is next
+static bool    s_obdWifiFailed;     // each of them tried, nobody answered
+static bool    s_obdWifiIn;         // the unit is in the adapter's network
+static wchar_t s_obdWifiNet[33];    // the network "Подключить" was pressed for (its name may say nothing)
+static void ObdRowText(wchar_t* s, int n);   // (vh_obdpage.inc)
+
+static bool ObdNetOurs(const wchar_t* ssid)   // the adapter's network, by its name or the user's choice
+{
+    char a[33];
+    int k = 0;
+    for (; ssid[k] && k < 32; k++)
+        a[k] = ssid[k] < 128 ? (char)ssid[k] : '?';
+    a[k] = 0;
+    return ObdNameLike(a) || (ssid[0] && !wcscmp(ssid, s_obdWifiNet));
+}
+
+static void ObdWifiAnew()   // the addresses tried from the first one
+{
+    s_obdWifiTry = 0;
+    s_obdWifiCand = 0;
+    s_obdWifiFailed = false;
+}
 
 static void ObdWifiAddrDone()   // (CfgKeysDone) kept when it reads; the link anew to it
 {
@@ -225,30 +247,9 @@ static void ObdWifiAddrDone()   // (CfgKeysDone) kept when it reads; the link an
     }
     wcscpy(s_cfg.obdWifiAddr, s_obdWifiText);
     SaveCfg();
-    s_obdWifiTry = 0;
+    ObdWifiAnew();
     if (ObdOverTcp())
         ObdStop();   // (connected again to the new one by ObdWifiTick)
-}
-
-static void ObdWifiText(wchar_t* s, int n)   // the row's second line
-{
-    ObdInfo o;
-    ObdGet(&o);
-    WifiInfo w;
-    WifiGet(&w);
-    bool tcp = ObdOverTcp();
-    if (!s_cfg.obdWifi)
-        _snwprintf(s, n, L"%s · ГУ в его сети Wi-Fi: интернета по Wi-Fi нет", s_cfg.obdWifiAddr);
-    else if (tcp && o.state == OBD_ON)
-        _snwprintf(s, n, L"подключён · %s · сеть «%s»", s_cfg.obdWifiAddr, w.ssid);
-    else if (tcp && o.state == OBD_CONNECTING)
-        _snwprintf(s, n, L"подключаю %s…", s_cfg.obdWifiAddr);
-    else if (w.state != WIFI_CONNECTED)
-        _snwprintf(s, n, L"Wi-Fi: подключите сеть адаптера (WiFi_OBDII…)");
-    else
-        _snwprintf(s, n, L"%s · сеть «%s»%s", s_cfg.obdWifiAddr, w.ssid,
-                   tcp && o.state == OBD_FAILED ? L" · не отвечает" : L" · не сеть адаптера?");
-    s[n - 1] = 0;
 }
 
 // Settings -> "Car": the data port (the shell's NMEA port is the CAN module's stream), the climate widget, what
@@ -262,7 +263,7 @@ static void ScrSetCar(HDC dc)
     CanStatusText(can, 64);
     Settings(dc, S_SET_CAR);
     bool panel = CanPanelHere();
-    int y = SetScrollBegin(dc, panel ? 10 : 9);   // (seven rows with the camera's lines, 2026-11-25: scrolled; + OBD Wi-Fi)
+    int y = SetScrollBegin(dc, 8 + panel + kObdOn);   // (scrolled)
     SetRowS(dc, y, L"Порт GPS · CAN", gps);
     Stepper(dc, 464, y + 6 + kSetPad, 248, port, 44, 19, A_GPSPORT);
     SetRowS(dc, y += kSetHS, L"Скорость порта", L"по умолчанию 115200");
@@ -286,10 +287,12 @@ static void ScrSetCar(HDC dc)
     Chevron(dc, 680, y + 12 + kSetPad);
     wchar_t tank[16];   // (the camera: always ours - the user 2026-10-29; shown by hand from "Diagnostics")
     _snwprintf(tank, 16, L"%d Л", s_cfg.tank);
-    wchar_t ow[96];   // (the user 2026-12-08: a Wi-Fi adapter; the Bluetooth one - Settings -> Bluetooth)
-    ObdWifiText(ow, 96);
-    SetRowS(dc, y += kSetHS, L"OBD-адаптер Wi-Fi", ow, false, A_KEYS, K_OBDWIFI);
-    Toggle(dc, 640, y + 10 + kSetPad, T_OBD_WIFI);
+    if (kObdOn) {   // (the user 2026-12-30: Bluetooth and Wi-Fi ones on one page)
+        wchar_t ow[96];
+        ObdRowText(ow, 96);
+        SetRowS(dc, y += kSetHS, L"OBD2-адаптер", ow, false, A_SCREEN, S_SET_OBD);
+        Chevron(dc, 680, y + 12 + kSetPad);
+    }
     SetRowS(dc, y += kSetHS, L"Объём бака", L"для запаса хода");
     Stepper(dc, 512, y + 6 + kSetPad, 200, tank, 44, 19, A_TANK);
     wchar_t nm[64], com[8];   // the navigators' port (vh_gps.inc), its number by the arrows

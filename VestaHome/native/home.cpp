@@ -156,6 +156,7 @@ void  BtKickReverseEnded();                      // a reverse ended: the phone's
 #include "wxmain.h"    // the weather widget's two numbers: the main one by the setting
 #include "ttfname.h"   // a .ttf's family name (user_skin.ini [fonts])
 #include "../../VHCheck/native/pefile.h"   // FwFileVersion: the shell's SW number from its own string
+#include "obdpage.h"   // the OBD2 adapter's page: its state, the adapters' names
 #include "wglayout.h"  // the main screen's widgets in their places
 #include "wggrid.h"    // ... on the free 6 x 4 grid (an ini of before taken over from wglayout's)
 #include "carry.h"     // a widget, a shortcut carried by the finger: the page turned at the edge, its place
@@ -275,11 +276,11 @@ struct Btn {
 // in VestaHome.ini (T_GPS_TIME, T_W_GPS .. T_CAM_ALERT, G_WPROV, G_CAMDIST, G_CAMSND: see CfgToControls).
 enum { T_GPS_TIME, T_NOISE, T_MW, T_RDS, T_AF, T_CT, T_TA, T_BT, T_AUTOCONNECT, T_AUTOANSWER,
        T_WIFI, T_VIDEO_MOVING, T_SLIDES_OPEN, T_AUTOROTATE,
-       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_LOUDNESS, T_NAVI_MIX, T_COEX, T_CANPANEL, T_OBD_WIFI, T_GPS_GUARD, T_NAVI_VOLFIX, T_COUNT };
+       T_W_GPS, T_CAM_ALERT, T_CAM_WEEKLY, T_WIFI_AP_AUTO, T_MS, T_LOGS, T_NMEA_PORT, T_NET_AUTO, T_PB_AUTO, T_BT_VIRTUAL, T_PHONE_USB, T_PHONE_ANY, T_VOLALGO, T_LOUDNESS, T_NAVI_MIX, T_COEX, T_CANPANEL, T_GPS_GUARD, T_NAVI_VOLFIX, T_COUNT };
 static bool s_on[T_COUNT] = { true, true, true, false, true, false, true, true, true, true, false,
                               true, false, false, true };
 enum { G_TIME_FMT, G_VIDEO_SCALE, G_PHOTO_SCALE, G_WPROV, G_CAMDIST, G_CAMSND, G_SAVER, G_NETMODE, G_BTOWNER,
-       G_WMAIN, G_BAR, G_NIGHTBY, G_CAMVOL, G_VIDEO_WHEEL, G_COUNT };
+       G_WMAIN, G_BAR, G_NIGHTBY, G_CAMVOL, G_VIDEO_WHEEL, G_OBDKIND, G_COUNT };
 static int s_seg[G_COUNT] = { 1, 2, 1, 0 };
 enum { K_DIAL, K_PASS, K_TONE };   // the number being dialled, the Wi-Fi password, the call's tones
 enum { K_WKEY, K_HOMENAME, K_HOMELAT, K_HOMELON, K_BTNAME, K_NETAPN, K_NETUSER, K_NETPASS, K_ODO, K_SVCKM, K_SVCDATE, K_SVCEVERY, K_OBDWIFI };   // typed settings (A_KEYS)
@@ -474,6 +475,7 @@ static bool VhSeen()
 #include "vh_update.inc"
 #include "vh_frame.inc"
 #include "vh_resume.inc"
+#include "vh_obdpage.inc"   // (after vh_resume.inc: btowner's and Wi-Fi's steps)
 #include "vh_photo.inc"
 #include "vh_popwin.inc"
 #include "vh_volpop.inc"   // (after vh_photo.inc: SaverBlack)
@@ -950,6 +952,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             PbTick();
             PairTick();
             ObdPairTick();
+            ObdFindTick();
             BtOwnerTick();
             ObdWifiTick();
             ClockWatchTick();

@@ -1726,7 +1726,7 @@ static void ScrObdDtc(HDC dc)
     Panel(dc, 16, 68, 768, 324);
     wchar_t s[96];
     if (!on)
-        wcscpy(s, L"OBD-адаптер не подключён: Настройки → Bluetooth → OBD-адаптер");
+        wcscpy(s, L"OBD2-адаптер не подключён: Настройки → Автомобиль → OBD2-адаптер");
     else if (o.dtcState == OBD_DTC_READING)
         wcscpy(s, L"Читаю коды…");
     else if (o.dtcState == OBD_DTC_CLEARING)
@@ -1847,7 +1847,7 @@ static void ScrObdMon(HDC dc)
     _snwprintf(s, 32, own ? L"свой: %03X" : L"свой ID…", s_obdMonId);
     Button(dc, 528, 132, 240, 40, s, own ? B_SEL : rec ? B_DIS : B_N, IC_NONE, 15, 0, rec ? A_NONE : A_OBDMONHEX);
     if (!on)
-        wcscpy(s, L"OBD-адаптер не подключён: Настройки → Bluetooth → OBD-адаптер");
+        wcscpy(s, L"OBD2-адаптер не подключён: Настройки → Автомобиль → OBD2-адаптер");
     else if (rec)
         _snwprintf(s, 128, L"Слушаю %03X: кадров %lu%s", o.monId, o.monFrames, o.monFulls ? L" · были переполнения" : L"");
     else

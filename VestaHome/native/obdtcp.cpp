@@ -1,6 +1,7 @@
 // obdtcp.cpp - the Wi-Fi ELM327 adapter's address, its socket, the window's step (obdtcp.h)
 #include <winsock2.h>
 #include <windows.h>
+#include <stdio.h>
 #include <string.h>
 #include "obdtcp.h"
 
@@ -59,6 +60,26 @@ bool ObdTcpSameNet(const char* unitIp, unsigned long ip)
     return ObdTcpAddr(unitIp, &u, &port) && (u >> 8) == (ip >> 8);
 }
 
+int ObdTcpCands(const char* unitIp, const char* set, char (*out)[24])
+{
+    static const struct { unsigned long host; int port; } kUsual[] = { { 10, kObdTcpPort }, { 10, 23 }, { 10, 30000 },
+                                                                        { 74, 23 } };
+    unsigned long unit, own;
+    int port, ownPort;
+    if (!ObdTcpAddr(unitIp, &unit, &port))
+        return 0;
+    int n = 0;
+    bool useSet = ObdTcpAddr(set, &own, &ownPort) && (own >> 8) == (unit >> 8);
+    if (useSet)
+        _snprintf(out[n++], 24, "%lu.%lu.%lu.%lu:%d", own >> 24, own >> 16 & 255, own >> 8 & 255, own & 255, ownPort);
+    for (int i = 0; i < (int)(sizeof(kUsual) / sizeof(kUsual[0])); i++) {
+        unsigned long a = (unit & 0xFFFFFF00) | kUsual[i].host;
+        if (a != unit && !(useSet && a == own && kUsual[i].port == ownPort))
+            _snprintf(out[n++], 24, "%lu.%lu.%lu.%lu:%d", a >> 24, a >> 16 & 255, a >> 8 & 255, a & 255, kUsual[i].port);
+    }
+    return n;
+}
+
 // ---- the socket
 
 static SOCKET s_sock = INVALID_SOCKET;
@@ -93,6 +114,8 @@ bool ObdTcpOpen(unsigned long ip, int port, int ms)
     }
     BOOL nd = TRUE;   // (each command a few bytes: sent at once)
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char*)&nd, sizeof(nd));
+    BOOL ka = TRUE;   // (the adapter unplugged says no goodbye)
+    setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (const char*)&ka, sizeof(ka));
     s_sock = s;
     return true;
 }
@@ -104,7 +127,10 @@ int ObdTcpRead(char* buf, int cap, int waitMs)
     if (!Wait(s_sock, false, waitMs))
         return 0;
     int n = recv(s_sock, buf, cap, 0);
-    return n > 0 ? n : -1;   // (0: the adapter closed it)
+    if (n > 0)
+        return n;
+    ObdTcpClose();   // (0: the adapter closed it)
+    return -1;
 }
 
 bool ObdTcpWrite(const char* p, int n)
@@ -116,6 +142,7 @@ bool ObdTcpWrite(const char* p, int n)
             p += k;
             n -= k;
         } else if (WSAGetLastError() != WSAEWOULDBLOCK) {
+            ObdTcpClose();
             return false;
         } else {
             Wait(s_sock, true, 100);

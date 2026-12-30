@@ -713,9 +713,11 @@ static DWORD WINAPI ObdThread(LPVOID)
 // Connected: the ELM327's start, then the poll until stopped or the link lost (the link closed)
 // The adapter's start: reset, protocol search; 0100 again with the headers: each block answering into the log with its CAN id (the user 2026-11-03: which
 // blocks the car has - the body's, the climate's may need their own start); then without, for the polls
-static void ElmStart(HANDLE h)
+// True: an ELM327 it is - ATI says so (some clones say only a name) or the car's answer to 0100 came
+static bool ElmStart(HANDLE h)
 {
     enum { kInits = 9, kSearch = 5 };
+    bool elm = false;
     static const char* kInit[kInits] = { "ATZ", "ATE0", "ATL0", "ATI", "ATSP0", "0100", "ATH1", "0100", "ATH0" };
     char r[160];
     s_quiet = 0;
@@ -725,9 +727,14 @@ static void ElmStart(HANDLE h)
             break;
         }
         Say(L"%S → %S", kInit[i], r[0] ? r : "(нет ответа)");
-        if (i == 0 && !r[0])
+        if (i == 0 && !r[0]) {
             Elm(h, "ATZ", 4000, r, sizeof(r));   // the first command may only wake it
+            if (!r[0])
+                Elm(h, "ATWS", 4000, r, sizeof(r));
+        }
+        elm = elm || strstr(r, "ELM") || strstr(r, "41 00") || strstr(r, "4100");
     }
+    return elm;
 }
 
 // One round of the poll's questions (stopped when an add-on asks); false: the link lost. *asleep: a whole round, no
@@ -757,7 +764,12 @@ static bool PollRound(HANDLE h, char (*last)[64], bool* asleep)
 
 static void ObdSession(HANDLE h)
 {
-    ElmStart(h);
+    if (!ElmStart(h) && !s_stop) {   // (HU: "connected" and empty polls for 20 s before)
+        LinkClose(h);
+        Say(L"адаптер не отвечает как ELM327 - связь закрыта");
+        SetState(OBD_FAILED);
+        return;
+    }
     SetState(OBD_ON);
     char last[kObdPolls][64];   // (the poll's questions: obdtake.h)
     memset(last, 0, sizeof(last));

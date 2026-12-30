@@ -560,9 +560,41 @@ static int DmPairedAt(const char* addr)   // -1: not among the paired
     return -1;
 }
 
+// The OBD2 adapters in sight, by the search's number: one, two (the user chooses), none
+static const DmPhone kDmSeen[] = { { "D0:E0:00:00:00:04", L"OBDII" }, { "D0:E0:00:00:00:05", L"V-LINK" } };
+static BtPair* s_dmPair;
+
+static int DmCmdSearch(const char*)
+{
+    static int s_n;
+    BtShm* b = s_dmBt;
+    for (int i = 0, n = ++s_n % 3; i < n; i++) {
+        BtEvent& e = b->ev[b->evSeq & (BT_EV_SLOTS - 1)];
+        memset(e.data, 0, sizeof(e.data));
+        e.code = 4;
+        strcpy((char*)e.data, kDmSeen[i].addr);
+        DmU8(kDmSeen[i].name, (char*)e.data + 18, 48);
+        e.seq = b->evSeq + 1;
+        InterlockedIncrement((LONG*)&b->evSeq);
+    }
+    return 0;
+}
+
 static int DmCmdPair(const char* t)   // "addr pin": one paired already - 129, nothing done (as the stack)
 {
-    return DmPairedAt(t) >= 0 ? 129 : 2;
+    if (DmPairedAt(t) >= 0)
+        return 129;
+    BtState& s = s_dmBt->st;
+    for (int i = 0; i < 2 && s.paired < BT_PAIRED; i++)
+        if (!_strnicmp(kDmSeen[i].addr, t, 17)) {
+            strcpy(s.pairedAddr[s.paired], kDmSeen[i].addr);
+            DmU8(kDmSeen[i].name, s.pairedName[s.paired++], 48);
+            if (s_dmPair) {
+                s_dmPair->result = 1;
+                InterlockedIncrement((LONG*)&s_dmPair->doneSeq);
+            }
+        }
+    return 2;
 }
 
 static int DmCmdUnpair(const char* t)
@@ -579,6 +611,21 @@ static int DmCmdUnpair(const char* t)
     return 0;
 }
 
+static int DmCmdPhone(const char* t)   // "0": the phone let go; "1": the stack's own connects only
+{
+    BtState& s = s_dmBt->st;
+    if (t[0] == '0')
+        s.hf = s.av = s.playing = 0;
+    return 0;
+}
+
+static int DmCmdConnect(const char*)
+{
+    s_dmBt->st.hf = s_dmBt->st.playing = 2;
+    s_dmBt->st.av = 1;
+    return 0;
+}
+
 struct DmBtCmd { int cmd; int (*fn)(const char* text); };
 static const DmBtCmd kDmBtCmds[] = {
     { BT_CMD_PLAYPAUSE, DmCmdPlayPause }, { BT_CMD_PLAY, DmCmdPlay }, { BT_CMD_PLAYON, DmCmdPlay },
@@ -586,9 +633,10 @@ static const DmBtCmd kDmBtCmds[] = {
     { BT_CMD_ANSWER, DmCmdAnswer }, { BT_CMD_END, DmCmdEnd }, { BT_CMD_GETOPTS, DmCmdGetOpts },
     { BT_CMD_SETOPT, DmCmdSetOpt }, { BT_CMD_POWER, DmCmdPower }, { BT_CMD_PBAP_PULL, DmCmdPull },
     { BT_CMD_DTMF, DmCmdDtmf }, { BT_CMD_AUDIO, DmCmdAudio }, { BT_CMD_PAIR, DmCmdPair },
-    { BT_CMD_UNPAIR, DmCmdUnpair } };
+    { BT_CMD_UNPAIR, DmCmdUnpair }, { BT_CMD_SEARCH, DmCmdSearch },
+    { BT_CMD_PHONE, DmCmdPhone }, { BT_CMD_CONNECT, DmCmdConnect } };
 
-static int DmBtCmdRun(int cmd, const char* text)   // (the others - the search, pairing... - only "done")
+static int DmBtCmdRun(int cmd, const char* text)   // (the others: only "done")
 {
     for (int i = 0; i < (int)(sizeof(kDmBtCmds) / sizeof(kDmBtCmds[0])); i++)
         if (kDmBtCmds[i].cmd == cmd)
@@ -687,6 +735,9 @@ static void DmBtStart()
         s_dmPb->pbap = 2;
         s_dmPb->magic = BT_SHM_MAGIC;
     }
+    s_dmPair = (BtPair*)DmMap(BT_PAIR_NAME, sizeof(BtPair));
+    if (s_dmPair)
+        s_dmPair->magic = BT_SHM_MAGIC;
     s_dmBt->version = 5;
     s_dmBt->origOk = 1;
     s_dmBt->power = BT_POW_ON;

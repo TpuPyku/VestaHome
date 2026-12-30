@@ -1240,7 +1240,7 @@ static void SaveCfg()
         L"bt.owner=%s\r\n"
         L"# bt.power: Bluetooth on (1) or off (0) - Settings -> Bluetooth, put back at the start\r\nbt.power=%d\r\n"
         L"# phone.fav: the phone's favourites, name|number; each\r\nphone.fav=%s\r\n"
-        L"# obd.addr: the OBD-II Bluetooth adapter (ELM327; Settings -> Bluetooth -> OBD)\r\n"
+        L"# obd.addr: the OBD-II Bluetooth adapter (ELM327; Settings -> Car -> OBD2)\r\n"
         L"obd.addr=%s\r\n"
         L"# obd.wifi: the OBD-II adapter on Wi-Fi (1; the unit in its network) at obd.wifiaddr (Settings -> Car)\r\n"
         L"obd.wifi=%d\r\nobd.wifiaddr=%s\r\n"

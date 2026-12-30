@@ -154,7 +154,7 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
     if (act & BUA_OBDWIFI_OFF)   // (one adapter: the Bluetooth one chosen - the Wi-Fi one off)
         ObdWifiApply(false);
     s_btoTries = 0;
-    s_btoRestarted = s_obdKeyLost = false;
+    s_btoRestarted = s_obdKeyLost = s_obdGaveUp = false;
     s_btoRepairs = 0;
     if (owner == s_cfg.btOwner)
         return;
@@ -172,6 +172,7 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
 }
 
 static void BtOwnerTick();
+static void ObdAutoPick();   // (vh_obdpage.inc)
 
 // Settings -> Bluetooth -> "Bluetooth для" (the user 2026-12-03: a clear switch): the phone - the adapter let go,
 // the phone connected once the adapter's link is closed; the adapter - the phone let go, the adapter connected
@@ -180,6 +181,11 @@ static void BtOwnerChoose(int owner)
     if (owner == BTO_PHONE && s_cfg.btOwner != BTO_PHONE) {
         BtPhoneBack(L"выбран телефон");
     } else if (owner == BTO_OBD) {
+        ObdAutoPick();
+        if (!s_obdAddr[0]) {   // no adapter yet: its page, to pair one
+            Go(S_SET_OBD, true);
+            return;
+        }
         BtOwnerSet(BTO_OBD);
         BtOwnerTick();
     }
@@ -194,7 +200,7 @@ static void BtPhoneBack(const wchar_t* why)
     BtOwnerSet(BTO_PHONE);
 }
 
-// The adapter paired with its PIN (Settings -> OBD "Сопрячь", or the adapter's key lost: BTA_OBD_PAIR); no connect
+// The adapter paired with its PIN (the page's "Сопряжение", or the adapter's key lost: BTA_OBD_PAIR); no connect
 // meanwhile (s_obdPairTick)
 static int  s_obdPairStep;   // BOP_* (btowner.h)
 static LONG s_obdPairSeq;    // its command
@@ -443,7 +449,7 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     bool pairing = s_obdPairTick && now - s_obdPairTick < 30000;
     if (pairing && s_btoLastAct == BTA_OBD_PAIR)   // (the connect: kBtoObdWaitMs after the pairing's end, the list anew by then)
         s_btoActTick = now;
-    in.hold = (s_obdEvSeen >= 0 && now - s_obdSearchTick < 15000) || pairing ||
+    in.hold = s_obdFind != OBF_NONE || (s_obdEvSeen >= 0 && now - s_obdSearchTick < 15000) || pairing ||
               (s_pnPairTick && now - s_pnPairTick < 30000);
     in.lastAct = s_btoLastAct;
     in.sinceAct = now - s_btoActTick;
@@ -486,6 +492,7 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         break;
     case BTA_PHONE_BACK:
         BtPhoneBack(in.obdAddr ? L"OBD не подключился за 3 попытки" : L"OBD-адаптер не выбран");
+        s_obdGaveUp = in.obdAddr;
         break;
     case BTA_OBD_STOP:
         VLog(L"obd: Bluetooth у телефона - адаптер отключаю");
@@ -512,13 +519,12 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     }
 }
 
-// Settings -> Car -> "OBD-адаптер Wi-Fi" (obdtcp.h): on - Bluetooth back to the phone (one adapter at a time), the
+// The Wi-Fi adapter (obdtcp.h): on - Bluetooth back to the phone (one adapter at a time), the
 // adapter connected while the unit is in its network (ObdWifiTick); off - its link closed
 static void ObdWifiApply(bool on)   // (its switch alone: BtOwnerSet's part)
 {
     s_cfg.obdWifi = on;
-    s_on[T_OBD_WIFI] = on;
-    s_obdWifiTry = 0;
+    ObdWifiAnew();
     SaveCfg();
     VLog(L"obd: адаптер Wi-Fi %s (%s)", on ? L"включён" : L"выключен", s_cfg.obdWifiAddr);
 }
@@ -530,31 +536,53 @@ static void ObdWifiSet(bool on)
         BtPhoneBack(L"OBD-адаптер по Wi-Fi");
 }
 
-static void ObdWifiTick()   // once a second: its step (obdtcp.h ObdWifiStep)
+static void ObdWifiAnswered(const char* a)   // connected: its address the first one from now on
 {
-    char a[24];
-    WideCharToMultiByte(CP_ACP, 0, s_cfg.obdWifiAddr, -1, a, 24, NULL, NULL);
-    a[23] = 0;
-    unsigned long ip;
-    int port;
-    bool addr = ObdTcpAddr(a, &ip, &port);
+    wchar_t w[24];
+    MultiByteToWideChar(CP_ACP, 0, a, -1, w, 24);
+    s_obdWifiCand = 0;
+    s_obdWifiFailed = false;
+    if (!a[0] || !wcscmp(w, s_cfg.obdWifiAddr))
+        return;
+    wcscpy(s_cfg.obdWifiAddr, w);
+    SaveCfg();
+    VLog(L"obd: адрес адаптера Wi-Fi - %s", w);
+}
+
+static void ObdWifiTick()   // once a second: its step (obdtcp.h ObdWifiStep), the usual addresses one after another
+{
+    static char s_tried[24];
+    char set[24], c[kObdTcpCands][24];
+    WideCharToMultiByte(CP_ACP, 0, s_cfg.obdWifiAddr, -1, set, 24, NULL, NULL);
+    set[23] = 0;
     WifiInfo w;
     WifiGet(&w);
+    int n = w.state == WIFI_CONNECTED ? ObdTcpCands(w.ip, set, c) : 0;
+    unsigned long ip;
+    int port;
+    s_obdWifiIn = n > 0 && (ObdNetOurs(w.ssid) || (ObdTcpAddr(set, &ip, &port) && ObdTcpSameNet(w.ip, ip)));
+    if (!s_obdWifiIn)
+        ObdWifiAnew();
     ObdInfo o;
     ObdGet(&o);
     DWORD now = GetTickCount();
     ObdWifiIn in;
-    in.on = s_cfg.obdWifi && addr;
-    in.netUp = addr && w.state == WIFI_CONNECTED && ObdTcpSameNet(w.ip, ip);
+    in.on = s_cfg.obdWifi;
+    in.netUp = s_obdWifiIn;
     in.tcp = ObdOverTcp();
     in.busy = (o.state == OBD_CONNECTING || o.state == OBD_ON) && !ObdStopping();
     in.gone = ObdGone();
-    in.sinceTry = s_obdWifiTry ? now - s_obdWifiTry : 0x7FFFFFFF;
+    if (in.on && in.tcp && o.state == OBD_ON)
+        ObdWifiAnswered(s_tried);
+    else if (s_obdWifiCand >= n && s_obdWifiIn && !in.busy)
+        s_obdWifiFailed = true;
+    in.sinceTry = s_obdWifiTry && s_obdWifiCand >= n ? now - s_obdWifiTry : 0x7FFFFFFF;   // (a round without waits)
     switch (ObdWifiStep(in)) {
     case OWA_CONNECT:
         s_obdWifiTry = now | 1;
-        VLog(L"obd: адаптер Wi-Fi %S - подключаю (ГУ %S в сети «%s»)", a, w.ip, w.ssid);
-        ObdConnect(a);
+        strcpy(s_tried, c[s_obdWifiCand++ % n]);
+        VLog(L"obd: адаптер Wi-Fi %S - подключаю (ГУ %S в сети «%s»)", s_tried, w.ip, w.ssid);
+        ObdConnect(s_tried);
         break;
     case OWA_STOP:
         VLog(L"obd: %s - адаптер отключаю", !in.tcp ? L"выбран адаптер Wi-Fi, Bluetooth-адаптер"

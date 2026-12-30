@@ -50,6 +50,21 @@ static void TestSameNet()
     Check(!ObdTcpSameNet("", 0xC0A8000A) && !ObdTcpSameNet("x", 0xC0A8000A), "no address yet");
 }
 
+// The addresses tried in the unit's network: the one set (or found before), then the usual ones
+static void TestCands()
+{
+    char c[kObdTcpCands][24];
+    Check(ObdTcpCands("192.168.0.11", "192.168.0.10:35000", c) == 4 && !strcmp(c[0], "192.168.0.10:35000") &&
+          !strcmp(c[1], "192.168.0.10:23") && !strcmp(c[2], "192.168.0.10:30000") && !strcmp(c[3], "192.168.0.74:23"),
+          "cands: the set one first, no repeats");
+    Check(ObdTcpCands("192.168.0.11", "192.168.0.5:99", c) == 5 && !strcmp(c[0], "192.168.0.5:99") &&
+          !strcmp(c[1], "192.168.0.10:35000"), "cands: another one set");
+    Check(ObdTcpCands("192.168.1.5", "192.168.0.10:35000", c) == 4 && !strcmp(c[0], "192.168.1.10:35000"),
+          "cands: the unit in another network - its own addresses");
+    Check(ObdTcpCands("192.168.0.10", "", c) == 1 && !strcmp(c[0], "192.168.0.74:23"), "cands: never the unit itself");
+    Check(!ObdTcpCands("", "192.168.0.10:35000", c) && !ObdTcpCands("x", "192.168.0.10", c), "cands: no address yet");
+}
+
 static ObdWifiIn In(bool on, bool netUp, bool tcp, bool busy, bool gone, DWORD since)
 {
     ObdWifiIn in = { on, netUp, tcp, busy, gone, since };
@@ -77,10 +92,13 @@ static void TestStep()
 static SOCKET s_listen = INVALID_SOCKET;
 static volatile LONG s_cmds;          // commands heard
 static volatile bool s_hangUp;        // close the link after the next command
+static volatile bool s_notElm;        // something else answers there
 static char s_heard[512];
 
 static const char* Reply(const char* cmd)
 {
+    if (s_notElm)
+        return "?";
     static const char* const kAns[][2] = { { "ATZ", "\r\rELM327 v1.5" }, { "ATI", "ELM327 v1.5" },
                                            { "ATRV", "12.6V" }, { "010C", "41 0C 0B B8" }, { "010D", "41 0D 3C" },
                                            { "0105", "41 05 5A" }, { "0101", "41 01 81 07 65 04" },
@@ -191,6 +209,7 @@ static void TestSocket(int port)
     for (int i = 0; i < 10 && r == 0; i++)
         r = ObdTcpRead(b, sizeof(b), 300);
     Check(r == -1, "the adapter hung up: -1");
+    Check(!ObdTcpWrite("ATZ\r", 4) && ObdTcpRead(b, sizeof(b), 0) == -1, "...the socket closed by us too");
     s_hangUp = false;
     ObdTcpClose();
     Check(ObdTcpRead(b, sizeof(b), 0) == -1, "closed: -1");
@@ -242,6 +261,13 @@ static void TestDialogue(int port)   // obd.cpp over the socket: the same ELM327
     _snprintf(addr, 31, "127.0.0.1:%d", FreePort());
     ObdConnect(addr);
     Check(WaitFor(Failed, 8000) && ObdGone(), "nobody at the address: failed, the thread ended");
+    s_notElm = true;
+    s_heard[0] = 0;
+    _snprintf(addr, 31, "127.0.0.1:%d", port);
+    ObdConnect(addr);
+    Check(WaitFor(Failed, 8000) && WaitFor(ObdGone, 1000), "not an ELM327: failed at once");
+    Check(!strstr(s_heard, "010C"), "...and never polled");
+    s_notElm = false;
     ObdConnect("A4:E2:87:98:D6:9F");
     Check(!ObdOverTcp(), "a Bluetooth address: not the Wi-Fi link");
     ObdStop();
@@ -263,6 +289,7 @@ int main()
     WSAStartup(MAKEWORD(2, 2), &wsa);
     TestAddr();
     TestSameNet();
+    TestCands();
     TestStep();
     int port = Listen();
     TestSocket(port);

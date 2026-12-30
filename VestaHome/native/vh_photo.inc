@@ -700,8 +700,6 @@ static void DoActionOn(const Btn& b)
             NaviVolSend(L"включена в настройках");
             SaveCfg();
         }
-        if (b.arg == T_OBD_WIFI)
-            ObdWifiSet(s_on[T_OBD_WIFI]);
         if (b.arg == T_PB_AUTO) {   // the phone book at each connect (the user 2026-11-12: off by default)
             s_cfg.pbAuto = s_on[T_PB_AUTO] ? 1 : 0;
             SaveCfg();
@@ -1047,20 +1045,12 @@ static void DoActionOn(const Btn& b)
         s_obdFoundN = 0;
         s_obdEvSeen = BtShmGet() ? BtShmGet()->evSeq : -1;
         s_obdSearchTick = GetTickCount();
-        if (s_screen == S_SET_OBD) {   // the adapter's: the phone let go first (the search broke its link, HU
-            BtOwnerSet(BTO_OBD);       // 2026-11-03); a new phone's search no longer gives Bluetooth to the adapter
-            BtOwnerTick();             // (sheet 22: it let the phone go and turned the stack's connects off)
-        }
         VLog(L"bt: поиск устройств");
         BtCmd(BT_CMD_SEARCH);
         Redraw();
         break;
     case A_OBDPICK:
-        if (b.arg >= 0 && b.arg < s_obdFoundN) {
-            MultiByteToWideChar(CP_ACP, 0, s_obdFound[b.arg].addr, -1, s_obdAddr, 18);
-            s_obdAddr[17] = 0;
-            SaveCfg();
-        }
+        ObdFindTake(b.arg);
         Redraw();
         break;
     case A_OBDPIN: s_obdPin = b.arg; Redraw(); break;
@@ -1124,30 +1114,8 @@ static void DoActionOn(const Btn& b)
         Redraw();
         break;
     }
-    case A_OBDPAIR:
-        s_obdPairTick = GetTickCount();   // (first: no connect from the tick meanwhile)
-        BtOwnerSet(BTO_OBD);
-        BtOwnerTick();
-        ObdPairNow();
-        break;
-    case A_OBDCONN: {
-        ObdInfo o;
-        ObdGet(&o);
-        BtState bt;
-        if (!ObdOverTcp() && (o.state == OBD_CONNECTING || o.state == OBD_ON)) {   // (Bluetooth's; Wi-Fi's: Car)
-            BtPhoneBack(L"OBD отключён");
-        } else if (BtGet(&bt, NULL) && BtPhoneOn(bt)) {   // the phone let go, the adapter 5 s later (BtOwnerTick)
-            BtOwnerSet(BTO_OBD);
-            BtOwnerTick();
-        } else {
-            BtOwnerSet(BTO_OBD);
-            if (s_btoLastAct == BTA_NONE)   // the stack's own connects of the phone off all the same
-                BtPhoneLetGo();
-            BtObdConnectNow();
-        }
-        Redraw();
-        break;
-    }
+    case A_OBDPAIR: ObdFindGo(); Redraw(); break;
+    case A_OBDCONN: ObdConnPress(b.arg == 1); Redraw(); break;
     case A_WIFIAP: {   // the access point by hand: on until pressed again
         WifiInfo w;
         WifiGet(&w);

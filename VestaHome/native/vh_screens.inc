@@ -1151,6 +1151,7 @@ static void ScrPhone(HDC dc)
 // 2026-11-12): the connected phone's shown; pulled again only by "Обновить" (or at each connect when "Книга при
 // подключении" is on, off by default); "Удалить" (asked twice) drops this phone's file and lists.
 static void Go(Screen s, bool push);
+static void ScrSetObd(HDC dc);   // (vh_obdpage.inc)
 static BtPb*      s_pbShm;
 static BtPbEntry* s_book;           // the phone book, s_bookN entries (-1: not pulled yet)
 static BtPbEntry* s_calls;          // all calls (cch), newest first
@@ -1785,7 +1786,7 @@ static void ScrSetBt(HDC dc)
         int pw = BtPowerState();   // the switch shows the stack's state, not the wish
         s_on[T_BT] = pw == BT_POW_ON || pw == BT_POW_GOING_ON;
         // (one a row: "Сопряжённые" was cut off at 8, the user 2026-11-22; 10 with "Книга", + the OBD's row)
-        int y = SetScrollBegin(dc, pw == BT_POW_ON ? 10 + 2 * kObdOn : 1);
+        int y = SetScrollBegin(dc, pw == BT_POW_ON ? 10 + kObdOn : 1);
         SetRowS(dc, y, L"Bluetooth", pw == BT_POW_GOING_OFF ? L"выключаю… (до 10 с)" : pw == BT_POW_GOING_ON ? L"включаю…"
                                     : pw == BT_POW_OFF ? L"выключен — телефоны не подключаются" : L"включён");
         Toggle(dc, 640, y + 10 + kSetPad, T_BT);
@@ -1840,14 +1841,10 @@ static void ScrSetBt(HDC dc)
         SetRowS(dc, y += kSetHS, L"Сопряжённые", s[0] ? s : L"—", !kObdOn, A_SCREEN, S_BT_PAIRED);
         Chevron(dc, 680, y + 12 + kSetPad);
         if (kObdOn) {   // (OBD again 2026-11-29: Bluetooth for it or for the phone, one at a time - btowner.h)
-            static const wchar_t* const kOwn[2] = { L"Телефон", L"OBD" };
+            static const wchar_t* const kOwn[2] = { L"Телефон", L"OBD2" };
             s_seg[G_BTOWNER] = BtOwner();   // (the user 2026-12-03: the clear switch)
-            SetRowS(dc, y += kSetHS, L"Bluetooth для", L"одно за раз");
+            SetRowS(dc, y += kSetHS, L"Bluetooth для", BtOwner() == BTO_OBD ? L"телефон отключён" : L"одно за раз", true);
             Seg(dc, 472, y + 6 + kSetPad, 240, 44, kOwn, 2, G_BTOWNER, 15);
-            SetRowS(dc, y += kSetHS, L"OBD-адаптер (ELM327)",
-                    BtOwner() == BTO_OBD ? L"Bluetooth у адаптера, телефон отключён"
-                                         : L"поиск, сопряжение, опрос, «Слушать ID»", true, A_SCREEN, S_SET_OBD);
-            Chevron(dc, 680, y + 12 + kSetPad);
         }
         SetScrollEnd(dc);
     } else {
@@ -1907,10 +1904,9 @@ static void ScrBtPaired(HDC dc)
     ScrollEnd(dc, s_pairedList, 720, 72, 48, 256, 52);
 }
 
-// Settings -> Bluetooth -> OBD (a test, 2026-10-20): an ELM327 adapter found by the stack's search (the proxy's
-// BT_CMD_SEARCH; the devices come as events with their address at byte 4 and name at 0x16), paired with its PIN
-// (BT_CMD_PAIR), then connected over the stack's serial port and asked by ELM327 commands (obd.cpp). Every step
-// shows here and goes to the log.
+// The Bluetooth OBD adapter (2026-10-20; its page: vh_obdpage.inc), an ELM327 one found by the stack's search (the
+// proxy's BT_CMD_SEARCH; the devices come as events with their address at byte 4 and name at 0x16), paired with its PIN
+// (BT_CMD_PAIR), then connected over the stack's serial port and asked by ELM327 commands (obd.cpp).
 enum { kObdFound = 6 };
 struct ObdDev { char addr[18]; char name[48]; };
 static ObdDev s_obdFound[kObdFound];
@@ -1918,6 +1914,9 @@ static int    s_obdFoundN, s_obdPin;   // s_obdPin: kObdPins
 static wchar_t s_obdAddr[18];        // the adapter chosen (ini obd.addr), "" none
 static LONG   s_obdEvSeen = -1;        // the proxy's events read so far; -1: no search asked
 static DWORD  s_obdSearchTick;
+static int    s_obdFind;       // the page's search: OBF_* (obdpage.h)
+static bool   s_obdMissed;     // the last one found nobody
+static bool   s_obdGaveUp;     // the adapter did not answer in every try: Bluetooth back to the phone
 static bool   s_obdKeyLost;    // the adapter asked a pairing itself while it had Bluetooth: its key lost (btowner.h)
 static DWORD  s_obdPairTick;   // our pairing asked, not ended yet (0: none) - no connecting meanwhile (HU 2026-10-29:
                                // "Подключить" 3 s after "Сопрячь", the PIN's request came in its middle)
@@ -1985,89 +1984,12 @@ static bool ObdScanEvents()
     return changed;
 }
 
-// «Найти» of the OBD and the new phone's screens: off without the proxy and while the adapter is being connected
+// «Найти» of the new phone's screen: off without the proxy and while the adapter is being connected
 static void ObdSearchButton(HDC dc, bool proxy, bool searching, int obdState)
 {
     bool off = !proxy || ObdSearchBlocked(obdState);
     Button(dc, 656, 70, 112, 44, searching ? L"Поиск…" : L"Найти", off ? B_DIS : searching ? B_SEL : B_N, IC_NONE, 15, 0,
            off ? A_NONE : A_OBDSCAN);
-}
-
-static void ScrSetObd(HDC dc)
-{
-    Settings(dc, S_SET_OBD);
-    BtState bt;
-    bool proxy = BtGet(&bt, NULL);
-    ObdInfo o;
-    ObdGet(&o);
-    wchar_t s[160], nm[48];
-    char addr[18];
-    WideCharToMultiByte(CP_ACP, 0, s_obdAddr, -1, addr, 18, NULL, NULL);
-    addr[17] = 0;
-    wcscpy(s, L"не выбран");
-    if (addr[0]) {
-        _snwprintf(s, 160, L"%s", s_obdAddr);
-        for (int i = 0; i < s_obdFoundN; i++)
-            if (!strcmp(s_obdFound[i].addr, addr) && s_obdFound[i].name[0]) {
-                BtText(s_obdFound[i].name, nm, 48);
-                _snwprintf(s, 160, L"%s · %s", nm, s_obdAddr);
-            }
-    }
-    s[159] = 0;
-    if (ObdSearchBlocked(o.state))
-        wcscpy(s, L"идёт подключение к OBDII");
-    SetRow(dc, 64, L"OBD-адаптер (ELM327)", s);
-    T(dc, 40, 322, BtOwner() == BTO_OBD ? L"Bluetooth занят адаптером. «Отключить» вернёт телефон"
-                                         : L"Bluetooth занят телефоном. «Подключить» отключит его", 13, kMuted, 400,
-      AL_START, 728);
-    bool searching = s_obdEvSeen >= 0 && GetTickCount() - s_obdSearchTick < 15000;
-    ObdSearchButton(dc, proxy, searching, o.state);
-    if (o.state == OBD_ON && !searching) {   // connected: no pairing to do - listening to one ID instead (2026-11-29)
-        SetRow(dc, 124, L"Слушать ID", o.monId >= 0 ? L"идёт запись кадров"
-                                                    : L"кадры одного ID кузовной шины — на карту", true, A_SCREEN, S_OBD_MON);
-        Chevron(dc, 680, 136);
-    }
-    for (int i = 0; i < s_obdFoundN && (o.state != OBD_ON || searching); i++) {
-        if (s_obdFound[i].name[0])
-            BtText(s_obdFound[i].name, nm, 48);
-        else
-            MultiByteToWideChar(CP_ACP, 0, s_obdFound[i].addr, -1, nm, 48);
-        Button(dc, 32 + (i % 2) * 372, 124 + (i / 2) * 46, 364, 40, nm,
-               !strcmp(s_obdFound[i].addr, addr) ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPICK, i);
-    }
-    if (!s_obdFoundN && o.state != OBD_ON)
-        T(dc, 40, 168, !proxy ? L"Bluetooth не запущен"
-                     : searching ? L"ищу устройства (около 10 с)…"
-                     : L"адаптер в разъём OBD, зажигание включено, затем НАЙТИ", 15, kMuted, 400, AL_START, 724);
-    T(dc, 40, 296, L"PIN", 15, kMuted, 700);
-    for (int i = 0; i < 2; i++) {
-        wchar_t p[8];
-        MultiByteToWideChar(CP_ACP, 0, kObdPins[i], -1, p, 8);
-        Button(dc, 80 + i * 88, 270, 80, 40, p, i == s_obdPin ? B_SEL : B_N, IC_NONE, 15, 0, A_OBDPIN, i);
-    }
-    bool can = addr[0] != 0;
-    bool busy = !ObdOverTcp() && (o.state == OBD_CONNECTING || o.state == OBD_ON);   // (Bluetooth's link)
-    Button(dc, 488, 270, 136, 40, L"Сопрячь", can && proxy ? B_N : B_DIS, IC_NONE, 15, 0,
-           can && proxy ? A_OBDPAIR : A_NONE);
-    bool pairing = s_obdPairTick && GetTickCount() - s_obdPairTick < 30000;
-    Button(dc, 632, 270, 136, 40, busy ? L"Отключить" : pairing ? L"Сопряжение…" : L"Подключить",
-           busy ? B_SEL : can && !pairing ? B_N : B_DIS, IC_NONE, 15, 0, busy || (can && !pairing) ? A_OBDCONN : A_NONE);
-    int y = 336, first = 1;   // four lines fit, or the values and three
-    if (o.state == OBD_ON) {
-        wchar_t v[3][16];
-        _snwprintf(v[0], 16, o.rpm >= 0 ? L"%d" : L"—", o.rpm);
-        _snwprintf(v[1], 16, o.speed >= 0 ? L"%d" : L"—", o.speed);
-        _snwprintf(v[2], 16, o.coolant != -1 ? L"%d" : L"—", o.coolant);
-        _snwprintf(s, 160, L"обороты %s · скорость %s км/ч · ОЖ %s °C · %s", v[0], v[1], v[2],
-                   o.volt[0] ? o.volt : L"—");
-        s[159] = 0;
-        T(dc, 40, y, s, 17, kOrange, 700, AL_START, 728);
-        y += 22;
-        first = 2;
-    }
-    for (int i = first; i < kObdLines; i++, y += 18)
-        if (o.lines[i][0])
-            T(dc, 40, y, o.lines[i], 13, kMuted, 400, AL_START, 728);
 }
 
 // Settings -> Bluetooth -> Paired -> "+ НОВЫЙ ТЕЛЕФОН" (2026-10-22, the user: pairing in VestaHome): the stack's
@@ -2137,7 +2059,7 @@ static void PairTick()   // once a second: the visibility's end, a phone's reque
     }
     if (p->doneSeq != s_pairDoneSeen) {
         s_pairDoneSeen = p->doneSeq;
-        _snwprintf(s_status, 96, p->result ? L"телефон сопряжён" : L"сопряжение не удалось");
+        _snwprintf(s_status, 96, !p->result ? L"сопряжение не удалось" : s_obdPairTick ? L"адаптер сопряжён" : L"телефон сопряжён");
         s_status[95] = 0;
         VLog(L"bt: сопряжение закончено, результат %d", p->result);
         BtCmd(BT_CMD_LISTPAIRED);
