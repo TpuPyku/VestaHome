@@ -443,6 +443,18 @@ static bool GwSteps(HANDLE h, const char* const* cmds, int n)
     return ok;
 }
 
+static bool GwAside(int id)   // a unit with no engine beside it (VestaTrip's Aisin gearbox, 6A9): not the car's 7xx
+{
+    return id < 0x700;
+}
+
+static bool GwAsideWaits()   // ... a question to one waits: asked with the engine silent too
+{
+    unsigned char q[16];
+    int ans;
+    return VObdGwWanted() && VObdGwTake(q, &ans) != 0 && GwAside(q[4] << 8 | q[5]);
+}
+
 // The other program's question n to the unit it names, the answer's lines back as frames; the adapter pointed at a unit
 // again only when it changes (*setFor: req << 12 | ans)
 static bool GwAsk(HANDLE h, LONG n, const unsigned char* q, int ans, int* setFor)
@@ -461,6 +473,10 @@ static bool GwAsk(HANDLE h, LONG n, const unsigned char* q, int ans, int* setFor
         int k = VObdGwSetup(id, ans, cmd);
         for (int i = 0; i < k; i++)
             p[i] = cmd[i];
+        // (the Aisin gearbox's bus: no engine there - the protocol search finds nothing by itself; ATTP: not kept)
+        static const char* const can[1] = { "ATTP6" };
+        if (GwAside(id) && !GwSteps(h, can, 1))
+            return false;
         if (!GwSteps(h, p, k))
             return false;
         *setFor = id << 12 | ans;
@@ -782,7 +798,7 @@ static void ObdSession(HANDLE h)
             alive = Monitor(h, mon);
             continue;
         }
-        if (asleep) {   // (the ignition off: not lent, one question now and then)
+        if (asleep && !GwAsideWaits()) {   // (the ignition off: not lent, one question now and then)
             if (GetTickCount() - probeAt >= kObdSleepProbeMs) {
                 alive = SleepProbe(h, &asleep);
                 probeAt = GetTickCount();

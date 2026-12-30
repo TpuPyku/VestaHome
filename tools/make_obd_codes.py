@@ -27,11 +27,12 @@ SRC = sys.argv[1:] or [os.path.join(MAIN, 'obdII.csv'), os.path.join(MAIN, 'obdI
 OUT = os.path.join(HERE, '..', 'VestaHome', 'VestaHome', 'obd_codes.txt')
 # the ECU's own (dealer) list first, then the community one, the rest last
 RANK = (('БДФКЭ', 0), ('ЦБКЭ', 0), ('HFM', 0), ('БКЭД', 0), ('АБС', 0), ('Приборка', 0), ('УБКЭ', 0),
-        ('ЭРА-ГЛОНАСС', 0), ('SRS', 1), ('М86', 1), ('VestaXR', 2), ('AMT', 10), ('CVT', 11), ('Renault', 12))
+        ('ЭРА-ГЛОНАСС', 0), ('SRS', 1), ('М86', 1), ('VestaXR', 2), ('AMT', 10), ('CVT', 11), ('Renault', 12),
+        ('AT6', 13))
 # Units whose codes mean other things than the same codes of the others (the AMT's P0115-86 is not the ECU's; the
 # airbags' B0010 is not the VAZ body pack's): their rows are kept apart - VestaHome shows them all, VestaTrip picks
 # the line by the unit that sent the code (its dtcmean.cpp knows the same names)
-APART = ('AMT', 'CVT', 'SRS', 'Renault')
+APART = ('AMT', 'CVT', 'SRS', 'Renault', 'AT6')
 TYPE = re.compile(r'^[0-9A-F]{2} - ')     # "11 - text": the failure type byte of a UDS code B1001-11
 
 
