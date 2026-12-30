@@ -130,6 +130,7 @@ static wchar_t    s_guid[64];          // the adapter
 static volatile bool s_wantOn = true;  // WifiEnable
 static volatile LONG s_offs;           // WifiEnable(false) so far: a quick off - on is still a restart (RadioStep)
 static volatile bool s_wantAp, s_apAuto;   // WifiApManual, WifiApSetup
+static volatile bool s_frozen;             // the driver stuck (wifilink.h Frozen; SwitchStep): only a reboot helps
 static wchar_t s_joined[33];               // the network the SDK was last told to join (the worker's thread)
 static char       s_apSsid[33], s_apPass[65];   // under s_cs
 static wchar_t    s_apSsidW[33], s_apPassW[65]; // the same for the screens
@@ -719,6 +720,23 @@ static void ApRadio(DWORD v)
     Log(L"wifi: точка: EnableRadio %d -> %u (%ld)", (int)was, (unsigned)v, rr);
 }
 
+// The client's country in the registry, "US" in the firmware: with it the driver leaves out channels 12 and 13, and a
+// phone puts its hotspot on 13 (HU 2026-12-30: never joined there). "RU" - all 13 (ndcufmp.dll FUN_c0ed0758). The
+// adapter reads it when it starts: before SetMode(2); the registry is the firmware's again after a power-off.
+static void ClientCountry()
+{
+    HKEY key;
+    wchar_t was[8] = L"";
+    DWORD size = sizeof(was) - sizeof(was[0]);
+    LONG rr = RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"Comm\\ndcufmp2\\Parms", 0, 0, &key);
+    if (rr == ERROR_SUCCESS) {
+        RegQueryValueEx(key, L"CountryCode", NULL, NULL, (LPBYTE)was, &size);
+        rr = RegSetValueEx(key, L"CountryCode", 0, REG_SZ, (const BYTE*)L"RU", 3 * sizeof(wchar_t));
+        RegCloseKey(key);
+    }
+    Log(L"wifi: страна %s -> RU (%ld)", was, rr);
+}
+
 // The access point with our network: its settings as the adapter's defaults (the registry, read when it starts)
 // and, once started, as its current ones.
 static bool ApStart(LONG gen)
@@ -800,16 +818,21 @@ static DWORD WINAPI RadioThread(LPVOID arg)
     return 0;
 }
 
+static volatile bool s_slowOn;   // the switch's last "on" took the driver over 10 s (HU: 21 of 21 never joined again)
+
 static void RadioGuarded(bool on, LONG gen)
 {
+    s_slowOn = false;
     enum { kRadioWaitMs = 10000 };
     HANDLE h = CreateThread(NULL, 0, RadioThread, (LPVOID)(((size_t)(gen + 1) << 1) | (on ? 1 : 0)), 0, NULL);
     if (!h) {
         RadioPower(on, gen);
         return;
     }
-    if (WaitForSingleObject(h, kRadioWaitMs) != WAIT_OBJECT_0)
+    if (WaitForSingleObject(h, kRadioWaitMs) != WAIT_OBJECT_0) {
+        s_slowOn = on && gen < 0;   // (at the boot the driver is slow by itself)
         Log(L"wifi: радио: драйвер не ответил за %d с (%s)", kRadioWaitMs / 1000, on ? L"вкл." : L"выкл.");
+    }
     CloseHandle(h);
 }
 
@@ -878,6 +901,7 @@ static void WifiBoot()
     SetEvent(s_wake);
     if (!s_wantAp)
         ApRadio(0);
+    ClientCountry();
     LONG gen = s_radioGen;
     if (!dk || !s_wantOn)
         return;
@@ -1075,6 +1099,23 @@ static void LogEncryption(DWORD* last, DWORD sinceLink)
 }
 #endif
 
+// The level of a network in the list, 0 - not there
+static int NetRssi(const WifiInfo& w, const wchar_t* ssid)
+{
+    for (int i = 0; i < w.count; i++)
+        if (!wcscmp(w.nets[i].ssid, ssid))
+            return w.nets[i].rssi;
+    return 0;
+}
+
+static void FrozenSet(bool on)
+{
+    if (on && !s_frozen)
+        Log(L"wifi: драйвер застыл (%s) - поможет только перезагрузка ГУ",
+            s_slowOn ? L"включался дольше 10 с, сетей нет" : L"подключения без ответа, список не меняется");
+    s_frozen = on;
+}
+
 static DWORD WINAPI WifiThread(LPVOID)
 {
     Log(L"поток Wi-Fi: id %08X", (unsigned)GetCurrentThreadId());
@@ -1096,6 +1137,8 @@ static DWORD WINAPI WifiThread(LPVOID)
         DkClearPrefs(L"старт");
     LinkTrack link;   // the link's steps (the log of a slow phone's hotspot) and the scan's quiet window (RefreshQuiet)
     memset(&link, 0, sizeof(link));
+    FrozenTrack frozen;
+    memset(&frozen, 0, sizeof(frozen));
     DWORD encLogged = (DWORD)-1;   // LogEncryption's last
     DWORD lastAuto = 0, connectTick = 0;
     bool haveAdapter = false;
@@ -1268,6 +1311,10 @@ static DWORD WINAPI WifiThread(LPVOID)
             n.ch = ChannelOf(list[i]);
         }
         qsort(w.nets, w.count, sizeof(WifiNet), CmpRssi);
+        FrozenSeen(&frozen, NetRssi(w, s_joined));
+        if (connected)
+            memset(&frozen, 0, sizeof(frozen));
+        FrozenSet(Frozen(frozen, GetTickCount()) || (s_slowOn && !seen));
         Step(L"NDISUIO: маяки");
         LogBeacons(w, NULL);
         {   // how many in sight and how weak the weakest (the user 2026-11-03: dozens around, only the nearest seen)
@@ -1303,6 +1350,7 @@ static DWORD WINAPI WifiThread(LPVOID)
             if (s_dkAdd) {
                 if (DkJoin(cs, cp, w.msg, 96)) {
                     wcscpy(s_joined, cs);
+                    FrozenJoin(&frozen, NetRssi(w, cs), GetTickCount());
                     _snwprintf(w.msg, 96, L"подключение к %s…", cs);
                     connectTick = GetTickCount();
                     link.quietTick = QuietStart(link.quietTick);
@@ -1319,13 +1367,19 @@ static DWORD WINAPI WifiThread(LPVOID)
             }
         }
         // not connected: the known networks in sight go to WZC (the registry was reset on boot)
-        if (!connected && !conn && seen && !s_quiet && s_dkAdd && AutoJoinDue(lastAuto, GetTickCount(), s_dkUnlisted)) {
+        // (or a link only in name: no address for long)
+        bool dead = connected && LinkDead(link, GetTickCount());
+        if ((!connected || dead) && !conn && seen && !s_quiet && s_dkAdd &&
+            AutoJoinDue(lastAuto, GetTickCount(), s_dkUnlisted)) {
             wchar_t pass[64], why[96];   // (the networks are strongest first: the first known one)
             for (int k = 0; k < w.count; k++)
                 if (w.nets[k].known && IsKnown(w.nets[k].ssid, pass)) {
                     lastAuto = GetTickCount();
+                    if (dead)
+                        Log(L"wifi: связь с %s без адреса - подключаю заново", w.ssid);
                     if (DkJoin(w.nets[k].ssid, pass, why, 96)) {
                         wcscpy(s_joined, w.nets[k].ssid);
+                        FrozenJoin(&frozen, w.nets[k].rssi, lastAuto);
                         connectTick = lastAuto;
                         link.quietTick = QuietStart(link.quietTick);
                     }
@@ -1591,7 +1645,7 @@ void WifiStop()
 
 bool WifiHung()
 {
-    return s_thread && WifiHungNow(s_step != NULL, s_stepTick, GetTickCount());
+    return s_thread && (s_frozen || WifiHungNow(s_step != NULL, s_stepTick, GetTickCount()));
 }
 
 void WifiWatch()
@@ -1600,7 +1654,7 @@ void WifiWatch()
     DWORD since = s_stepTick, now = GetTickCount();
     LONG no = s_stepNo;
     static bool s_hungLogged;
-    bool hung = WifiHung();
+    bool hung = s_thread && WifiHungNow(step != NULL, since, now);
     if (hung && !s_hungLogged)
         Log(L"wifi: служба Wi-Fi (WZC) зависла в %s - поможет только перезагрузка ГУ", step ? step : L"?");
     s_hungLogged = hung;

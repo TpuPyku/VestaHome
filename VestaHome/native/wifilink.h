@@ -5,7 +5,8 @@
 
 #include <string.h>
 
-enum { kLinkQuietMs = 30000 };   // the periodic scan held off that long at most
+enum { kLinkQuietMs = 30000,   // the periodic scan held off that long at most
+       kLinkDeadMs = 15000 };  // a link that long without an address is dead (addresses come in 1-5 s)
 
 // 169.254.x.x: the address the stack gives itself when DHCP did not answer (APIPA)
 static bool IpApipa(const char* ip)
@@ -53,6 +54,13 @@ static int LinkAddress(LinkTrack* t, const char* ip)
     return LINK_NODHCP;
 }
 
+// A link only in name (HU 2026-12-30: 135 s "connected" after the hotspot changed its channel, the phone had no such
+// station): joined anew. A slow hotspot (55 s once) still gets its address: the next try is a minute later (AutoJoinDue)
+static bool LinkDead(const LinkTrack& t, DWORD now)
+{
+    return t.linkTick && !t.hadIp && now - t.linkTick > kLinkDeadMs;
+}
+
 // The quiet window over: the current link has its address, or kLinkQuietMs went by (the attempt or the link failed)
 static bool LinkQuietOver(const LinkTrack& t, DWORD now)
 {
@@ -82,6 +90,37 @@ static int LinkStep(LinkTrack* t, bool connected, const char* ip, DWORD now, DWO
         ev |= LINK_UNQUIET;
     }
     return ev;
+}
+
+// The driver stuck (HU 2026-12-30): connects that bring no link while the network's level in WZC's list stays the same to
+// the last digit - a live scan moves it. The link up clears it all (memset).
+enum { kFrozenJoins = 4, kFrozenMs = 120000 };
+struct FrozenTrack {
+    int   joins;   // the connects without a link at this level
+    DWORD first;   // the first one's tick
+    int   rssi;
+};
+
+// The network's level now (0: not in the list)
+static void FrozenSeen(FrozenTrack* t, int rssi)
+{
+    if (rssi && rssi != t->rssi)
+        t->joins = 0;
+}
+
+// A connect sent to the network at that level
+static void FrozenJoin(FrozenTrack* t, int rssi, DWORD now)
+{
+    FrozenSeen(t, rssi);
+    if (!t->joins++) {
+        t->first = now;
+        t->rssi = rssi;
+    }
+}
+
+static bool Frozen(const FrozenTrack& t, DWORD now)
+{
+    return t.joins >= kFrozenJoins && now - t.first >= kFrozenMs;
 }
 
 #endif
