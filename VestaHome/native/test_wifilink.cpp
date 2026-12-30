@@ -90,6 +90,52 @@ static void TestQuietAfterLostLink()
     Check(LinkStep(&t, true, "", 50000, &since) == LINK_UP && !t.quietTick, "a link while scanning as usual: not quiet");
 }
 
+// HU 2026-12-30: the hotspot changed its channel, WZC kept "connected" for 135 s without an address while the phone had
+// no such station: nothing joined it anew
+static void TestDeadLink()
+{
+    LinkTrack t;
+    memset(&t, 0, sizeof(t));
+    DWORD since = 0;
+    Check(!LinkDead(t, 900000), "no link: not a dead one");
+    LinkStep(&t, true, "", 1000, &since);
+    Check(!LinkDead(t, 1000 + kLinkDeadMs), "15 s without an address: still waited for");
+    Check(LinkDead(t, 1001 + kLinkDeadMs), "longer: dead");
+    LinkStep(&t, true, "169.254.12.7", 7000, &since);
+    Check(LinkDead(t, 1001 + kLinkDeadMs), "APIPA is no address: dead too");
+    LinkStep(&t, true, "192.168.43.17", 20000, &since);
+    Check(!LinkDead(t, 900000), "the address there: never dead");
+    LinkStep(&t, false, "", 901000, &since);
+    Check(!LinkDead(t, 990000), "lost: not a dead link");
+    LinkStep(&t, true, "", 991000, &since);
+    Check(!LinkDead(t, 992000) && LinkDead(t, 991001 + kLinkDeadMs), "a new link counts from its own start");
+}
+
+// HU 2026-12-30: the driver stuck - WZC's list frozen (-60 dBm to the last digit, the hotspot off meanwhile), 12 connects
+// answered 0 and did nothing; only a reboot helped
+static void TestFrozen()
+{
+    FrozenTrack t;
+    memset(&t, 0, sizeof(t));
+    Check(!Frozen(t, 900000), "nothing tried: not frozen");
+    FrozenJoin(&t, -60, 1000);
+    FrozenJoin(&t, -60, 40000);
+    FrozenJoin(&t, -60, 80000);
+    Check(!Frozen(t, 900000), "three connects: not yet");
+    FrozenJoin(&t, -60, 100000);
+    Check(!Frozen(t, 1000 + kFrozenMs - 1), "four connects, but quickly (taps): not yet");
+    Check(Frozen(t, 1000 + kFrozenMs), "four over two minutes at the same level: frozen");
+    FrozenSeen(&t, -60);
+    Check(Frozen(t, 200000), "the same level seen: still");
+    FrozenSeen(&t, 0);
+    Check(Frozen(t, 200000), "not in the list for a moment (the join's own): still");
+    FrozenSeen(&t, -61);
+    Check(!Frozen(t, 900000), "the level moved: the scan works");
+    for (DWORD i = 0; i < 4; i++)
+        FrozenJoin(&t, i < 2 ? -60 : -62, 1000 + i * 60000);
+    Check(!Frozen(t, 900000), "another level at a connect: counted anew");
+}
+
 int main()
 {
     TestIp();
@@ -97,6 +143,8 @@ int main()
     TestAddress();
     TestApipa();
     TestQuietAfterLostLink();
+    TestDeadLink();
+    TestFrozen();
     printf("%d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

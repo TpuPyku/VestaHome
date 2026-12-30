@@ -42,7 +42,8 @@ void WifiStart(HWND notify, UINT msg, WifiLogFn log);   // msg is posted when Wi
 void WifiStop();
 // The window's timer (each second): the Wi-Fi thread in one call over 15 s - a line into the log (once per call)
 void WifiWatch();
-// WZC hung (wifiboot.h WifiHungNow: the thread 30 s in one call): only a reboot brings it back; WifiGet's msg says so
+// Wi-Fi hung - WZC (wifiboot.h WifiHungNow: the thread 30 s in one call) or the driver (wifilink.h Frozen): only a
+// reboot brings it back; WifiGet's msg says so
 bool WifiHung();
 void WifiGet(WifiInfo* out);
 void WifiScan();
