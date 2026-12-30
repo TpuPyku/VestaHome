@@ -1,4 +1,4 @@
-// wxmain.h - the weather widget's two numbers (the user 2026-12-11): the internet's weather and the car's outside
+﻿// wxmain.h - the weather widget's two numbers (the user 2026-12-11): the internet's weather and the car's outside
 // sensor ("за бортом", CAN / the MCU's climate), both shown; which one is the big one is a setting ("Главная цифра",
 // VestaHome.ini weather.main=net|car) - no swap by itself any more (was: no internet - the car's number took the
 // main place). The saver shows the main one too (the user 2026-12-11: "на заставке погода по главной цифре"), a
