@@ -1916,7 +1916,7 @@ static LONG   s_obdEvSeen = -1;        // the proxy's events read so far; -1: no
 static DWORD  s_obdSearchTick;
 static int    s_obdFind;       // the page's search: OBF_* (obdpage.h)
 static bool   s_obdMissed;     // the last one found nobody
-static bool   s_obdGaveUp;     // the adapter did not answer in every try: Bluetooth back to the phone
+static bool   s_obdGaveUp;     // the adapter did not answer in every try (Bluetooth free: BtFree)
 static bool   s_obdKeyLost;    // the adapter asked a pairing itself while it had Bluetooth: its key lost (btowner.h)
 static DWORD  s_obdPairTick;   // our pairing asked, not ended yet (0: none) - no connecting meanwhile (HU 2026-10-29:
                                // "Подключить" 3 s after "Сопрячь", the PIN's request came in its middle)

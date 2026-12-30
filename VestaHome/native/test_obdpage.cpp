@@ -53,7 +53,7 @@ static void TestPick()
 
 static ObdPageIn Idle()   // up, nothing known
 {
-    ObdPageIn in = { true, true, OBD_IDLE, OBF_NONE, false, false, false, true, false };
+    ObdPageIn in = { true, true, OBD_IDLE, OBF_NONE, false, false, false, true, false, false };
     return in;
 }
 
@@ -96,12 +96,34 @@ static void TestPairing()
     Check(ObdPageState(in) == OPG_CHOOSE, "the devices shown");
 }
 
+static void TestPhone()
+{
+    ObdPageIn in = Idle();
+    Check(!ObdPhoneInWay(in, ObdPageState(in)), "no phone: the buttons on");
+    in.phone = true;
+    Check(ObdPhoneInWay(in, ObdPageState(in)), "a phone, no adapter: off");
+    in.found = true;
+    Check(ObdPhoneInWay(in, ObdPageState(in)), "a phone, the adapter found: off");
+    in.failed = true;
+    Check(ObdPhoneInWay(in, ObdPageState(in)), "a phone come after the tries: off");
+    in.failed = false;
+    in.want = true;
+    Check(!ObdPhoneInWay(in, ObdPageState(in)), "the adapter chosen in the Bluetooth's settings: the phone being let go");
+    in.want = false;
+    in.find = OBF_SEARCH;
+    Check(!ObdPhoneInWay(in, ObdPageState(in)), "the search: its \"Отмена\" on");
+    in.find = OBF_NONE;
+    in.up = false;
+    Check(!ObdPhoneInWay(in, ObdPageState(in)), "Bluetooth off: said by its own words");
+}
+
 int main()
 {
     TestNames();
     TestPick();
     TestState();
     TestPairing();
+    TestPhone();
     printf("test_obdpage: %d checks, %d failed\n", s_checks, s_failed);
     return s_failed;
 }

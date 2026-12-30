@@ -82,7 +82,7 @@ static void ObdBtCancel(const wchar_t* why)
     s_obdFind = OBF_NONE;
     s_obdMissed = false;
     s_obdPairTick = 0;
-    BtPhoneBack(why);
+    BtFree(why);
 }
 
 static void ObdFindTick()   // once a second, before BtOwnerTick
@@ -178,6 +178,7 @@ struct ObdView {
     int            btn[2];         // OBT_*, left to right
     int            mainBtn;        // the orange one (OBT_*)
     bool           connOff;        // "Подключить" shown but off
+    bool           pairOff;        // "Сопряжение" too
 };
 
 static void ObdViewSet(ObdView* v, const wchar_t* status, const wchar_t* hint, COLORREF c, int left, int right, int mainBtn)
@@ -222,7 +223,7 @@ static void ObdBtView(ObdView* v, const BtState& bt)
     case OPG_FOUND:
         ObdViewSet(v, s_obdMissed ? L"Рядом не найден" : L"Адаптер найден",
                    s_obdMissed ? L"Проверьте, что адаптер в разъёме и зажигание включено"
-                               : L"Телефон отключится, пока работает адаптер",
+                               : L"Зажигание должно быть включено",
                    s_obdMissed ? kMuted : kOrange, OBT_PAIR, OBT_CONN, OBT_CONN);
         break;
     case OPG_CONNECTING:
@@ -296,8 +297,13 @@ static void ObdBtLook(ObdView* v, const ObdInfo& o)
     in.want = BtOwner() == BTO_OBD;
     in.net = true;
     in.failed = s_obdGaveUp;
+    in.phone = in.up && BtPhoneOn(bt);
     v->st = ObdPageState(in);
     ObdBtView(v, bt);
+    if (ObdPhoneInWay(in, v->st)) {
+        v->connOff = v->pairOff = true;
+        v->hint = L"Подключён телефон. Отключите его: «Настройки → Bluetooth»";
+    }
 }
 
 static void ObdWifiLook(ObdView* v, const ObdInfo& o)
@@ -315,6 +321,7 @@ static void ObdWifiLook(ObdView* v, const ObdInfo& o)
     in.want = s_cfg.obdWifi;
     in.net = s_obdWifiIn;
     in.failed = s_obdWifiFailed;
+    in.phone = false;
     v->st = ObdPageState(in);
     ObdWifiView(v, w, n);
 }
@@ -350,7 +357,7 @@ static void ObdBtn(HDC dc, int x, int y, int which, const ObdView& v)
         { L"Отключить", A_OBDCONN, 0 }, { L"Другая сеть", A_SCREEN, S_SET_WIFI } };
     if (which == OBT_NONE)
         return;
-    bool off = which == OBT_CONN && v.connOff;
+    bool off = (which == OBT_CONN && v.connOff) || (which == OBT_PAIR && v.pairOff);
     Button(dc, x, y, 156, 48, kB[which].label, off ? B_DIS : which == v.mainBtn ? B_PRI : B_N, IC_NONE, 16, 0,
            off ? A_NONE : kB[which].a, kB[which].arg);
 }

@@ -128,6 +128,7 @@ static int   s_btoLastAct = BTA_NONE, s_btoTries;
 static DWORD s_btoActTick;
 static bool  s_btoLetGo;       // we let the phone go (BT_CMD_PHONE "0"): connected by us when it is the phone's again
 static DWORD s_btoObdGoneTick; // the adapter's link closed then (0: not closed)
+static bool  s_btoFree;        // the adapter done with, the phone not asked back (BtFree)
 static bool  s_btoRestarted;   // since the owner was set: Bluetooth restarted,
 static int   s_btoRepairs;     // the adapter paired by us (times)
 static DWORD s_btoListTick;    // the stack's paired list asked then (0: not yet)
@@ -156,6 +157,7 @@ static void BtOwnerSet(int owner)   // the user's choice: a phone or the adapter
     s_btoTries = 0;
     s_btoRestarted = s_obdKeyLost = s_obdGaveUp = false;
     s_btoRepairs = 0;
+    s_btoFree = false;
     if (owner == s_cfg.btOwner)
         return;
     s_cfg.btOwner = owner;
@@ -178,7 +180,7 @@ static void ObdAutoPick();   // (vh_obdpage.inc)
 // the phone connected once the adapter's link is closed; the adapter - the phone let go, the adapter connected
 static void BtOwnerChoose(int owner)
 {
-    if (owner == BTO_PHONE && s_cfg.btOwner != BTO_PHONE) {
+    if (owner == BTO_PHONE && (s_cfg.btOwner != BTO_PHONE || s_btoFree)) {
         BtPhoneBack(L"выбран телефон");
     } else if (owner == BTO_OBD) {
         ObdAutoPick();
@@ -198,6 +200,16 @@ static void BtPhoneBack(const wchar_t* why)
     VLog(L"bt: %s - Bluetooth телефону (подключу его, когда связь с адаптером закроется)", why);
     s_btoLetGo = true;
     BtOwnerSet(BTO_PHONE);
+}
+
+// The adapter not found, not answering, cancelled or disconnected: Bluetooth free for anyone, the phone not connected
+// by us (the user 2026-12-30: "автоматом не надо возвращать телефон") - by its button or by the phone itself
+static void BtFree(const wchar_t* why)
+{
+    VLog(L"bt: %s - Bluetooth свободен, телефон сам не подключаю", why);
+    s_btoLetGo = false;
+    BtOwnerSet(BTO_PHONE);
+    s_btoFree = true;
 }
 
 // The adapter paired with its PIN (the page's "Сопряжение", or the adapter's key lost: BTA_OBD_PAIR); no connect
@@ -393,6 +405,7 @@ static void BtPhoneTo(const char* addr)   // a paired phone connected by its but
     wchar_t t[20];
     MultiByteToWideChar(CP_ACP, 0, addr, -1, t, 20);
     t[19] = 0;
+    s_btoLetGo = s_btoLetGo || s_btoFree;   // (after the adapter: asked again by BtOwnerTick when it does not come)
     BtOwnerSet(BTO_PHONE);
     if (s_btOnAgain) {
         BtCmdText(BT_CMD_PHONE, L"1");
@@ -491,7 +504,7 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
         BtObdConnectNow();
         break;
     case BTA_PHONE_BACK:
-        BtPhoneBack(in.obdAddr ? L"OBD не подключился за 3 попытки" : L"OBD-адаптер не выбран");
+        BtFree(in.obdAddr ? L"OBD не подключился за 3 попытки" : L"OBD-адаптер не выбран");
         s_obdGaveUp = in.obdAddr;
         break;
     case BTA_OBD_STOP:
@@ -519,7 +532,7 @@ static void BtOwnerTick()   // once a second, 10 s on from the start
     }
 }
 
-// The Wi-Fi adapter (obdtcp.h): on - Bluetooth back to the phone (one adapter at a time), the
+// The Wi-Fi adapter (obdtcp.h): on - Bluetooth free for the phone (one adapter at a time), the
 // adapter connected while the unit is in its network (ObdWifiTick); off - its link closed
 static void ObdWifiApply(bool on)   // (its switch alone: BtOwnerSet's part)
 {
@@ -533,7 +546,7 @@ static void ObdWifiSet(bool on)
 {
     ObdWifiApply(on);
     if (BtUseSettle(BU_OBDWIFI, s_cfg.netMode, s_cfg.btOwner, on) & BUA_PHONE)
-        BtPhoneBack(L"OBD-адаптер по Wi-Fi");
+        BtFree(L"OBD-адаптер по Wi-Fi");
 }
 
 static void ObdWifiAnswered(const char* a)   // connected: its address the first one from now on

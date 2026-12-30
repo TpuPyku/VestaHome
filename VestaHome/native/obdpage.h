@@ -70,6 +70,7 @@ struct ObdPageIn {
     bool want;      // to be connected: Bluetooth is the adapter's, the Wi-Fi adapter on
     bool net;       // the unit in the adapter's network (Bluetooth: always true)
     bool failed;    // every try used up
+    bool phone;     // Bluetooth: a phone connected
 };
 
 static int ObdPageBusy(const ObdPageIn& in)   // wanted: on its way
@@ -90,6 +91,13 @@ static int ObdPageState(const ObdPageIn& in)
     if (in.want)
         return ObdPageBusy(in);
     return !in.found ? OPG_NONE : in.failed ? OPG_FAILED : OPG_FOUND;
+}
+
+// The buttons off, "Подключён телефон" under them (the user 2026-12-30): Bluetooth keeps one device, the phone is let
+// go by the user first - and never connected again by itself, or its coming back would break the next try unseen
+static bool ObdPhoneInWay(const ObdPageIn& in, int state)   // state: ObdPageState's
+{
+    return in.phone && !in.want && (state == OPG_NONE || state == OPG_FOUND || state == OPG_FAILED);
 }
 
 #endif

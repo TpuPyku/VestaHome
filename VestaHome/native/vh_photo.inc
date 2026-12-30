@@ -941,6 +941,7 @@ static void DoActionOn(const Btn& b)
             BtCmdText(BT_CMD_PHONE, L"1");
             s_btOnAgain = 0;
         }
+        s_btoLetGo = s_btoLetGo || s_btoFree;
         BtOwnerSet(BTO_PHONE);
         wcscpy(s_status, L"подключаю телефон…");
         if (s_btoLetGo) {   // we let it go for the adapter: BtOwnerTick connects it once the adapter's link is closed
